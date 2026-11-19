@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900">
+  <defs><style>
+    text{font-family:'Segoe UI',Inter,Arial,sans-serif;fill:#F5F5F6} .muted{fill:#A5A8B1}.thin{fill:#80848E}.label{font-size:13px}.tiny{font-size:11px}.heading{font-size:25px;font-weight:650}.cardTitle{font-size:15px;font-weight:650}
+  </style></defs>
+  <rect width="1440" height="900" fill="#0B0C0F"/>
+  <rect x="0" y="0" width="224" height="900" fill="#111216"/>
+  <rect x="223" y="0" width="1" height="900" fill="#30333C"/>
+  <rect x="22" y="29" width="26" height="26" rx="7" fill="#E5484D"/>
+  <path d="M27 44L31 44L34 35L38 50L42 42" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="60" y="47" font-size="16" font-weight="700">NEURO / LAB</text>
+  <text x="24" y="105" class="tiny thin">WORKSPACE</text>
+  <rect x="12" y="122" width="200" height="43" rx="8" fill="#302024"/>
+  <rect x="12" y="125" width="3" height="37" rx="1" fill="#E5484D"/>
+  <text x="30" y="149" class="label" font-weight="600">Overview</text>
+  <text x="30" y="196" class="label muted">Recordings</text>
+  <text x="30" y="239" class="label muted">Signal Explorer</text>
+  <text x="30" y="282" class="label muted">Preprocessing</text>
+  <text x="30" y="325" class="label muted">Feature Explorer</text>
+  <text x="30" y="368" class="label muted">Datasets &amp; Labels</text>
+  <text x="30" y="411" class="label muted">Models</text>
+  <text x="30" y="454" class="label muted">Results</text>
+  <line x1="20" x2="204" y1="830" y2="830" stroke="#30333C"/>
+  <text x="30" y="855" class="label muted">Settings</text><text x="30" y="878" class="tiny thin">Offline workstation  ·  v0.1</text>
+  <rect x="224" y="0" width="1216" height="72" fill="#111216"/>
+  <line x1="224" x2="1440" y1="71" y2="71" stroke="#30333C"/>
+  <text x="254" y="29" class="tiny muted">RESEARCH / SESSION 08</text>
+  <text x="254" y="52" font-size="17" font-weight="650">Resting EEG — Subject S008</text>
+  <rect x="1139" y="22" width="111" height="30" rx="7" fill="#182B26" stroke="#285448"/>
+  <circle cx="1154" cy="37" r="4" fill="#45B692"/><text x="1166" y="41" class="tiny" fill="#86D5B3">QC reviewed</text>
+  <rect x="1265" y="20" width="146" height="34" rx="8" fill="#E5484D"/><text x="1298" y="42" class="label" font-weight="650">Export results</text>
+  <text x="254" y="119" class="heading">Recording overview</text>
+  <text x="255" y="143" class="label muted">Synthetic preview data · research analysis only · not diagnostic</text>
+  <g>
+    <rect x="254" y="168" width="272" height="105" rx="11" fill="#17191E" stroke="#30333C"/>
+    <rect x="542" y="168" width="272" height="105" rx="11" fill="#17191E" stroke="#30333C"/>
+    <rect x="830" y="168" width="272" height="105" rx="11" fill="#17191E" stroke="#30333C"/>
+    <rect x="1118" y="168" width="292" height="105" rx="11" fill="#17191E" stroke="#30333C"/>
+    <text x="274" y="197" class="label muted">Recording length</text><text x="274" y="244" font-size="30" font-weight="650">12:48 <tspan font-size="14" fill="#A5A8B1">min</tspan></text>
+    <text x="562" y="197" class="label muted">Sampling rate</text><text x="562" y="244" font-size="30" font-weight="650">256 <tspan font-size="14" fill="#A5A8B1">Hz</tspan></text>
+    <text x="850" y="197" class="label muted">EEG channels</text><text x="850" y="244" font-size="30" font-weight="650">8 <tspan font-size="14" fill="#A5A8B1">channels</tspan></text>
+    <text x="1138" y="197" class="label muted">Flagged intervals</text><text x="1138" y="244" font-size="30" font-weight="650">3 <tspan font-size="14" fill="#A5A8B1">review needed</tspan></text>
+  </g>
+  <rect x="254" y="291" width="1156" height="388" rx="11" fill="#17191E" stroke="#30333C"/>
+  <text x="275" y="324" class="cardTitle">Multi-channel EEG waveform</text>
+  <text x="275" y="345" class="tiny muted">Fp1, Fp2, F3, F4 · display in µV · reference verified</text>
+  <rect x="1186" y="309" width="102" height="30" rx="7" fill="#202229" stroke="#30333C"/><text x="1208" y="328" class="tiny">10 s window</text>
+  <rect x="1300" y="309" width="88" height="30" rx="7" fill="#202229" stroke="#30333C"/><text x="1320" y="328" class="tiny">Channels</text>
+  <rect x="272" y="363" width="1116" height="266" rx="6" fill="#111216"/>
+  <g stroke="#30333C" stroke-width="1" stroke-dasharray="3 5"><path d="M362 373V620 M512 373V620 M662 373V620 M812 373V620 M962 373V620 M1112 373V620 M1262 373V620"/><path d="M362 414H1368 M362 470H1368 M362 526H1368 M362 582H1368"/></g>
+  <g font-size="12" font-family="Segoe UI, Arial, sans-serif" font-weight="600"><text x="292" y="417" fill="#7DC8F0">Fp1</text><text x="292" y="473" fill="#B89BFA">Fp2</text><text x="292" y="529" fill="#79CCAA">F3</text><text x="292" y="585" fill="#F2C579">F4</text></g>
+  <g fill="none" stroke-width="1.7" stroke-linecap="round">
+    <path stroke="#7DC8F0" d="M362 415 q8 -10 16 0 t16 0 t16 0 q8 -18 16 0 t16 0 q8 9 16 0 t16 0 q8 -10 16 0 t16 0 q8 14 16 0 t16 0 q8 -22 16 0 t16 0 q8 8 16 0 t16 0 q8 -11 16 0 t16 0 q8 20 16 0 t16 0 q8 -12 16 0 t16 0 q8 7 16 0 t16 0 q8 -17 16 0 t16 0 q8 10 16 0 t16 0 q8 -12 16 0 t16 0 q8 16 16 0 t16 0 q8 -8 16 0 t16 0 q8 9 16 0 t16 0 q8 -21 16 0 t16 0 q8 9 16 0 t16 0 q8 -12 16 0 t16 0 q8 15 16 0 t16 0 q8 -9 16 0 t16 0"/>
+    <path stroke="#B89BFA" d="M362 471 q10 -9 20 0 t20 0 q10 18 20 0 t20 0 q10 -14 20 0 t20 0 q10 11 20 0 t20 0 q10 -10 20 0 t20 0 q10 15 20 0 t20 0 q10 -15 20 0 t20 0 q10 10 20 0 t20 0 q10 -17 20 0 t20 0 q10 11 20 0 t20 0 q10 -10 20 0 t20 0 q10 13 20 0 t20 0 q10 -18 20 0 t20 0 q10 9 20 0 t20 0 q10 -9 20 0 t20 0 q10 15 20 0 t20 0 q10 -11 20 0 t20 0 q10 12 20 0 t20 0 q10 -8 20 0 t20 0 q10 15 20 0 t20 0 q10 -8 20 0 t20 0 q10 12 20 0 t20 0 q10 -12 20 0 t20 0"/>
+    <path stroke="#79CCAA" d="M362 527 q12 -8 24 0 t24 0 q12 14 24 0 t24 0 q12 -17 24 0 t24 0 q12 11 24 0 t24 0 q12 -10 24 0 t24 0 q12 17 24 0 t24 0 q12 -10 24 0 t24 0 q12 15 24 0 t24 0 q12 -14 24 0 t24 0 q12 9 24 0 t24 0 q12 -17 24 0 t24 0 q12 12 24 0 t24 0 q12 -9 24 0 t24 0 q12 13 24 0 t24 0 q12 -12 24 0 t24 0 q12 9 24 0 t24 0 q12 -12 24 0 t24 0 q12 16 24 0 t24 0 q12 -11 24 0 t24 0 q12 15 24 0 t24 0"/>
+    <path stroke="#F2C579" d="M362 583 q11 -8 22 0 t22 0 q11 12 22 0 t22 0 q11 -16 22 0 t22 0 q11 11 22 0 t22 0 q11 -9 22 0 t22 0 q11 13 22 0 t22 0 q11 -11 22 0 t22 0 q11 14 22 0 t22 0 q11 -9 22 0 t22 0 q11 10 22 0 t22 0 q11 -16 22 0 t22 0 q11 10 22 0 t22 0 q11 -10 22 0 t22 0 q11 14 22 0 t22 0 q11 -9 22 0 t22 0 q11 14 22 0 t22 0 q11 -12 22 0 t22 0 q11 10 22 0 t22 0 q11 -10 22 0 t22 0 q11 10 22 0 t22 0"/>
+  </g>
+  <text x="362" y="647" class="tiny thin">00:00</text><text x="655" y="647" class="tiny thin">00:02</text><text x="955" y="647" class="tiny thin">00:04</text><text x="1260" y="647" class="tiny thin">00:06</text>
+  <rect x="254" y="696" width="720" height="170" rx="11" fill="#17191E" stroke="#30333C"/>
+  <rect x="992" y="696" width="418" height="170" rx="11" fill="#17191E" stroke="#30333C"/>
+  <text x="275" y="728" class="cardTitle">Channel quality</text><text x="275" y="749" class="tiny muted">Review signal integrity before preprocessing</text>
+  <text x="275" y="788" class="label">Fp1</text><rect x="315" y="775" width="110" height="10" rx="5" fill="#30333C"/><rect x="315" y="775" width="105" height="10" rx="5" fill="#45B692"/>
+  <text x="447" y="788" class="label">Fp2</text><rect x="487" y="775" width="110" height="10" rx="5" fill="#30333C"/><rect x="487" y="775" width="85" height="10" rx="5" fill="#E0AF5A"/>
+  <text x="619" y="788" class="label">F3</text><rect x="652" y="775" width="110" height="10" rx="5" fill="#30333C"/><rect x="652" y="775" width="101" height="10" rx="5" fill="#45B692"/>
+  <text x="275" y="828" class="tiny muted">Quality metrics are provisional and require signal-based validation.</text>
+  <text x="1012" y="728" class="cardTitle">Annotations</text><text x="1012" y="749" class="tiny muted">Event markers from imported session</text>
+  <circle cx="1020" cy="781" r="4" fill="#E5484D"/><text x="1032" y="786" class="label">00:02:12 — Task start</text>
+  <circle cx="1020" cy="817" r="4" fill="#E0AF5A"/><text x="1032" y="822" class="label">00:05:33 — Motion artifact</text>
+</svg>
