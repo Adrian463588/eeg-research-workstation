@@ -9,6 +9,8 @@
 2. **Git Hygiene (`AGENTS.md` §3)**:
    - `/reference/*` clones remain untracked (only `reference/MANIFEST.md` committed).
    - Sensitive `/data/`, `/database/`, raw `.edf`/`.fif`/`.parquet`/`.sqlite*`, model binaries (`.onnx`, `.pt`, `.pkl`), `.venv/`, `node_modules/`, `target/`, `dist/`, and `*.tsbuildinfo` remain excluded via `.gitignore`.
-3. **Metadata & Documentation**:
+3. **DevSecOps Controls & Metadata**:
    - Concise technical `README.md` matching verified codebase paths, test suites, architecture boundaries, and non-diagnostic research scope.
-   - Repository description and lowercase domain topics applied cleanly via GitHub CLI (`gh`).
+   - `SECURITY.md` documenting secret/PII exclusion and runtime path/ONNX sandboxes.
+   - `.github/dependabot.yml` (weekly dependency checks across `cargo`, `npm`, `uv`, `github-actions`) and `.github/workflows/devsecops.yml` (least-privilege `permissions: contents: read`, reference/credential leak gate, frontend/Rust/Python verification).
+   - GitHub private visibility, description, lowercase domain topics, and vulnerability alerts configured via `gh` CLI.

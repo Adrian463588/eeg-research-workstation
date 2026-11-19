@@ -50,9 +50,18 @@ dist/
 build/
 *.tsbuildinfo
 
-# Secrets & OS junk
+# Secrets, certificates, installers & OS junk
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.crt
+*.exe
+*.msi
+coverage/
+.playwright-mcp/
 .DS_Store
 Thumbs.db
