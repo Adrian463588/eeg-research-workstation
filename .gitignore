@@ -1,0 +1,58 @@
+# External read-only reference clones (never commit nested repos)
+/reference/*
+!/reference/MANIFEST.md
+
+# Sensitive EEG recordings, participant metadata, derived caches
+/data/
+/database/
+/logs/
+/reports/
+/models/
+*.edf
+*.edf+
+*.bdf
+*.fif
+*.vhdr
+*.eeg
+*.vmrk
+*.set
+*.fdt
+*.parquet
+*.sqlite
+*.sqlite3
+*.db
+
+# Model weights & exported artifacts
+*.pt
+*.pth
+*.onnx
+*.onnx.data
+*.pkl
+*.joblib
+*.safetensors
+
+# Python virtual environments & caches
+.venv/
+**/.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / Frontend / Tauri / Rust build artifacts
+node_modules/
+**/node_modules/
+target/
+**/target/
+dist/
+build/
+*.tsbuildinfo
+
+# Secrets & OS junk
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
