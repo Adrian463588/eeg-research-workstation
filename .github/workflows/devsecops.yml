@@ -14,7 +14,7 @@ jobs:
     name: Git Hygiene & Credential Leak Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Verify reference/ contains only MANIFEST.md
         run: |
           tracked_refs=$(git ls-files reference/)
@@ -43,7 +43,7 @@ jobs:
       run:
         working-directory: apps/desktop
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -58,7 +58,7 @@ jobs:
     name: Python Scientific & Rust Core Verification
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v5
       - name: Sync Python .venv and run Ruff + Pytest
         run: |
