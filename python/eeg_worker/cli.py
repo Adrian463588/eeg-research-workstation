@@ -118,6 +118,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_feat.add_argument("--epochs-fif", required=True)
     p_feat.add_argument("--output-parquet", required=True)
     p_feat.add_argument("--recording-id", required=True)
+    p_feat.add_argument("--processing-run-id")
     p_feat.add_argument("--participant", required=True)
     p_feat.add_argument("--label", type=int, default=None)
     p_feat.add_argument("--stage", default="unlabeled")
@@ -125,6 +126,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_feat_info = sub.add_parser("inspect-features")
     p_feat_info.add_argument("--parquet", required=True)
+
+    p_clean = sub.add_parser("export-clean-eeg")
+    p_clean.add_argument("--epochs-fif", required=True)
+    p_clean.add_argument("--output", required=True)
+    p_clean.add_argument("--recording-id", required=True)
+    p_clean.add_argument("--run-id", required=True)
+    p_clean.add_argument("--source-sha256", required=True)
 
     p_ds = sub.add_parser("build-dataset")
     p_ds.add_argument("--records-json", required=True)
@@ -255,6 +263,7 @@ def main(argv: list[str] | None = None) -> int:
                 label=args.label,
                 protocol_stage=args.stage,
                 export_csv=bool(args.export_csv),
+                processing_run_id=args.processing_run_id,
             )
             _emit_progress({"event": "progress", "stage": "features", "completed": 2, "total": 2, "message": "Apache Parquet written cleanly"})
             return _emit_ok(res)
@@ -262,6 +271,13 @@ def main(argv: list[str] | None = None) -> int:
             from .features import inspect_feature_parquet
 
             return _emit_ok(inspect_feature_parquet(Path(args.parquet)))
+
+        if args.command == "export-clean-eeg":
+            from .clean_export import export_clean_eeg
+
+            return _emit_ok(export_clean_eeg(
+                Path(args.epochs_fif), Path(args.output), args.recording_id, args.run_id, args.source_sha256,
+            ))
 
         if args.command == "build-dataset":
             from .dataset import build_dataset_snapshot, verify_subject_disjoint_folds

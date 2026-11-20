@@ -1,0 +1,13 @@
+# Research and decisions
+
+| Source | Evidence applied |
+| --- | --- |
+| [MNE ICA API](https://mne.tools/stable/generated/mne.preprocessing.ICA.html) | MNE recommends high-pass conditioning for fitting and documents separate component identification and application. The automatic ocular path requires a typed, usable EOG channel and reports application only after removing a component. |
+| [MNE fixed-length epochs](https://mne.tools/stable/generated/mne.make_fixed_length_epochs.html) and [Epochs API](https://mne.tools/stable/generated/mne.Epochs.html) | BAD annotations reject overlapping epochs. Use returned event sample indices for retained intervals and the drop log for the candidate count. |
+| [MNE reference tutorial](https://mne.tools/stable/auto_tutorials/preprocessing/55_setting_eeg_reference.html) and [Liu et al., 2015](https://pmc.ncbi.nlm.nih.gov/articles/PMC4719184/) | Average-reference behavior depends on the input reference and coverage. Ruang A labels suggest distinct reference derivations and unidentified channels. Preserving the derivations is a conservative project decision pending acquisition metadata. |
+| [Widmann, Schröger & Maess, 2015](https://pubmed.ncbi.nlm.nih.gov/25128257/) and [MNE filtering background](https://mne.tools/stable/auto_tutorials/preprocessing/25_background_filtering.html) | Filter effects depend on cutoff and transition bands. A notch attenuation measurement compares the same signal immediately before and after the notch. A filtered band's displayed coverage describes nominal analysis limits. |
+| [SciPy Welch API](https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.welch.html) | Density is in squared input units per Hz. Integration over frequency yields power. Periodic Hann with 50% overlap provides a consistent estimator across the curve and features. Piecewise-linear edge integration is a documented project choice. |
+| [MNE EDF API](https://mne.tools/stable/generated/mne.io.read_raw_edf.html) | Use calibrated data and channel types from MNE. A generic lead name cannot establish electrode position or the presence of an EOG channel. |
+| [BMAD existing codebase](https://docs.bmad-method.org/scenarios/change-an-existing-codebase/), [BMAD review](https://docs.bmad-method.org/build/review-a-change/), and [Spec Kit Bug Fixing Quickstart](https://github.github.com/spec-kit/guides/bugfix.html) | Reproduce a repair story, state observable acceptance criteria, implement the bounded correction and verify each criterion against the release. |
+
+Sources were consulted from public documentation and primary studies. The Ruang A inputs and derived tables stay local.

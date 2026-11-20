@@ -16,7 +16,7 @@ def _load_window_uv(
     fif_path: Path,
     start_s: float | None = None,
     end_s: float | None = None,
-) -> tuple[list[str], np.ndarray, float, float, float]:
+) -> tuple[list[str], np.ndarray, float, float, float, set[str]]:
     """Load [n_channels, n_samples] slice in microvolts (µV) using MNE mmap reader."""
     raw = mne.io.read_raw_fif(Path(fif_path), preload=False, verbose=False)
     sfreq = float(raw.info["sfreq"])
@@ -28,7 +28,7 @@ def _load_window_uv(
     if stop_idx <= start_idx:
         raise ValueError(f"Invalid analysis time interval [{t0}, {t1}] s on recording duration {total_s} s.")
     data_uv = raw.get_data(start=start_idx, stop=stop_idx) * 1e6
-    return list(raw.ch_names), data_uv, sfreq, float(start_idx / sfreq), float(stop_idx / sfreq)
+    return list(raw.ch_names), data_uv, sfreq, float(start_idx / sfreq), float(stop_idx / sfreq), set(raw.info["bads"])
 
 
 def compute_channel_eda(
@@ -44,8 +44,8 @@ def compute_channel_eda(
     if progress_cb:
         progress_cb({"event": "progress", "stage": "eda", "completed": 1, "total": 3, "message": "Reading multichannel EEG window"})
 
-    ch_names, data_uv, sfreq, t0, t1 = _load_window_uv(fif_path, start_s=start_s, end_s=end_s)
-    bad_set = set(bad_channels or [])
+    ch_names, data_uv, sfreq, t0, t1, recorded_bads = _load_window_uv(fif_path, start_s=start_s, end_s=end_s)
+    bad_set = set(bad_channels or []) | recorded_bads
     n_samples_total = int(data_uv.shape[1])
 
     channel_stats: list[dict[str, Any]] = []
@@ -120,7 +120,7 @@ def compute_channel_eda(
         for col in [c for c in df.columns if c not in skip]:
             s = pd.to_numeric(df[col], errors="coerce")
             n_tot = len(s)
-            valid_s = s.dropna()
+            valid_s = s[np.isfinite(s)]
             if valid_s.empty:
                 continue
             fq1, fmed, fq3 = np.percentile(valid_s.to_numpy(dtype=np.float64), [25.0, 50.0, 75.0])
@@ -150,6 +150,7 @@ def compute_channel_eda(
         "window_end_s": round(t1, 3),
         "duration_analyzed_s": round(t1 - t0, 3),
         "unit": "µV",
+        "signal_source": "raw_continuous",
         "channel_stats": channel_stats,
         "feature_summary": feature_summary,
         "terminology_note": "EDA refers strictly to Exploratory Data Analysis of EEG channels/features (not electrodermal activity).",
@@ -172,8 +173,8 @@ def compute_channel_correlation(
     if progress_cb:
         progress_cb({"event": "progress", "stage": "correlation", "completed": 1, "total": 3, "message": f"Computing {norm_method} channel matrix"})
 
-    ch_names, data_uv, sfreq, t0, t1 = _load_window_uv(fif_path, start_s=start_s, end_s=end_s)
-    bad_set = set(bad_channels or [])
+    ch_names, data_uv, sfreq, t0, t1, recorded_bads = _load_window_uv(fif_path, start_s=start_s, end_s=end_s)
+    bad_set = set(bad_channels or []) | recorded_bads
     n_ch = len(ch_names)
     matrix: list[list[float | None]] = [[None for _ in range(n_ch)] for _ in range(n_ch)]
     pairs: list[dict[str, Any]] = []
@@ -187,11 +188,11 @@ def compute_channel_correlation(
         is_zero_var.append(zero_var)
         if zero_var or ch in bad_set:
             excluded_channels.append(ch)
-        matrix[i][i] = None if zero_var else 1.0
+        matrix[i][i] = None if zero_var or ch in bad_set else 1.0
 
     # Vectorize fast path when no NaNs exist on active channels
     all_finite_fast = all(bool(np.all(m)) for m in finite_masks)
-    if all_finite_fast and not any(is_zero_var):
+    if n_ch > 1 and all_finite_fast and not any(is_zero_var):
         if norm_method == "pearson":
             corr_arr = np.corrcoef(data_uv)
         else:
@@ -206,6 +207,16 @@ def compute_channel_correlation(
 
     for i in range(n_ch):
         for j in range(i + 1, n_ch):
+            if ch_names[i] in bad_set or ch_names[j] in bad_set:
+                pairs.append({
+                    "channel_a": ch_names[i],
+                    "channel_b": ch_names[j],
+                    "coefficient": None,
+                    "n_valid": 0,
+                    "method": norm_method,
+                    "status": "excluded_bad_channel",
+                })
+                continue
             if is_zero_var[i] or is_zero_var[j]:
                 pairs.append(
                     {

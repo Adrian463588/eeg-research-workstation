@@ -7,7 +7,14 @@ from typing import Any
 
 import mne
 import numpy as np
-from scipy.signal import welch
+
+from .spectral import (
+    eeg_picks,
+    measured_bands,
+    spectrum_interval,
+    spectrum_limits,
+    welch_density,
+)
 
 
 def _decimate_traces(
@@ -135,57 +142,50 @@ def compute_welch_psd(
     fif_path: Path,
     fmin_hz: float = 0.5,
     fmax_hz: float = 45.0,
-    nperseg: int = 512,
+    nperseg: int | None = None,
 ) -> dict[str, Any]:
     """Compute Welch PSD (µV^2/Hz) safely clamped to Nyquist on raw or epoched FIF."""
     path = Path(fif_path)
-    if path.name.endswith("-epo.fif"):
-        epochs = mne.read_epochs(path, preload=True, verbose=False)
-        sfreq = float(epochs.info["sfreq"])
-        ch_names = list(epochs.ch_names)
-        data_uv = epochs.get_data(copy=True) * 1e6  # [epochs, ch, samples]
-        seg_len = min(int(nperseg), data_uv.shape[2])
-        freqs, psd_ep = welch(data_uv, fs=sfreq, nperseg=seg_len, axis=-1)
-        psd = np.mean(psd_ep, axis=0)  # [ch, freqs]
-    else:
-        raw = mne.io.read_raw_fif(path, preload=True, verbose=False)
-        sfreq = float(raw.info["sfreq"])
-        ch_names = list(raw.ch_names)
-        data_uv = raw.get_data() * 1e6
-        seg_len = min(int(nperseg), data_uv.shape[1])
-        freqs, psd = welch(data_uv, fs=sfreq, nperseg=seg_len, axis=-1)
+    is_epochs = path.name.endswith(("-epo.fif", "_epo.fif", "-epo.fif.gz", "_epo.fif.gz"))
+    recording = (
+        mne.read_epochs(path, preload=True, verbose=False)
+        if is_epochs else mne.io.read_raw_fif(path, preload=False, verbose=False)
+    )
+    sfreq = float(recording.info["sfreq"])
+    picks = eeg_picks(recording.info)
+    ch_names = [recording.ch_names[idx] for idx in picks]
+    data_uv = recording.get_data(picks=picks) * 1e6
+    if not data_uv.size or not np.isfinite(data_uv).all():
+        raise ValueError("PSD needs retained, finite EEG samples.")
+    freqs, psd = welch_density(data_uv, sfreq, nperseg)
+    if is_epochs:
+        psd = psd.mean(axis=0)
 
     nyquist = sfreq / 2.0
-    effective_fmax = min(float(fmax_hz), nyquist)
-    mask = (freqs >= fmin_hz) & (freqs <= effective_fmax)
-    sel_freqs = freqs[mask]
-    sel_psd = psd[:, mask]
-
-    per_channel = {
-        ch_name: [round(float(val), 5) for val in sel_psd[idx]]
-        for idx, ch_name in enumerate(ch_names)
-    }
-    bands = {
-        "delta": (0.5, 4.0),
-        "theta": (4.0, 8.0),
-        "alpha": (8.0, 13.0),
-        "beta": (13.0, 30.0),
-        "gamma": (30.0, 45.0),
-    }
+    limits = spectrum_limits(recording.info, freqs, fmin_hz, fmax_hz)
+    sel_freqs, sel_psd = spectrum_interval(freqs, psd, *limits)
     mean_psd = np.mean(sel_psd, axis=0)
-    df = float(sel_freqs[1] - sel_freqs[0]) if len(sel_freqs) > 1 else 1.0
-    band_summary = {}
-    for b_name, (lo, hi) in bands.items():
-        b_mask = (sel_freqs >= lo) & (sel_freqs <= min(hi, effective_fmax))
-        band_summary[b_name] = round(float(np.sum(mean_psd[b_mask]) * df), 4) if np.any(b_mask) else 0.0
+    band_ranges, band_powers = measured_bands(freqs, psd.mean(axis=0), limits)
+    total_power = float(np.trapezoid(mean_psd, sel_freqs))
 
     return {
         "sfreq_hz": sfreq,
         "nyquist_hz": nyquist,
-        "fmax_applied_hz": effective_fmax,
+        "fmin_applied_hz": limits[0],
+        "fmax_applied_hz": limits[1],
+        "signal_source": "retained_epochs" if is_epochs else "raw_continuous",
+        "n_epochs": len(recording) if is_epochs else None,
+        "n_channels": len(ch_names),
+        "excluded_channels": [name for name in recording.ch_names if name not in ch_names],
         "unit": "uV^2/Hz",
-        "freqs_hz": [round(float(f), 3) for f in sel_freqs],
-        "mean_psd_uv2_hz": [round(float(v), 5) for v in mean_psd],
-        "per_channel_psd": per_channel,
-        "band_summary_uv2": band_summary,
+        "freqs_hz": sel_freqs.tolist(),
+        "mean_psd_uv2_hz": mean_psd.tolist(),
+        "per_channel_psd": dict(zip(ch_names, sel_psd.tolist(), strict=True)),
+        "total_power_uv2": total_power,
+        "band_ranges_hz": band_ranges,
+        "band_summary_uv2": {name: float(power) for name, power in band_powers.items()},
+        "band_summary_rel_pct": {
+            name: 100 * float(power) / total_power
+            for name, power in band_powers.items()
+        } if total_power else {},
     }

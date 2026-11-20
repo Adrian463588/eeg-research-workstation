@@ -176,9 +176,10 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     expect(await screen.findByText(/window: 2\.0 s – 12\.0 s/i)).toBeInTheDocument();
   });
 
-  it('runs async preprocessing with real progress, supports OS cancel_job, and surfaces errors honestly', async () => {
+  it('keeps preprocessing progress across navigation and waits for the worker to cancel before retrying', async () => {
     const user = userEvent.setup();
     let canceledJobId = '';
+    let workerCanceled = false;
     let failMode = false;
 
     installMockTauri(async (cmd, args) => {
@@ -252,6 +253,9 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
         return { job_id: 'job-00001', status: 'queued' };
       }
       if (cmd === 'get_job_status') {
+        if (workerCanceled) {
+          return { status: 'canceled', outcome: { status: 'canceled', error_code: 'CANCELED' } };
+        }
         return {
           job_id: 'job-00001',
           kind: 'preprocess',
@@ -280,9 +284,17 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     });
     expect(document.body.textContent).not.toContain('68%');
 
+    await user.click(screen.getByRole('button', { name: /02\s*overview/i }));
+    await user.click(screen.getByRole('button', { name: /04\s*preprocessing/i }));
+    expect(screen.getByRole('status')).toHaveTextContent('Step 3 · Bandpass');
+    expect(screen.getByRole('button', { name: /running/i })).toBeDisabled();
+
     await user.click(screen.getByRole('button', { name: /cancel job/i }));
+    expect(canceledJobId).toBe('job-00001');
+    expect(screen.getByRole('status')).toHaveTextContent(/cancel/i);
+    expect(screen.getByRole('button', { name: /running/i })).toBeDisabled();
+    workerCanceled = true;
     await waitFor(() => {
-      expect(canceledJobId).toBe('job-00001');
       expect(screen.getByText(/pipeline job canceled/i)).toBeInTheDocument();
     });
 
@@ -393,31 +405,44 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
   it('computes real Welch PSD, extracts Parquet/CSV features, and builds subject-disjoint dataset snapshots', async () => {
     const user = userEvent.setup();
     const calls: string[] = [];
+    const psdSources: string[] = [];
+    const summary = { recording_id: 'rec-f1', participant_id: 'sub-001', consent_ref: 'IRB', session_id: 'ses-1', protocol_name: 'Task', raw_rel_path: 'r.edf', format: 'edf', sha256: 'abc', sfreq_hz: 256, duration_s: 20, n_channels: 4, read_only_verified: true, created_at: '2026-11-20' };
+    const rawSummary = { ...summary, recording_id: 'rec-raw', raw_rel_path: 'raw.edf' };
 
-    installMockTauri(async (cmd) => {
+    installMockTauri(async (cmd, args) => {
       calls.push(cmd);
       if (cmd === 'list_recordings') {
-        return [{ recording_id: 'rec-f1', participant_id: 'sub-001', consent_ref: 'IRB', session_id: 'ses-1', protocol_name: 'Task', raw_rel_path: 'r.edf', format: 'edf', sha256: 'abc', sfreq_hz: 256, duration_s: 20, n_channels: 4, read_only_verified: true, created_at: '2026-11-20' }];
+        return [summary, rawSummary];
       }
       if (cmd === 'load_recording_session') {
+        const isRaw = args?.recordingId === 'rec-raw';
         return {
-          summary: { recording_id: 'rec-f1', participant_id: 'sub-001', consent_ref: 'IRB', session_id: 'ses-1', protocol_name: 'Task', raw_rel_path: 'r.edf', format: 'edf', sha256: 'abc', sfreq_hz: 256, duration_s: 20, n_channels: 4, read_only_verified: true, created_at: '2026-11-20' },
+          summary: isRaw ? rawSummary : summary,
           channels: [{ id: 'c0', ch_index: 0, name: 'Fp1', ch_type: 'eeg', unit: 'uV', montage: '10-20', is_bad: false }],
           events: [],
           canonical_raw_path: 'data/processed/rec-f1/canonical_raw.fif',
-          latest_run: { id: 'run-f1', output_path: 'data/processed/rec-f1/epochs_clean-epo.fif' },
+          latest_run: isRaw ? null : { id: 'run-f1', output_path: 'data/processed/rec-f1/epochs_clean-epo.fif' },
           latest_feature: null,
         };
       }
       if (cmd === 'compute_psd') {
+        psdSources.push(String(args?.fifPath));
         return {
           sfreq_hz: 256,
           nyquist_hz: 128,
-          fmax_applied_hz: 45,
+          fmin_applied_hz: 1,
+          fmax_applied_hz: 40,
+          signal_source: 'retained_epochs',
+          n_channels: 4,
+          n_epochs: 4,
+          excluded_channels: [],
           unit: 'uV^2/Hz',
           freqs_hz: [1, 5, 10, 20, 40],
           mean_psd_uv2_hz: [4.0, 6.0, 14.5, 3.2, 0.8],
           band_summary_uv2: { delta: 4.0, theta: 6.0, alpha: 14.5, beta: 3.2, gamma: 0.8 },
+          band_summary_rel_pct: { alpha: 50.88 },
+          band_ranges_hz: { delta: [1, 4], theta: [4, 8], alpha: [8, 13], beta: [13, 30], gamma: [30, 40] },
+          total_power_uv2: 28.5,
         };
       }
       if (cmd === 'start_feature_extraction_job') {
@@ -486,6 +511,7 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
 
     await user.click(screen.getByRole('button', { name: /05\s*feature explorer/i }));
     await waitFor(() => expect(calls).toContain('compute_psd'));
+    expect(psdSources).toEqual(['data/processed/rec-f1/epochs_clean-epo.fif']);
     expect(screen.getByText(/14\.500 µV²/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /export features \(parquet \/ csv\)/i }));
@@ -508,6 +534,14 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
 
     await user.click(screen.getByRole('button', { name: /08\s*models/i }));
     expect(screen.getByRole('button', { name: /train model/i })).toBeEnabled();
+
+    await user.click(screen.getByRole('button', { name: /02\s*overview/i }));
+    await user.selectOptions(screen.getByRole('combobox', { name: /switch saved recording/i }), 'rec-raw');
+    await screen.findByText(/session overview · raw\.edf/i);
+    await user.click(screen.getByRole('button', { name: /05\s*feature explorer/i }));
+    expect(screen.getByRole('button', { name: /export features/i })).toBeDisabled();
+    expect(screen.queryByRole('img', { name: /welch psd/i })).not.toBeInTheDocument();
+    expect(psdSources).toEqual(['data/processed/rec-f1/epochs_clean-epo.fif']);
   });
 
   it('computes 32ch EDA & correlation matrix (496 pairs), blocks pseudoreplication, and exports CSV/XLSX/PDF/HTML', async () => {

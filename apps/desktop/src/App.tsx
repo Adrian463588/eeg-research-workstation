@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -41,7 +41,6 @@ import type {
   FeatureExtractionOutcome,
   PersistedModelRow,
   PipelineStepItem,
-  PreprocessingOutcome,
   RecordingListRow,
   RecordingSession,
   RouteId,
@@ -68,16 +67,27 @@ export default function App() {
   const [studySubjects, setStudySubjects] = useState<StudySubjectRow[]>([]);
   const [models, setModels] = useState<PersistedModelRow[]>([]);
   const [steps, setSteps] = useState<PipelineStepItem[]>(INITIAL_PIPELINE_STEPS);
-  const [prepOutcome, setPrepOutcome] = useState<PreprocessingOutcome | null>(null);
   const [featureOutcome, setFeatureOutcome] = useState<FeatureExtractionOutcome | null>(null);
   const [datasetSnapshot, setDatasetSnapshot] = useState<DatasetSnapshotOutcome | null>(null);
+  const [openingRecording, setOpeningRecording] = useState(false);
+  const [recordingError, setRecordingError] = useState('');
+  const selectionVersion = useRef(0);
 
   const selectRecordingById = useCallback(async (recordingId: string) => {
     if (!isTauriRuntime()) return;
-    const bundle = await loadRecordingSession(recordingId);
-    setSession(buildSessionFromBackendPayload(bundle));
-    setPrepOutcome(null);
-    setFeatureOutcome(null);
+    const request = ++selectionVersion.current;
+    setOpeningRecording(true);
+    setRecordingError('');
+    try {
+      const bundle = await loadRecordingSession(recordingId);
+      if (request !== selectionVersion.current) return;
+      setSession(buildSessionFromBackendPayload(bundle));
+      setFeatureOutcome(null);
+    } catch (err) {
+      if (request === selectionVersion.current) setRecordingError(String(err));
+    } finally {
+      if (request === selectionVersion.current) setOpeningRecording(false);
+    }
   }, []);
 
   const refreshWorkspace = useCallback(async () => {
@@ -95,6 +105,7 @@ export default function App() {
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let active = true;
+    const initialSelection = selectionVersion.current;
     (async () => {
       try {
         const [recs, subs, mdls, snapshot] = await Promise.all([
@@ -110,7 +121,9 @@ export default function App() {
         if (snapshot?.manifest_path) setDatasetSnapshot(snapshot);
         if (recs.length > 0) {
           const bundle = await loadRecordingSession(recs[0].recording_id);
-          if (active) setSession((current) => current ?? buildSessionFromBackendPayload(bundle));
+          if (active && initialSelection === selectionVersion.current) {
+            setSession((current) => current ?? buildSessionFromBackendPayload(bundle));
+          }
         }
       } catch {
         // Leave cleanly empty on boot errors
@@ -245,8 +258,10 @@ export default function App() {
             <ImportScreen
               session={session}
               onImportComplete={(rec) => {
+                selectionVersion.current += 1;
+                setOpeningRecording(false);
+                setRecordingError('');
                 setSession(rec);
-                setPrepOutcome(null);
                 setFeatureOutcome(null);
                 void refreshWorkspace();
               }}
@@ -255,14 +270,17 @@ export default function App() {
           )}
           {activeRoute === 'overview' && (
             <OverviewScreen
+              key={session?.recordingId}
               session={session}
               recordingsList={recordingsList}
-              hasDatasetSnapshot={Boolean(datasetSnapshot)}
-              hasVerifiedModel={models.some((m) => m.parity_max_diff <= 1e-5)}
+              openingRecording={openingRecording}
+              recordingError={recordingError}
               onSelectRecording={(id) => { void selectRecordingById(id); }}
               onClearSession={() => {
+                selectionVersion.current += 1;
+                setOpeningRecording(false);
+                setRecordingError('');
                 setSession(null);
-                setPrepOutcome(null);
                 setFeatureOutcome(null);
               }}
               onNavigate={setActiveRoute}
@@ -278,40 +296,44 @@ export default function App() {
               onNavigate={setActiveRoute}
             />
           )}
-          {activeRoute === 'preprocess' && (
-            <PreprocessingScreen
-              session={session}
-              steps={steps}
-              prepOutcome={prepOutcome}
-              onToggleStep={toggleStep}
-              onResetDefaults={() => setSteps(INITIAL_PIPELINE_STEPS)}
-              onPreprocessComplete={(out) => {
-                setPrepOutcome(out);
-                setFeatureOutcome(null);
-                setSession((prev) =>
-                  prev
-                    ? {
-                        ...prev,
-                        qcReviewed: true,
-                        processingRunId: out.processing_run_id,
-                        epochsFifPath: out.epochs_fif_path,
-                        epochsNpyPath: out.epochs_npy_path,
-                        parquetPath: undefined,
-                      }
-                    : prev,
-                );
-                void refreshWorkspace();
-              }}
-              onNavigate={setActiveRoute}
-            />
+          {(session || activeRoute === 'preprocess') && (
+            <div hidden={activeRoute !== 'preprocess'}>
+              <PreprocessingScreen
+                key={session?.recordingId}
+                session={session}
+                steps={steps}
+                prepOutcome={session?.preprocessingOutcome ?? null}
+                onToggleStep={toggleStep}
+                onResetDefaults={() => setSteps(INITIAL_PIPELINE_STEPS)}
+                onPreprocessComplete={(out) => {
+                  setFeatureOutcome(null);
+                  setSession((prev) =>
+                    prev && prev.recordingId === out.recording_id
+                      ? {
+                          ...prev,
+                          qcReviewed: true,
+                          processingRunId: out.processing_run_id,
+                          epochsFifPath: out.epochs_fif_path,
+                          epochsNpyPath: out.epochs_npy_path,
+                          preprocessingOutcome: out,
+                          parquetPath: undefined,
+                        }
+                      : prev,
+                  );
+                  void refreshWorkspace();
+                }}
+                onNavigate={setActiveRoute}
+              />
+            </div>
           )}
           {activeRoute === 'features' && (
             <FeatureExplorerScreen
+              key={`${session?.recordingId ?? ''}:${session?.processingRunId ?? ''}`}
               session={session}
               featureOutcome={featureOutcome}
-              onFeaturesComplete={(out) => {
+              onFeaturesComplete={(out, runId) => {
                 setFeatureOutcome(out);
-                setSession((prev) => (prev ? { ...prev, parquetPath: out.parquet_path } : prev));
+                setSession((prev) => (prev && prev.processingRunId === runId ? { ...prev, parquetPath: out.parquet_path } : prev));
                 void refreshWorkspace();
               }}
               onNavigate={setActiveRoute}

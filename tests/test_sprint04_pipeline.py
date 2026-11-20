@@ -129,7 +129,8 @@ def test_preprocessing_steps_ica_gating_streaming_and_before_after(tmp_path: Pat
     )
 
     assert len(milestones) >= 5
-    assert res["ica_applied"] is True
+    assert res["ica_applied"] is False
+    assert "EOG" in res["ica_skipped_reason"]
     assert res["notch_attenuation_db"] < -8.0
     assert res["n_total_epochs"] >= 18
     assert res["n_retained_epochs"] == res["epochs_shape"][0]
@@ -149,7 +150,7 @@ def test_preprocessing_steps_ica_gating_streaming_and_before_after(tmp_path: Pat
         },
     )
     assert res_skip["ica_applied"] is False
-    assert "3" in str(res_skip["ica_skipped_reason"]) or "good" in str(res_skip["ica_skipped_reason"]).lower()
+    assert "EOG" in res_skip["ica_skipped_reason"]
 
 
 def test_analytical_features_and_csv_export(tmp_path: Path) -> None:

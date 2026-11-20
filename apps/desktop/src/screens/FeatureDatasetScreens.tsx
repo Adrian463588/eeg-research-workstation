@@ -22,28 +22,45 @@ import type {
   WelchPsdPayload,
 } from '../types/eeg';
 
-function buildPsdPath(freqs: number[], values: number[], unitMode: 'abs' | 'rel'): string {
-  if (freqs.length === 0 || values.length === 0) return '';
-  const sum = values.reduce((a, b) => a + b, 0) || 1;
-  const series = unitMode === 'rel' ? values.map((v) => (v / sum) * 100) : values;
-  const maxVal = Math.max(...series, 1e-6);
-  const minVal = Math.min(...series, 0);
-  const span = Math.max(maxVal - minVal, 1e-6);
-  const fMax = Math.max(freqs[freqs.length - 1] ?? 45, 1);
+const BAND_COLORS: Record<string, string> = {
+  delta: '#7DC8F0', theta: '#B89BFA', alpha: '#45B692', beta: '#F2C579', gamma: '#E5484D',
+};
 
-  return freqs
-    .map((f, idx) => {
-      const x = 35 + (f / fMax) * 535;
-      const y = 170 - ((series[idx] - minVal) / span) * 135;
-      return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
-    })
-    .join(' ');
+function PsdChart({ psd, relative }: { psd: WelchPsdPayload; relative: boolean }) {
+  const freqs = psd.freqs_hz;
+  const low = psd.fmin_applied_hz;
+  const high = psd.fmax_applied_hz;
+  const values = relative
+    ? psd.mean_psd_uv2_hz.map((value) => 100 * value / psd.total_power_uv2)
+    : psd.mean_psd_uv2_hz;
+  const peak = Math.max(...values) || 1;
+  const x = (hz: number) => 52 + (hz - low) / (high - low) * 518;
+  const y = (power: number) => 170 - power / peak * 144;
+  const line = freqs.map((hz, index) => `${index ? 'L' : 'M'}${x(hz).toFixed(2)},${y(values[index]).toFixed(2)}`).join(' ');
+  const ticks = [low, ...[4, 8, 13, 30].filter((hz) => hz > low + 1 && hz < high - 1), high];
+  return (
+    <svg viewBox="0 0 600 214" className="h-auto w-full rounded-lg bg-[#0B0C0F]" role="img"
+      aria-label={`Welch PSD spectrum from ${low} to ${high} Hz in ${relative ? 'percent per Hz' : 'microvolts squared per Hz'}`}>
+      {Object.entries(psd.band_ranges_hz).map(([name, [start, end]]) => (
+        <rect key={name} x={x(start)} y="26" width={x(end) - x(start)} height="144" fill={BAND_COLORS[name]} fillOpacity="0.13" />
+      ))}
+      {[0, peak / 2, peak].map((value) => (
+        <g key={value} fill="#A5A8B1" fontSize="10">
+          <line x1="52" x2="570" y1={y(value)} y2={y(value)} stroke="#30333C" />
+          <text x="46" y={y(value) + 3} textAnchor="end">{Number(value.toPrecision(2))}</text>
+        </g>
+      ))}
+      <path d={line} fill="none" stroke="#7DC8F0" strokeWidth="2" />
+      {ticks.map((hz) => <text key={hz} x={x(hz)} y="188" textAnchor="middle" fill="#A5A8B1" fontSize="10">{Number(hz.toFixed(2))}</text>)}
+      <text x="311" y="204" textAnchor="middle" fill="#A5A8B1" fontSize="10">Frequency (Hz)</text>
+    </svg>
+  );
 }
 
 export function FeatureExplorerScreen(props: {
   session: RecordingSession | null;
   featureOutcome: FeatureExtractionOutcome | null;
-  onFeaturesComplete: (out: FeatureExtractionOutcome) => void;
+  onFeaturesComplete: (out: FeatureExtractionOutcome, runId: string) => void;
   onNavigate: (route: RouteId) => void;
 }) {
   const [activeTab, setActiveTab] = useState<'psd' | 'time' | 'schema'>('psd');
@@ -58,20 +75,21 @@ export function FeatureExplorerScreen(props: {
   const [progressPct, setProgressPct] = useState(0);
   const [activeStepMsg, setActiveStepMsg] = useState('');
 
-  const fifTarget = props.session?.epochsFifPath || props.session?.canonicalRawPath || '';
+  const runId = props.session?.processingRunId;
+  const fifTarget = runId ? props.session?.epochsFifPath : undefined;
   const recordingId = props.session?.recordingId;
   const parquetPath = props.session?.parquetPath;
 
   useEffect(() => {
     let active = true;
     setPsd(null);
-    if (!fifTarget || !isTauriRuntime()) {
-      setPsd(null);
-      return;
-    }
     setPsdError('');
+    if (!fifTarget || !isTauriRuntime()) return;
     computePsd(fifTarget, 45)
       .then((res) => {
+        if (res.signal_source !== 'retained_epochs' || !res.n_epochs) {
+          throw new Error('The selected source does not contain retained epochs. Run Auto-Cleaning again.');
+        }
         if (active) setPsd(res);
       })
       .catch((err) => {
@@ -85,13 +103,16 @@ export function FeatureExplorerScreen(props: {
   useEffect(() => {
     setSavedFeatures(null);
     setReadError('');
-    if (!recordingId || !parquetPath || props.featureOutcome?.parquet_path === parquetPath || !isTauriRuntime()) return;
+    if (!recordingId || !runId || !parquetPath || props.featureOutcome?.parquet_path === parquetPath || !isTauriRuntime()) return;
     let active = true;
-    inspectFeatureParquet(recordingId)
-      .then((result) => { if (active) setSavedFeatures(result); })
+    inspectFeatureParquet(recordingId, runId)
+      .then((result) => {
+        if (active && result.parquet_path !== parquetPath) throw new Error('The saved export changed. Reopen the recording to load it.');
+        if (active) setSavedFeatures(result);
+      })
       .catch((err) => { if (active) setReadError(String(err)); });
     return () => { active = false; };
-  }, [recordingId, parquetPath, props.featureOutcome]);
+  }, [recordingId, runId, parquetPath, props.featureOutcome]);
 
   if (!props.session) {
     return <EmptyState onGoImport={() => props.onNavigate('import')} />;
@@ -116,7 +137,7 @@ export function FeatureExplorerScreen(props: {
         setActiveStepMsg(msg);
       }).promise;
       const res = outcome.result as unknown as FeatureExtractionOutcome;
-      props.onFeaturesComplete(res);
+      props.onFeaturesComplete(res, props.session.processingRunId);
       setActiveJobId(null);
       setExportNotice(
         `Extracted ${res.n_rows} channel-epoch feature rows to ${res.parquet_path}${res.csv_path ? ` (+ ${res.csv_path})` : ''}.`,
@@ -134,42 +155,52 @@ export function FeatureExplorerScreen(props: {
     await cancelJob(id).catch(() => undefined);
   }
 
-  const featureData = props.featureOutcome ?? (savedFeatures?.parquet_path === parquetPath ? savedFeatures : null);
+  const featureData = props.featureOutcome?.parquet_path === parquetPath
+    ? props.featureOutcome
+    : savedFeatures?.parquet_path === parquetPath ? savedFeatures : null;
   const summaryRows = featureData?.summary_rows ?? [];
   const visibleFeatures =
     activeTab === 'time' ? summaryRows.filter((r) => r.category === 'Time-Domain') : summaryRows;
-  const psdPathD = psd ? buildPsdPath(psd.freqs_hz, psd.mean_psd_uv2_hz, unitMode) : '';
-  const bandEntries = psd ? Object.entries(psd.band_summary_uv2) : [];
+  const relative = unitMode === 'rel' && Boolean(psd?.total_power_uv2);
+  const densityUnit = relative ? '%/Hz' : 'µV²/Hz';
+  const bandUnit = relative ? '%' : 'µV²';
+  const bandEntries = psd ? Object.entries(relative ? psd.band_summary_rel_pct : psd.band_summary_uv2) : [];
 
   return (
     <div className="space-y-4">
       <SessionHeader
         title="Feature Explorer & Exploratory Data Analysis (EDA)"
-        subtitle="Welch PSD spectral power, canonical ratios, Hjorth parameters, and condition comparisons exported to Apache Parquet."
+        subtitle="Welch spectral density, band power, and time-domain features."
         statusBadge={
           psd
-            ? { label: `Nyquist Clamped <= ${psd.fmax_applied_hz} Hz`, tone: 'success' }
-            : { label: props.session.epochsFifPath ? 'Cleaned Epochs Ready' : 'Requires Preprocessing', tone: 'neutral' }
+            ? { label: 'Retained epochs', tone: 'neutral' }
+            : { label: fifTarget ? 'Cleaned Epochs Ready' : 'Requires Preprocessing', tone: 'neutral' }
         }
         secondaryActions={[
-          { label: 'Unit: ' + (unitMode === 'abs' ? 'µV²/Hz' : 'Relative %'), onClick: () => setUnitMode((m) => (m === 'abs' ? 'rel' : 'abs')) },
+          { label: 'Unit: ' + densityUnit, onClick: () => setUnitMode((m) => (m === 'abs' ? 'rel' : 'abs')), disabled: !psd?.total_power_uv2 },
           { label: 'Build Dataset Splits', onClick: () => props.onNavigate('datasets') },
         ]}
         primaryAction={{
           label: activeJobId ? 'Extracting...' : 'Export Features (Parquet / CSV)',
           onClick: () => { void handleExtractFeatures(); },
-          disabled: !props.session.epochsFifPath || !props.session.processingRunId || Boolean(activeJobId),
+          disabled: !fifTarget || Boolean(activeJobId),
         }}
       />
 
-      {!props.session.epochsFifPath && (
+      {!fifTarget ? (
         <QCNotice
           tone="warning"
           title="Preprocessing Required Before Feature Extraction"
-          detail="Run Step 04 Auto-Cleaning first to generate cleaned epochs_clean-epo.fif; PSD preview below reflects raw continuous signal."
+          detail="Run Auto-Cleaning to generate the retained epochs used by this screen and its exports."
           actionLabel="Open Preprocessing"
           onAction={() => props.onNavigate('preprocess')}
         />
+      ) : (
+        <p className="break-words text-[12px] text-[#A5A8B1]">
+          Cleaned source <strong className="text-[#F5F5F6]">{props.session.fileName}</strong>
+          {psd && ` · ${psd.n_epochs} retained epochs · ${psd.n_channels} EEG channels`}
+          {' · Run '}<span className="font-mono-tech">{runId}</span>
+        </p>
       )}
 
       {psdError && activeTab === 'psd' && <QCNotice tone="error" title="Welch PSD Failed" detail={psdError} />}
@@ -186,7 +217,7 @@ export function FeatureExplorerScreen(props: {
         />
       )}
 
-      <div className="flex flex-wrap items-center gap-2 text-[12px]">
+      {fifTarget && <div className="flex flex-wrap items-center gap-2 text-[12px]">
         {[
           { id: 'psd' as const, label: 'Spectral PSD & Bands' },
           { id: 'time' as const, label: 'Time-Domain Stats' },
@@ -206,46 +237,36 @@ export function FeatureExplorerScreen(props: {
             {tab.label}
           </button>
         ))}
-      </div>
+      </div>}
 
-      {activeTab === 'psd' && <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      {fifTarget && activeTab === 'psd' && <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="lg:col-span-7">
           <PanelCard
-            title="Welch PSD Spectrum (0.5 – 45 Hz)"
-            subtitle={psd ? `Measured mean PSD across channels (${unitMode === 'abs' ? 'µV²/Hz' : 'Relative %'})` : 'Computing real Welch PSD...'}
+            title="Welch PSD Spectrum"
+            subtitle={psd ? `${psd.fmin_applied_hz}–${psd.fmax_applied_hz} Hz · ${psd.n_channels} EEG channels · ${densityUnit}` : undefined}
           >
-            {psdPathD ? (
-              <svg viewBox="0 0 600 200" className="h-auto w-full rounded-lg bg-[#0B0C0F]" role="img" aria-label="Welch PSD frequency spectrum">
-                <rect x="35" y="10" width="48" height="165" fill="#7DC8F0" fillOpacity="0.08" />
-                <rect x="83" y="10" width="48" height="165" fill="#B89BFA" fillOpacity="0.08" />
-                <rect x="131" y="10" width="60" height="165" fill="#45B692" fillOpacity="0.10" />
-                <rect x="191" y="10" width="202" height="165" fill="#F2C579" fillOpacity="0.08" />
-                <rect x="393" y="10" width="177" height="165" fill="#E5484D" fillOpacity="0.06" />
-                <path d={psdPathD} fill="none" stroke="#7DC8F0" strokeWidth="2.4" />
-                <text x="42" y="25" fill="#A5A8B1" fontSize="10">Delta</text>
-                <text x="88" y="25" fill="#A5A8B1" fontSize="10">Theta</text>
-                <text x="136" y="25" fill="#45B692" fontSize="10">Alpha 8–13Hz</text>
-                <text x="245" y="25" fill="#F2C579" fontSize="10">Beta 13–30Hz</text>
-                <text x="435" y="25" fill="#A5A8B1" fontSize="10">Gamma</text>
-              </svg>
+            {psd ? (
+              <PsdChart psd={psd} relative={relative} />
             ) : (
               <div className="flex min-h-40 items-center justify-center rounded-lg bg-[#0B0C0F] text-[12px] text-[#80848E]">
-                Awaiting real Welch PSD computation...
+                {psdError ? 'Spectrum unavailable.' : 'Computing Welch PSD…'}
               </div>
             )}
           </PanelCard>
         </div>
 
         <div className="lg:col-span-5">
-          <PanelCard title="Canonical Frequency Band Powers" subtitle="Measured integrated band power (µV²)">
+          <PanelCard title="Frequency Band Power" subtitle={relative ? 'Share of integrated mean spectrum (%)' : 'Integrated over the displayed band edges (µV²)'}>
             {bandEntries.length === 0 ? (
               <p className="text-[12px] text-[#80848E]">No PSD band metrics computed yet.</p>
             ) : (
               <div className="space-y-2.5 text-[12px]">
                 {bandEntries.map(([band, val]) => (
                   <div key={band} className="flex items-center justify-between rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5">
-                    <span className="font-medium capitalize text-[#F5F5F6]">{band}</span>
-                    <span className="tnum font-mono-tech text-[#7DC8F0]">{val.toFixed(3)} µV²</span>
+                    <span className="font-medium capitalize text-[#F5F5F6]">
+                      {band} <span className="ml-1 text-[#A5A8B1]">{psd?.band_ranges_hz[band]?.join('–')} Hz</span>
+                    </span>
+                    <span className="tnum font-mono-tech text-[#7DC8F0]">{val.toFixed(3)} {bandUnit}</span>
                   </div>
                 ))}
               </div>
@@ -254,18 +275,23 @@ export function FeatureExplorerScreen(props: {
         </div>
       </div>}
 
-      {!featureData && !readError && (
+      {fifTarget && !featureData && !readError && activeTab !== 'psd' && (
         <p role="status" className="text-[12px] text-[#A5A8B1]">
-          {parquetPath ? 'Reading saved Parquet…' : 'Run preprocessing, then export features to compute the time-domain summary and Parquet schema.'}
+          {parquetPath ? 'Reading saved Parquet…' : 'Export features to compute the time-domain summary and Parquet schema for this run.'}
         </p>
       )}
 
-      {featureData && (activeTab === 'schema' ? (
+      {fifTarget && featureData && (activeTab === 'schema' ? (
         <PanelCard
           title="Exported Parquet Schema"
           subtitle={`${featureData.n_rows} channel × epoch rows · ${featureData.schema_columns?.length ?? 0} columns`}
         >
           <p className="mb-3 break-all font-mono-tech text-[12px] text-[#A5A8B1]">{featureData.parquet_path}</p>
+          {featureData.schema_metadata?.epochs_fif_sha256 && (
+            <p className="mb-3 break-all text-[12px] text-[#A5A8B1]">
+              Source FIF SHA-256 <span className="font-mono-tech">{featureData.schema_metadata.epochs_fif_sha256}</span>
+            </p>
+          )}
           <div className="font-mono-tech grid grid-cols-1 gap-2 text-[12px] sm:grid-cols-3">
             {featureData.schema_columns?.map(({ name, type }) => (
               <div key={name} className="rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2">

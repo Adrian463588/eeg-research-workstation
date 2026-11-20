@@ -148,6 +148,7 @@ export function JobProgress(props: {
   activeStep: string;
   progressPct: number;
   onCancel: () => void;
+  cancelDisabled?: boolean;
 }) {
   return (
     <div
@@ -165,7 +166,8 @@ export function JobProgress(props: {
           <button
             type="button"
             onClick={props.onCancel}
-            className="min-h-9 rounded-lg border border-[#F36C70]/50 bg-[#351B1E] px-3 text-[12px] font-medium text-[#F36C70] hover:bg-[#492226]"
+            disabled={props.cancelDisabled}
+            className="min-h-11 rounded-lg border border-[#F36C70]/50 bg-[#351B1E] px-3 text-[12px] font-medium text-[#F36C70] hover:bg-[#492226] disabled:opacity-50"
           >
             Cancel Job
           </button>
@@ -206,18 +208,17 @@ function traceEnvelopePath(trace: WaveformTrace, width: number, centerY: number,
   const n = trace.min_uv.length;
   if (n === 0) return '';
   const scale = rowHalfPx / Math.max(5, gainUv);
-  const parts: string[] = [];
-  for (let i = 0; i < n; i += 1) {
-    const x = (i / Math.max(1, n - 1)) * width;
-    const minVal = trace.min_uv[i] ?? 0;
-    const maxVal = trace.max_uv[i] ?? minVal;
-    const mid = (minVal + maxVal) / 2;
-    const amp = (i % 2 === 0 ? maxVal : minVal);
-    const val = Math.abs(maxVal - minVal) > 0.5 ? amp : mid;
-    const clampedY = centerY - Math.max(-rowHalfPx * 0.95, Math.min(rowHalfPx * 0.95, val * scale));
-    parts.push(`${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${clampedY.toFixed(1)}`);
+  const point = (value: number, index: number) => {
+    const x = index * width / Math.max(1, n - 1);
+    const y = centerY - Math.max(-rowHalfPx * 0.95, Math.min(rowHalfPx * 0.95, value * scale));
+    return `${x.toFixed(2)} ${y.toFixed(2)}`;
+  };
+  const upper = trace.max_uv.map(point);
+  if (trace.min_uv.every((value, index) => value === trace.max_uv[index])) {
+    return `M${upper.join(' L')}`;
   }
-  return parts.join(' ');
+  const lower = trace.min_uv.map(point).reverse();
+  return `M${upper.join(' L')} L${lower.join(' L')} Z`;
 }
 
 export function SignalWaveformSvg(props: {
@@ -315,7 +316,8 @@ export function SignalWaveformSvg(props: {
                 <path
                   d={dCompare}
                   transform="translate(62,0)"
-                  fill="none"
+                  fill="#80848E"
+                  fillOpacity={0.08}
                   stroke="#80848E"
                   strokeOpacity={0.5}
                   strokeDasharray="3 2"
@@ -326,7 +328,8 @@ export function SignalWaveformSvg(props: {
                 <path
                   d={dMain}
                   transform="translate(62,0)"
-                  fill="none"
+                  fill={tr.is_bad ? '#F36C70' : color}
+                  fillOpacity={0.12}
                   stroke={tr.is_bad ? '#F36C70' : color}
                   strokeOpacity={tr.is_bad ? 0.55 : 0.95}
                   strokeWidth={1.6}

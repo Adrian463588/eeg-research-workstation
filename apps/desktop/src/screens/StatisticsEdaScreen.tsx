@@ -317,7 +317,7 @@ export function StatisticsEdaScreen(props: {
     <div className="space-y-5">
       <SessionHeader
         title="Statistics & Exploratory Data Analysis"
-        subtitle="Multichannel EEG descriptive EDA, Pearson/Spearman correlation heatmap, and participant-level hypothesis testing / ANOVA."
+        subtitle="Channel statistics and correlation use the recorded EEG window. Feature summaries use the saved epoch export."
         statusBadge={
           testResult
             ? {
@@ -461,7 +461,7 @@ export function StatisticsEdaScreen(props: {
               onChange={(e) => setExcludeBads(e.target.checked)}
               className="accent-[#E5484D]"
             />
-            Exclude QC-bad
+            Exclude marked channels from correlation
           </label>
         </div>
       </div>
@@ -737,15 +737,19 @@ export function StatisticsEdaScreen(props: {
                             <button
                               key={`cell-${rIdx}-${cIdx}`}
                               type="button"
-                              title={`${rowCh} vs ${colCh}: ${val !== null ? val.toFixed(4) : 'zero_variance'}`}
+                              title={`${rowCh} vs ${colCh}: ${val !== null ? val.toFixed(4) : 'Unavailable'}`}
                               onClick={() => {
-                                setSelectedPair({
+                                const pair = correlation.pairs.find(
+                                  (p) => (p.channel_a === rowCh && p.channel_b === colCh)
+                                    || (p.channel_a === colCh && p.channel_b === rowCh),
+                                );
+                                setSelectedPair(pair ?? {
                                   channel_a: rowCh,
                                   channel_b: colCh,
                                   coefficient: val,
-                                  n_valid: eda?.channel_stats[rIdx]?.n_valid ?? 0,
+                                  n_valid: val === null ? 0 : eda?.channel_stats[rIdx]?.n_valid ?? 0,
                                   method: correlation.method,
-                                  status: val === null ? 'zero_variance' : 'ok',
+                                  status: val === null ? 'unavailable' : 'ok',
                                 });
                               }}
                               style={{

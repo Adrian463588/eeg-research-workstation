@@ -22,13 +22,7 @@ export interface NavConfigItem {
 export interface ChannelState {
   index: number;
   name: string;
-  type: 'EEG' | 'EOG';
-  unit: 'µV';
-  montage: string;
-  qualityPct: number;
-  rmsUv: number;
-  flatline: boolean;
-  clipping: boolean;
+  type: string;
   isBad: boolean;
   visible: boolean;
   color: string;
@@ -95,12 +89,20 @@ export interface PreprocessingOutcome {
   n_total_epochs: number;
   n_retained_epochs: number;
   retention_pct: number;
-  notch_attenuation_db: number;
+  notch_attenuation_db: number | null;
   ica_applied: boolean;
   ica_skipped_reason: string;
   ica_excluded_components: number[];
   before_window?: WaveformWindowPayload;
   after_window?: WaveformWindowPayload;
+  manifest?: {
+    config: { use_qc: boolean };
+    effective_passband_hz: [number, number];
+    notch_applied_hz: number | null;
+    reference_applied: 'average' | 'recorded';
+    reference_reason: string;
+    interp_reason: string;
+  };
   qc_summary: {
     flatline_channels: string[];
     nan_channels: string[];
@@ -127,6 +129,7 @@ export interface FeatureExtractionOutcome {
   n_rows: number;
   schema_columns: Array<{ name: string; type: string }>;
   summary_rows: FeatureSummaryRow[];
+  schema_metadata?: { epochs_fif_sha256?: string };
   hrv_status: string | null;
   faa_status: string | null;
 }
@@ -134,11 +137,19 @@ export interface FeatureExtractionOutcome {
 export interface WelchPsdPayload {
   sfreq_hz: number;
   nyquist_hz: number;
+  fmin_applied_hz: number;
   fmax_applied_hz: number;
+  signal_source: 'retained_epochs' | 'raw_continuous';
+  n_channels: number;
+  n_epochs: number | null;
+  excluded_channels: string[];
   unit: string;
   freqs_hz: number[];
   mean_psd_uv2_hz: number[];
   band_summary_uv2: Record<string, number>;
+  band_summary_rel_pct: Record<string, number>;
+  band_ranges_hz: Record<string, [number, number]>;
+  total_power_uv2: number;
 }
 
 export interface RecordingSession {
@@ -161,6 +172,7 @@ export interface RecordingSession {
   processingRunId?: string;
   epochsFifPath?: string;
   epochsNpyPath?: string;
+  preprocessingOutcome?: PreprocessingOutcome;
   parquetPath?: string;
 }
 
@@ -290,7 +302,6 @@ export interface CsvMappingDraft {
   headerRows: string;
   participantId: string;
   consentRef: string;
-  protocolStage: string;
 }
 
 export interface RarExtractResult {
