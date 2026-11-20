@@ -28,11 +28,11 @@ Workers were started in two separate QA processes running one recording at a tim
 | Numerical cohort EDA | **PASS** | Independently recomputed RMS mean, sample SD, minima and maxima and checked all 496 RMS channel pairs in each output. For one recording per batch, recalculated all 496 cleaned-signal Pearson coefficients using the union of retained sample indices. The single-participant cohort correctly had no estimable across-participant coefficient. |
 | Physical disk failure / fresh offline host | **NOT RUN** | Physical disk exhaustion during writes, termination inside an active MNE computation, and installing on a fresh disconnected host were not tested. Batch adapters are limited to EDF/BDF/FIF. |
 
-## Post-Edit Automated Suite Results
-
 ## Published Windows package
 
 Tag `v0.3.0` points to implementation commit `9334ed87e6ea6fc59429a37599f6b2e4119cb8c6`. The locally tested NSIS and portable packages were published to the [v0.3.0 release](https://github.com/Adrian463588/eeg-research-workstation/releases/tag/v0.3.0). An authenticated download of both assets matched the published SHA-256 file, and GitHub returned v0.3.0 as latest. The tag's frontend, Python and Rust steps completed successfully before publication.
+
+## Post-Edit Automated Suite Results
 
 - `uv lock --project python/eeg_worker --check`: Resolved 114 packages (exit `0`)
 - `.\python\eeg_worker\.venv\Scripts\python.exe -m ruff check python/eeg_worker tests/ --ignore E501`: `All checks passed!` (exit `0`)
