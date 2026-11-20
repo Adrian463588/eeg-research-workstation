@@ -30,6 +30,10 @@ Workers were started in two separate QA processes running one recording at a tim
 
 ## Post-Edit Automated Suite Results
 
+## Published Windows package
+
+Tag `v0.3.0` points to implementation commit `9334ed87e6ea6fc59429a37599f6b2e4119cb8c6`. The locally tested NSIS and portable packages were published to the [v0.3.0 release](https://github.com/Adrian463588/eeg-research-workstation/releases/tag/v0.3.0). An authenticated download of both assets matched the published SHA-256 file, and GitHub returned v0.3.0 as latest. The tag's frontend, Python and Rust steps completed successfully before publication.
+
 - `uv lock --project python/eeg_worker --check`: Resolved 114 packages (exit `0`)
 - `.\python\eeg_worker\.venv\Scripts\python.exe -m ruff check python/eeg_worker tests/ --ignore E501`: `All checks passed!` (exit `0`)
 - `.\python\eeg_worker\.venv\Scripts\python.exe -m pytest tests/ -v --tb=short`: **`52 passed`** (`0 failed`, including `8` cases in `tests/test_batch_eeg.py`)
