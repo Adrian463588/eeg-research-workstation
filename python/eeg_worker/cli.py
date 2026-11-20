@@ -1,56 +1,79 @@
-"""CLI & JSONL entrypoint invoked by the Tauri/Rust application core."""
+"""CLI & JSONL entrypoint invoked by the Tauri/Rust application core (lazy heavy imports)."""
 
 from __future__ import annotations
 
 import argparse
 import importlib
+import importlib.metadata
 import json
 import sys
 from pathlib import Path
 from typing import Any
 
-import numpy as np
-
 from .constants import PIPELINE_VERSION, RESEARCH_DISCLAIMER
-from .dataset import build_dataset_snapshot, verify_subject_disjoint_folds
-from .features import extract_features_to_parquet
-from .importer import ImportValidationError, import_recording, probe_recording
-from .infer import run_onnx_inference
-from .onnx_export import ParityCheckError, export_model_and_verify_parity
-from .preprocess import preprocess_recording
-from .reports import export_research_report
-from .trainer import train_model
-from .viewer import compute_welch_psd, read_waveform_window
 
 
-def collect_runtime_health() -> dict[str, Any]:
-    mods = ["mne", "edfio", "numpy", "scipy", "pandas", "pyarrow", "sklearn", "torch", "braindecode", "onnx", "onnxruntime", "skl2onnx", "eegprep"]
+def collect_runtime_health(fast: bool = False) -> dict[str, Any]:
+    mods = [
+        "mne",
+        "edfio",
+        "numpy",
+        "scipy",
+        "pandas",
+        "pyarrow",
+        "sklearn",
+        "torch",
+        "braindecode",
+        "onnx",
+        "onnxruntime",
+        "skl2onnx",
+        "eegprep",
+    ]
     versions: dict[str, str] = {}
-    for mod in mods:
-        try:
-            loaded = importlib.import_module(mod)
-            versions[mod] = str(getattr(loaded, "__version__", "installed"))
-        except (ImportError, OSError, RuntimeError) as exc:
-            versions[mod] = f"missing ({exc})"
+    if fast:
+        pkg_aliases = {"sklearn": "scikit-learn"}
+        for mod in mods:
+            dist_name = pkg_aliases.get(mod, mod)
+            try:
+                versions[mod] = importlib.metadata.version(dist_name)
+            except importlib.metadata.PackageNotFoundError:
+                versions[mod] = "missing"
+        cuda_avail = False
+    else:
+        for mod in mods:
+            try:
+                loaded = importlib.import_module(mod)
+                versions[mod] = str(getattr(loaded, "__version__", "installed"))
+            except (ImportError, OSError, RuntimeError) as exc:
+                versions[mod] = f"missing ({exc})"
+        torch_mod = importlib.import_module("torch")
+        cuda_avail = bool(torch_mod.cuda.is_available())
 
-    torch_mod = importlib.import_module("torch")
     return {
         "status": "ok",
+        "fast_mode": fast,
         "pipeline_version": PIPELINE_VERSION,
         "python_version": sys.version.split()[0],
-        "cuda_available": bool(torch_mod.cuda.is_available()),
+        "cuda_available": cuda_avail,
         "disclaimer": RESEARCH_DISCLAIMER,
         "versions": versions,
     }
 
 
+def _emit_progress(evt: dict[str, Any]) -> None:
+    print(json.dumps(evt, default=str), flush=True)
+
+
 def _emit_ok(payload: dict[str, Any]) -> int:
-    print(json.dumps({"status": "ok", **payload}, default=str))
+    print(json.dumps({"status": "ok", **payload}, default=str), flush=True)
     return 0
 
 
 def _emit_error(code: str, message: str, remediation: str = "") -> int:
-    print(json.dumps({"status": "error", "error_code": code, "message": message, "remediation": remediation}))
+    print(
+        json.dumps({"status": "error", "error_code": code, "message": message, "remediation": remediation}),
+        flush=True,
+    )
     return 1
 
 
@@ -58,7 +81,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="eeg_worker")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("health")
+    p_health = sub.add_parser("health")
+    p_health.add_argument("--fast", action="store_true")
 
     p_probe = sub.add_parser("probe")
     p_probe.add_argument("--path", required=True)
@@ -67,6 +91,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_imp.add_argument("--source", required=True)
     p_imp.add_argument("--workspace", required=True)
     p_imp.add_argument("--participant", required=True)
+    p_imp.add_argument("--consent-ref", default="")
+    p_imp.add_argument("--protocol-name", default="resting_or_stress")
     p_imp.add_argument("--recording-id", default=None)
     p_imp.add_argument("--mapping-json", default=None)
 
@@ -75,6 +101,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_win.add_argument("--start", type=float, default=0.0)
     p_win.add_argument("--duration", type=float, default=10.0)
     p_win.add_argument("--buckets", type=int, default=400)
+    p_win.add_argument("--montage", default="10-20 Standard")
+    p_win.add_argument("--bads-json", default="[]")
 
     p_psd = sub.add_parser("psd")
     p_psd.add_argument("--fif", required=True)
@@ -93,6 +121,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_feat.add_argument("--participant", required=True)
     p_feat.add_argument("--label", type=int, default=None)
     p_feat.add_argument("--stage", default="unlabeled")
+    p_feat.add_argument("--export-csv", action="store_true")
+
+    p_feat_info = sub.add_parser("inspect-features")
+    p_feat_info.add_argument("--parquet", required=True)
 
     p_ds = sub.add_parser("build-dataset")
     p_ds.add_argument("--records-json", required=True)
@@ -106,6 +138,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_tr.add_argument("--algorithm", default="svm_rbf")
     p_tr.add_argument("--seed", type=int, default=42)
     p_tr.add_argument("--epochs", type=int, default=15)
+    p_tr.add_argument("--prefer-cuda", action="store_true")
 
     p_exp = sub.add_parser("export-onnx")
     p_exp.add_argument("--training-dir", required=True)
@@ -115,6 +148,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_inf.add_argument("--bundle-dir", required=True)
     p_inf.add_argument("--epoch-npy", required=True)
     p_inf.add_argument("--channels-json", required=True)
+    p_inf.add_argument("--training-reference", action="store_true")
 
     p_rep = sub.add_parser("export-report")
     p_rep.add_argument("--payload-json", required=True)
@@ -123,58 +157,124 @@ def build_parser() -> argparse.ArgumentParser:
     p_gen.add_argument("--output", required=True)
     p_gen.add_argument("--duration", type=float, default=12.0)
 
+    p_study = sub.add_parser("generate-synthetic-study")
+    p_study.add_argument("--workspace", required=True)
+    p_study.add_argument("--n-subjects", type=int, default=6)
+
+    p_eda = sub.add_parser("compute-eda")
+    p_eda.add_argument("--fif", required=True)
+    p_eda.add_argument("--start", type=float, default=None)
+    p_eda.add_argument("--end", type=float, default=None)
+    p_eda.add_argument("--bins", type=int, default=20)
+    p_eda.add_argument("--bads-json", default="[]")
+    p_eda.add_argument("--feature-parquet", default=None)
+
+    p_corr = sub.add_parser("compute-correlation")
+    p_corr.add_argument("--fif", required=True)
+    p_corr.add_argument("--method", default="pearson")
+    p_corr.add_argument("--start", type=float, default=None)
+    p_corr.add_argument("--end", type=float, default=None)
+    p_corr.add_argument("--bads-json", default="[]")
+
+    p_stat = sub.add_parser("run-stat-test")
+    p_stat.add_argument("--payload-json", required=True)
+
+    p_srep = sub.add_parser("export-stats-report")
+    p_srep.add_argument("--payload-json", required=True)
+
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    from .importer import ImportValidationError
+
     try:
         if args.command == "health":
-            return _emit_ok(collect_runtime_health())
+            return _emit_ok(collect_runtime_health(fast=bool(args.fast)))
         if args.command == "probe":
+            from .importer import probe_recording
+
             return _emit_ok(probe_recording(Path(args.path)))
         if args.command == "import-recording":
+            from .importer import import_recording
+
+            _emit_progress({"event": "progress", "stage": "import", "completed": 1, "total": 2, "message": "Validating & hashing raw file"})
             mapping = json.loads(args.mapping_json) if args.mapping_json else None
+            res = import_recording(
+                Path(args.source),
+                Path(args.workspace),
+                args.participant,
+                csv_mapping=mapping,
+                recording_id=args.recording_id,
+                consent_ref=args.consent_ref,
+                protocol_name=args.protocol_name,
+            )
+            _emit_progress({"event": "progress", "stage": "import", "completed": 2, "total": 2, "message": "Writing immutable canonical FIF"})
+            return _emit_ok(res)
+        if args.command == "window":
+            from .viewer import read_waveform_window
+
+            bads = json.loads(args.bads_json) if args.bads_json else []
             return _emit_ok(
-                import_recording(
-                    Path(args.source),
-                    Path(args.workspace),
-                    args.participant,
-                    csv_mapping=mapping,
-                    recording_id=args.recording_id,
+                read_waveform_window(
+                    Path(args.fif),
+                    start_s=args.start,
+                    duration_s=args.duration,
+                    max_buckets=args.buckets,
+                    bad_channels=bads,
+                    montage=args.montage,
                 )
             )
-        if args.command == "window":
-            return _emit_ok(read_waveform_window(Path(args.fif), args.start, args.duration, args.buckets))
         if args.command == "psd":
+            from .viewer import compute_welch_psd
+
             return _emit_ok(compute_welch_psd(Path(args.fif), fmax_hz=args.fmax))
         if args.command == "preprocess":
+            from .preprocess import preprocess_recording
+
             return _emit_ok(
                 preprocess_recording(
                     Path(args.raw_fif),
                     Path(args.output_dir),
                     args.recording_id,
                     config=json.loads(args.config_json),
+                    progress_cb=_emit_progress,
                 )
             )
         if args.command == "extract-features":
-            return _emit_ok(
-                extract_features_to_parquet(
-                    Path(args.epochs_fif),
-                    Path(args.output_parquet),
-                    args.recording_id,
-                    args.participant,
-                    label=args.label,
-                    protocol_stage=args.stage,
-                )
+            from .features import extract_features_to_parquet
+
+            _emit_progress({"event": "progress", "stage": "features", "completed": 1, "total": 2, "message": "Computing epoch spectral & Hjorth matrix"})
+            res = extract_features_to_parquet(
+                Path(args.epochs_fif),
+                Path(args.output_parquet),
+                args.recording_id,
+                args.participant,
+                label=args.label,
+                protocol_stage=args.stage,
+                export_csv=bool(args.export_csv),
             )
+            _emit_progress({"event": "progress", "stage": "features", "completed": 2, "total": 2, "message": "Apache Parquet written cleanly"})
+            return _emit_ok(res)
+        if args.command == "inspect-features":
+            from .features import inspect_feature_parquet
+
+            return _emit_ok(inspect_feature_parquet(Path(args.parquet)))
+
         if args.command == "build-dataset":
+            from .dataset import build_dataset_snapshot, verify_subject_disjoint_folds
+
+            _emit_progress({"event": "progress", "stage": "dataset", "completed": 1, "total": 2, "message": "Enforcing participant_id grouping prior to window splits"})
             records = json.loads(Path(args.records_json).read_text(encoding="utf-8"))
             snap = build_dataset_snapshot(records, Path(args.output_dir), split_strategy=args.strategy)
             audit = verify_subject_disjoint_folds(snap["manifest_path"])
+            _emit_progress({"event": "progress", "stage": "dataset", "completed": 2, "total": 2, "message": "Zero-leakage fold audit completed"})
             return _emit_ok({**snap, "audit": audit})
         if args.command == "train":
+            from .trainer import train_model
+
             return _emit_ok(
                 train_model(
                     Path(args.manifest),
@@ -183,29 +283,46 @@ def main(argv: list[str] | None = None) -> int:
                     algorithm=args.algorithm,
                     seed=args.seed,
                     max_epochs=args.epochs,
+                    prefer_cuda=bool(args.prefer_cuda),
+                    progress_cb=_emit_progress,
                 )
             )
         if args.command == "export-onnx":
-            return _emit_ok(export_model_and_verify_parity(Path(args.training_dir), parity_tolerance=args.tolerance))
+            from .onnx_export import ParityCheckError, export_model_and_verify_parity
+
+            try:
+                return _emit_ok(export_model_and_verify_parity(Path(args.training_dir), parity_tolerance=args.tolerance))
+            except ParityCheckError as exc:
+                return _emit_error("ONNX_PARITY_FAILED", str(exc), "Check opset compatibility and scaler match.")
         if args.command == "infer-verify":
+            import numpy as np
+
+            from .infer import run_onnx_inference
+
             epoch_arr = np.load(Path(args.epoch_npy))
             ch_names = json.loads(args.channels_json)
-            return _emit_ok(run_onnx_inference(Path(args.bundle_dir), epoch_arr, ch_names))
+            return _emit_ok(run_onnx_inference(
+                Path(args.bundle_dir), epoch_arr, ch_names, training_reference=args.training_reference,
+            ))
         if args.command == "export-report":
+            from .reports import export_research_report
+
             payload = json.loads(Path(args.payload_json).read_text(encoding="utf-8"))
             return _emit_ok(export_research_report(output_dir=Path(payload.pop("output_dir")), **payload))
         if args.command == "generate-sample":
             import mne
+            import numpy as np
 
             sfreq = 256.0
             n_samples = int(sfreq * float(args.duration))
             t = np.arange(n_samples, dtype=np.float64) / sfreq
             ch_names = ["Fp1", "Fp2", "F3", "F4", "C3", "C4", "O1", "O2"]
-            signals = np.vstack([
-                20e-6 * np.sin(2.0 * np.pi * 10.0 * t + idx * 0.3)
-                + 8e-6 * np.sin(2.0 * np.pi * 6.0 * t)
-                for idx in range(len(ch_names))
-            ])
+            signals = np.vstack(
+                [
+                    20e-6 * np.sin(2.0 * np.pi * 10.0 * t + idx * 0.3) + 8e-6 * np.sin(2.0 * np.pi * 6.0 * t)
+                    for idx in range(len(ch_names))
+                ]
+            )
             info = mne.create_info(ch_names=ch_names, sfreq=sfreq, ch_types="eeg")
             raw = mne.io.RawArray(signals, info, verbose=False)
             raw.set_annotations(mne.Annotations([1.0, 4.0], [2.0, 2.0], ["Baseline", "Task"]))
@@ -213,10 +330,84 @@ def main(argv: list[str] | None = None) -> int:
             out_path.parent.mkdir(parents=True, exist_ok=True)
             mne.export.export_raw(out_path, raw, fmt="edf", overwrite=True, verbose=False)
             return _emit_ok({"edf_path": str(out_path), "sfreq_hz": sfreq, "n_channels": len(ch_names)})
+        if args.command == "generate-synthetic-study":
+            from .synthetic_study import create_synthetic_study
+
+            _emit_progress({"event": "progress", "stage": "synthetic_study", "completed": 1, "total": 2, "message": "Generating multi-subject synthetic EEG study"})
+            recs = create_synthetic_study(Path(args.workspace), n_subjects=int(args.n_subjects))
+            _emit_progress({"event": "progress", "stage": "synthetic_study", "completed": 2, "total": 2, "message": "Synthetic study ready"})
+            return _emit_ok({"records": recs, "n_subjects": len(recs)})
+        if args.command == "compute-eda":
+            from .eda_corr import compute_channel_eda
+
+            bads = json.loads(args.bads_json) if args.bads_json else []
+            pq_path = Path(args.feature_parquet) if args.feature_parquet else None
+            return _emit_ok(
+                compute_channel_eda(
+                    Path(args.fif),
+                    start_s=args.start,
+                    end_s=args.end,
+                    bad_channels=bads,
+                    bins=args.bins,
+                    feature_parquet=pq_path,
+                    progress_cb=_emit_progress,
+                )
+            )
+        if args.command == "compute-correlation":
+            from .eda_corr import compute_channel_correlation
+
+            bads = json.loads(args.bads_json) if args.bads_json else []
+            return _emit_ok(
+                compute_channel_correlation(
+                    Path(args.fif),
+                    method=args.method,
+                    start_s=args.start,
+                    end_s=args.end,
+                    bad_channels=bads,
+                    progress_cb=_emit_progress,
+                )
+            )
+        if args.command == "run-stat-test":
+            import pandas as pd
+
+            from .statistics import run_statistical_analysis
+
+            _emit_progress({"event": "progress", "stage": "statistics", "completed": 1, "total": 2, "message": "Running participant-level inferential test"})
+            payload = json.loads(Path(args.payload_json).read_text(encoding="utf-8"))
+            sources = payload.pop("subject_sources", None)
+            if not payload.get("records") and isinstance(sources, list):
+                feat_col = str(payload.get("feature_name", "rms_uv"))
+                resolved: list[dict[str, Any]] = []
+                for src in sources:
+                    pq = src.get("parquet_path")
+                    cond = str(src.get("condition") or "").strip()
+                    pid = str(src.get("participant_id") or "").strip()
+                    if not pq or not pid or not cond or cond.lower() == "unlabeled":
+                        continue
+                    pq_file = Path(pq)
+                    if not pq_file.exists():
+                        continue
+                    df_pq = pd.read_parquet(pq_file)
+                    if feat_col in df_pq.columns:
+                        vals = pd.to_numeric(df_pq[feat_col], errors="coerce").dropna()
+                        if len(vals) > 0:
+                            resolved.append({
+                                "participant_id": pid,
+                                "condition": cond,
+                                "value": float(vals.mean()),
+                            })
+                payload["records"] = resolved
+            res = run_statistical_analysis(**payload)
+            _emit_progress({"event": "progress", "stage": "statistics", "completed": 2, "total": 2, "message": "Statistical test completed"})
+            return _emit_ok(res)
+        if args.command == "export-stats-report":
+            from .reports_stats import export_statistics_bundle
+
+            payload = json.loads(Path(args.payload_json).read_text(encoding="utf-8"))
+            out_dir = Path(payload.pop("output_dir"))
+            return _emit_ok(export_statistics_bundle(out_dir, payload))
     except ImportValidationError as exc:
         return _emit_error(exc.code, exc.message, exc.remediation)
-    except ParityCheckError as exc:
-        return _emit_error("ONNX_PARITY_FAILED", str(exc), "Check opset compatibility and scaler match.")
     except (OSError, ValueError, RuntimeError, KeyError) as exc:
         return _emit_error("WORKER_ERROR", str(exc))
     return 0

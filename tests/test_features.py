@@ -12,6 +12,8 @@ from eeg_worker.preprocess import preprocess_recording
 
 
 def test_feature_extraction_valid_metrics_and_no_invented_formulas(tmp_path: Path) -> None:
+    from eeg_worker.features import inspect_feature_parquet
+
     raw = make_synthetic_raw(duration_s=10.0, seed=11)
     raw_fif = tmp_path / "feat_raw.fif"
     raw.save(raw_fif, overwrite=True, verbose=False)
@@ -56,6 +58,12 @@ def test_feature_extraction_valid_metrics_and_no_invented_formulas(tmp_path: Pat
         assert forbidden not in df.columns
     assert meta["hrv_status"] == "omitted_no_ecg_rr"
     assert meta["schema_metadata"]["units"] == "uV"
+    reopened = inspect_feature_parquet(pq_path)
+    assert reopened["summary_rows"] == meta["summary_rows"]
+    assert reopened["n_rows"] == len(df)
+    assert reopened["schema_columns"] == [
+        {"name": field.name, "type": str(field.type)} for field in table.schema
+    ]
 
 
 def test_missing_frontal_pairs_emit_unavailable_without_crashing(tmp_path: Path) -> None:

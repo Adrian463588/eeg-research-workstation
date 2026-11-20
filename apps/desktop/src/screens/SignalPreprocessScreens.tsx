@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnnotationModal } from '../components/WorkstationModals';
 import {
   EmptyState,
@@ -8,8 +8,21 @@ import {
   SessionHeader,
   SignalWaveformSvg,
 } from '../components/WorkstationPrimitives';
-import { isTauriRuntime, runBackendPreprocess } from '../lib/ipc';
-import type { EventMarkerItem, PipelineStepItem, RecordingSession, RouteId } from '../types/eeg';
+import {
+  cancelJob,
+  isTauriRuntime,
+  readSignalWindow,
+  startPreprocessingJob,
+  trackJobProgress,
+} from '../lib/ipc';
+import type {
+  EventMarkerItem,
+  PipelineStepItem,
+  PreprocessingOutcome,
+  RecordingSession,
+  RouteId,
+  WaveformWindowPayload,
+} from '../types/eeg';
 
 export function SignalExplorerScreen(props: {
   session: RecordingSession | null;
@@ -23,6 +36,46 @@ export function SignalExplorerScreen(props: {
   const [montage, setMontage] = useState('10-20 Standard');
   const [annModalOpen, setAnnModalOpen] = useState(false);
   const [annSavedNotice, setAnnSavedNotice] = useState('');
+  const [windowData, setWindowData] = useState<WaveformWindowPayload | null>(null);
+  const [windowErr, setWindowErr] = useState('');
+  const [loadingWindow, setLoadingWindow] = useState(false);
+  const maxOffset = Math.max(0, (props.session?.durationS ?? 0) - 10);
+
+  const badNamesKey = (props.session?.channels ?? [])
+    .filter((c) => c.isBad)
+    .map((c) => c.name)
+    .join(',');
+
+  useEffect(() => {
+    let active = true;
+    const canon = props.session?.canonicalRawPath;
+    if (!canon || !isTauriRuntime()) {
+      setWindowData(null);
+      return;
+    }
+    setWindowErr('');
+    setLoadingWindow(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await readSignalWindow({
+          fifPath: canon,
+          startS: Math.min(offsetS, maxOffset),
+          durationS: 10,
+          montage,
+          badChannels: badNamesKey ? badNamesKey.split(',') : [],
+        });
+        if (active) setWindowData(result);
+      } catch (err) {
+        if (active) setWindowErr(err instanceof Error ? err.message : String(err));
+      } finally {
+        if (active) setLoadingWindow(false);
+      }
+    }, 120);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [props.session?.canonicalRawPath, offsetS, maxOffset, montage, badNamesKey]);
 
   if (!props.session) {
     return <EmptyState onGoImport={() => props.onNavigate('import')} />;
@@ -47,7 +100,7 @@ export function SignalExplorerScreen(props: {
         onClose={() => setAnnModalOpen(false)}
         onSave={(label, onset, dur) => {
           props.onAddAnnotation(label, onset, dur);
-          setAnnSavedNotice(`Annotation added: ${label} at ${onset}s (${dur}s)`);
+          setAnnSavedNotice(`Annotation persisted to SQLite: ${label} at ${onset}s (${dur}s)`);
           setAnnModalOpen(false);
         }}
       />
@@ -55,6 +108,7 @@ export function SignalExplorerScreen(props: {
       {annSavedNotice && (
         <QCNotice tone="success" title="Protocol Marker Recorded" detail={annSavedNotice} />
       )}
+      {windowErr && <QCNotice tone="error" title="Signal Read Failed" detail={windowErr} />}
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#30333C] bg-[#17191E] p-3 text-[12px]">
         <div className="flex flex-wrap items-center gap-2">
@@ -74,7 +128,7 @@ export function SignalExplorerScreen(props: {
           </button>
           <button
             type="button"
-            onClick={() => setOffsetS((v) => Math.min(props.session!.durationS - 10, v + 2))}
+            onClick={() => setOffsetS((v) => Math.min(maxOffset, v + 2))}
             className="min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6] hover:bg-[#272A34]"
           >
             2s &gt;
@@ -92,6 +146,7 @@ export function SignalExplorerScreen(props: {
               <option value={25}>25 µV</option>
               <option value={50}>50 µV</option>
               <option value={100}>100 µV</option>
+              <option value={200}>200 µV</option>
             </select>
           </label>
           <label className="flex items-center gap-2 text-[#A5A8B1]">
@@ -113,61 +168,67 @@ export function SignalExplorerScreen(props: {
         <div className="space-y-3 lg:col-span-9">
           <SignalWaveformSvg
             channels={props.session.channels}
+            traces={windowData?.traces}
             events={props.session.events}
             gainUv={gainUv}
-            offsetS={offsetS}
+            offsetS={windowData?.start_s ?? 0}
+            windowDurationS={windowData ? windowData.end_s - windowData.start_s : 10}
             height={380}
+            emptyMessage={loadingWindow ? 'Reading waveform…' : 'No waveform available.'}
           />
           <div className="rounded-xl border border-[#30333C] bg-[#17191E] p-3">
             <label htmlFor="timeline-scrubber" className="mb-1 flex justify-between text-[11px] text-[#A5A8B1]">
-              <span>Timeline Scrubber (0s – {props.session.durationS}s)</span>
-              <span className="tnum">Cursor: {offsetS.toFixed(1)} s</span>
+              <span>Timeline Scrubber (0s – {props.session.durationS.toFixed(1)}s)</span>
+              <span className="tnum">Cursor: {offsetS.toFixed(1)} s{loadingWindow ? ' · Loading…' : ''}</span>
             </label>
             <input
               id="timeline-scrubber"
               type="range"
               min={0}
-              max={Math.max(10, props.session.durationS - 10)}
-              step={1}
+              max={maxOffset}
+              step="any"
               value={offsetS}
               onChange={(e) => setOffsetS(Number(e.target.value))}
-              className="w-full accent-[#E5484D]"
+              className="h-11 w-full accent-[#E5484D]"
             />
           </div>
         </div>
 
         <div className="lg:col-span-3">
-          <PanelCard title="Channel & QC Inspector" subtitle="RMS amplitude & Good/Bad mark">
+          <PanelCard title="Channel & QC Inspector" subtitle="Measured RMS & Good/Bad mark">
             <div className="space-y-2 text-[12px]">
-              {props.session.channels.map((ch) => (
-                <div
-                  key={ch.name}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 py-2"
-                >
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={ch.visible}
-                      onChange={() => props.onToggleChannelVisible(ch.name)}
-                      className="h-4 w-4 accent-[#E5484D]"
-                    />
-                    <span className="font-mono-tech font-medium text-[#F5F5F6]">{ch.name}</span>
-                  </label>
-                  <span className="tnum text-[11px] text-[#A5A8B1]">{ch.rmsUv} µV</span>
-                  <button
-                    type="button"
-                    aria-label={`Toggle ${ch.name} quality`}
-                    onClick={() => props.onToggleChannelBad(ch.name)}
-                    className={`min-h-8 rounded-md px-2 text-[11px] font-semibold ${
-                      ch.isBad
-                        ? 'bg-[#351B1E] text-[#F36C70]'
-                        : 'bg-[#182B26] text-[#45B692]'
-                    }`}
+              {props.session.channels.map((ch) => {
+                const live = windowData?.traces.find((t) => t.channel === ch.name);
+                return (
+                  <div
+                    key={ch.name}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 py-2"
                   >
-                    {ch.isBad ? 'Bad' : 'Good'}
-                  </button>
-                </div>
-              ))}
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={ch.visible}
+                        onChange={() => props.onToggleChannelVisible(ch.name)}
+                        className="h-4 w-4 accent-[#E5484D]"
+                      />
+                      <span className="font-mono-tech font-medium text-[#F5F5F6]">{ch.name}</span>
+                    </label>
+                    <span className="tnum text-[11px] text-[#A5A8B1]">
+                      {live ? `${live.rms_uv.toFixed(1)} µV` : '-- µV'}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Toggle ${ch.name} quality`}
+                      onClick={() => props.onToggleChannelBad(ch.name)}
+                      className={`min-h-8 rounded-md px-2 text-[11px] font-semibold ${
+                        ch.isBad ? 'bg-[#351B1E] text-[#F36C70]' : 'bg-[#182B26] text-[#45B692]'
+                      }`}
+                    >
+                      {ch.isBad ? 'Bad' : 'Good'}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           </PanelCard>
         </div>
@@ -179,75 +240,145 @@ export function SignalExplorerScreen(props: {
 export function PreprocessingScreen(props: {
   session: RecordingSession | null;
   steps: PipelineStepItem[];
+  prepOutcome: PreprocessingOutcome | null;
   onToggleStep: (id: string) => void;
   onResetDefaults: () => void;
+  onPreprocessComplete: (out: PreprocessingOutcome) => void;
   onNavigate: (route: RouteId) => void;
 }) {
   const [preset, setPreset] = useState('Auto-Clean Research Default');
-  const [jobRunning, setJobRunning] = useState(false);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [progressPct, setProgressPct] = useState(0);
+  const [activeStepMsg, setActiveStepMsg] = useState('');
   const [jobCanceled, setJobCanceled] = useState(false);
+  const [prepError, setPrepError] = useState('');
   const [prepResultMsg, setPrepResultMsg] = useState('');
 
-  const channels = props.session?.channels ?? [];
-  const goodChannelCount = channels.filter((c) => !c.isBad).length;
+  if (!props.session) {
+    return <EmptyState onGoImport={() => props.onNavigate('import')} />;
+  }
+
+  const channels = props.session.channels;
+  const badChannels = channels.filter((c) => c.isBad).map((c) => c.name);
+  const goodChannelCount = channels.length - badChannels.length;
   const montageInadequate = channels.length > 0 && goodChannelCount < 3;
+  const stepOn = (id: string) => Boolean(props.steps.find((s) => s.id === id)?.enabled);
 
   async function handleRunPreprocessing() {
+    if (!props.session || activeJobId) return;
+    if (!props.session.canonicalRawPath) {
+      setPrepError('Active recording lacks canonical_raw.fif on disk.');
+      return;
+    }
+
     setJobCanceled(false);
+    setPrepError('');
     setPrepResultMsg('');
-    setJobRunning(true);
-    if (isTauriRuntime() && props.session?.canonicalRawPath) {
-      try {
-        const res = await runBackendPreprocess(
-          props.session.canonicalRawPath,
-          props.session.recordingId,
-          JSON.stringify({ l_freq: 1.0, h_freq: 40.0, notch_hz: 50.0, reref: 'average' }),
-        );
-        setJobRunning(false);
-        setPrepResultMsg(`Preprocessing persisted: ${String(res?.epochs_fif_path ?? 'epochs_clean-epo.fif')}`);
-      } catch {
-        setJobRunning(false);
+    setProgressPct(2);
+    setActiveStepMsg('Queuing background MNE worker...');
+
+    const isStrict = preset === 'Strict Stress QC';
+    const config = {
+      l_freq: 1.0,
+      h_freq: 40.0,
+      bandpass_enabled: stepOn('bandpass'),
+      notch_hz: 50.0,
+      notch_enabled: stepOn('notch'),
+      reref: stepOn('car') ? 'average' : 'none',
+      use_qc: stepOn('qc'),
+      use_interp: stepOn('interp'),
+      use_ica: stepOn('ica'),
+      use_epoch: stepOn('epoch'),
+      bad_channels: badChannels,
+      clip_uv: isStrict ? 250.0 : 500.0,
+      flatline_uv: isStrict ? 0.5 : 0.1,
+      epoch_duration_s: 2.0,
+      epoch_overlap: 0.5,
+    };
+
+    try {
+      const accepted = await startPreprocessingJob({
+        rawFif: props.session.canonicalRawPath,
+        recordingId: props.session.recordingId,
+        configJson: JSON.stringify(config),
+      });
+      setActiveJobId(accepted.job_id);
+      const tracker = trackJobProgress(accepted.job_id, (pct, msg) => {
+        setProgressPct(pct);
+        setActiveStepMsg(msg);
+      });
+      const outcome = await tracker.promise;
+      const result = outcome.result as unknown as PreprocessingOutcome;
+      props.onPreprocessComplete(result);
+      setActiveJobId(null);
+      setProgressPct(100);
+      setPrepResultMsg(
+        `Saved ${result.n_retained_epochs} clean epochs ([${result.epochs_shape.join(', ')}]) to ${result.epochs_fif_path}.`,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setActiveJobId(null);
+      if (/cancel/i.test(msg)) {
+        setJobCanceled(true);
+      } else {
+        setPrepError(msg);
       }
     }
   }
+
+  async function handleCancel() {
+    if (!activeJobId) return;
+    const id = activeJobId;
+    setActiveJobId(null);
+    setJobCanceled(true);
+    try {
+      await cancelJob(id);
+    } catch (err) {
+      setPrepError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  const out = props.prepOutcome;
 
   return (
     <div className="space-y-4">
       <SessionHeader
         title="Automated Cleaning & Time-Series Pipeline"
-        subtitle="Reversible MNE-Python preprocessing converting continuous EEG into clean [epochs, channels, samples] tensors."
-        statusBadge={{ label: preset, tone: 'neutral' }}
+        subtitle="Asynchronous MNE-Python preprocessing converting continuous EEG into clean [epochs, channels, samples] tensors."
+        statusBadge={{
+          label: out ? (out.ica_applied ? 'Cleaned · FastICA Applied' : 'Cleaned · ICA Skipped/Off') : preset,
+          tone: out ? 'success' : 'neutral',
+        }}
         secondaryActions={[
-          { label: 'Reset Defaults', onClick: props.onResetDefaults },
-          { label: 'Inspect EDA Features', onClick: () => props.onNavigate('features') },
+          { label: 'Reset Defaults', onClick: props.onResetDefaults, disabled: Boolean(activeJobId) },
+          { label: 'Inspect EDA Features', onClick: () => props.onNavigate('features'), disabled: !props.session.epochsFifPath },
         ]}
         primaryAction={{
-          label: 'Run Auto-Cleaning',
+          label: activeJobId ? 'Running...' : 'Run Auto-Cleaning',
           onClick: () => { void handleRunPreprocessing(); },
+          disabled: Boolean(activeJobId),
         }}
       />
 
-      {prepResultMsg && (
-        <QCNotice tone="success" title="MNE Auto-Cleaning Completed" detail={prepResultMsg} />
+      {prepError && <QCNotice tone="error" title="Preprocessing Error" detail={prepError} />}
+      {prepResultMsg && <QCNotice tone="success" title="MNE Auto-Cleaning Completed" detail={prepResultMsg} />}
+      {out && !out.ica_applied && out.ica_skipped_reason && (
+        <QCNotice tone="warning" title="ICA Stage Notice" detail={out.ica_skipped_reason} />
       )}
-
       {montageInadequate && (
         <QCNotice
           tone="warning"
           title="FastICA / CAR adequacy warning"
-          detail={`FastICA and Common Average Reference require >= 3 good EEG channels; current good count is ${goodChannelCount}.`}
+          detail={`FastICA and Common Average Reference require >= 3 good EEG channels; current good count is ${goodChannelCount}. Step 6 will skip safely.`}
         />
       )}
 
-      {jobRunning && (
+      {activeJobId && (
         <JobProgress
-          title="Running MNE Auto-Clean Pipeline"
-          activeStep="Step 6 · ICA / EOG Artifact Reject"
-          progressPct={68}
-          onCancel={() => {
-            setJobRunning(false);
-            setJobCanceled(true);
-          }}
+          title={`Running MNE Auto-Clean Pipeline (${activeJobId})`}
+          activeStep={activeStepMsg || 'Initializing Python MNE worker'}
+          progressPct={progressPct}
+          onCancel={() => { void handleCancel(); }}
         />
       )}
 
@@ -255,7 +386,7 @@ export function PreprocessingScreen(props: {
         <QCNotice
           tone="warning"
           title="Pipeline job canceled"
-          detail="Sidecar worker terminated cleanly; raw recording and previous derived artifacts remain untouched."
+          detail="Sidecar child process tree terminated cleanly; raw recording and previous derived artifacts remain untouched."
         />
       )}
 
@@ -264,6 +395,7 @@ export function PreprocessingScreen(props: {
           <button
             key={p}
             type="button"
+            disabled={Boolean(activeJobId)}
             onClick={() => setPreset(p)}
             className={`min-h-9 rounded-lg border px-3 font-medium ${
               preset === p
@@ -278,7 +410,7 @@ export function PreprocessingScreen(props: {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="lg:col-span-5">
-          <PanelCard title="Ordered Reversible Cleaning Stack" subtitle="Toggle individual steps without modifying raw files">
+          <PanelCard title="Ordered Reversible Cleaning Stack" subtitle="Toggle individual steps before launching background run">
             <div className="space-y-2">
               {props.steps.map((step) => (
                 <div
@@ -289,7 +421,11 @@ export function PreprocessingScreen(props: {
                     <input
                       type="checkbox"
                       checked={step.enabled}
-                      onChange={() => props.onToggleStep(step.id)}
+                      disabled={Boolean(activeJobId)}
+                      onChange={() => {
+                        setPreset('Custom');
+                        props.onToggleStep(step.id);
+                      }}
                       className="mt-0.5 h-4 w-4 accent-[#E5484D]"
                     />
                     <div>
@@ -309,32 +445,48 @@ export function PreprocessingScreen(props: {
         <div className="space-y-4 lg:col-span-7">
           <PanelCard
             title="Visual Before vs After Cleaning Verification (µV)"
-            subtitle="Dashed muted = Raw 50 Hz + blink artifact · Solid trace = Cleaned FIR + CAR + ICA"
+            subtitle="Dashed muted = Pre-filter raw window · Solid trace = Cleaned continuous output"
           >
             <SignalWaveformSvg
-              channels={(props.session?.channels ?? []).slice(0, 4)}
+              channels={props.session.channels.slice(0, 4)}
+              traces={out?.after_window?.traces}
+              compareTraces={out?.before_window?.traces}
               gainUv={50}
-              offsetS={4}
+              offsetS={0}
+              windowDurationS={out?.after_window?.end_s ?? 10}
               mode="raw-vs-clean"
               height={260}
+              emptyMessage="Run Auto-Cleaning to compute real before-vs-after signal envelopes."
             />
           </PanelCard>
 
-          <PanelCard title="Epoch Retention & Time-Series Manifest" subtitle="Stored as MNE .fif + deterministic float32 .npy">
-            <div className="grid grid-cols-1 gap-3 text-[12px] sm:grid-cols-3">
-              <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
-                <span className="text-[#80848E]">QC Retention</span>
-                <p className="tnum mt-1 text-[16px] font-semibold text-[#45B692]">342 / 360 (95.0%)</p>
+          <PanelCard title="Epoch Retention & Time-Series Manifest" subtitle="Measured outputs persisted to MNE .fif + .npy + SQLite">
+            {out ? (
+              <div className="grid grid-cols-1 gap-3 text-[12px] sm:grid-cols-3">
+                <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
+                  <span className="text-[#80848E]">QC Retention</span>
+                  <p className="tnum mt-1 text-[16px] font-semibold text-[#45B692]">
+                    {out.n_retained_epochs} / {out.n_total_epochs} ({out.retention_pct}%)
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
+                  <span className="text-[#80848E]">Epoch Tensor Shape</span>
+                  <p className="font-mono-tech mt-1 text-[14px] font-semibold text-[#F5F5F6]">
+                    [{out.epochs_shape.join(', ')}]
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
+                  <span className="text-[#80848E]">50 Hz Notch Attenuation</span>
+                  <p className="tnum mt-1 text-[16px] font-semibold text-[#F5F5F6]">
+                    {out.notch_attenuation_db.toFixed(1)} dB
+                  </p>
+                </div>
               </div>
-              <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
-                <span className="text-[#80848E]">Epoch Tensor Shape</span>
-                <p className="font-mono-tech mt-1 text-[14px] font-semibold text-[#F5F5F6]">[342, 8, 1024]</p>
-              </div>
-              <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
-                <span className="text-[#80848E]">50 Hz Notch Attenuation</span>
-                <p className="tnum mt-1 text-[16px] font-semibold text-[#F5F5F6]">-41.8 dB</p>
-              </div>
-            </div>
+            ) : (
+              <p className="text-[12px] text-[#80848E]">
+                No preprocessing run has been executed for {props.session.recordingId} yet.
+              </p>
+            )}
           </PanelCard>
         </div>
       </div>

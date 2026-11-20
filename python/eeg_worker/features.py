@@ -63,6 +63,20 @@ def _band_powers(signal_uv: np.ndarray, sfreq: float) -> tuple[dict[str, float],
     return abs_powers, total_power, _spectral_entropy(psd)
 
 
+def resolve_electrode_name(ch_names: list[str], target_base: str) -> str | None:
+    """Resolve canonical 10-20 electrode name even with linked-ear suffixes (e.g. 'F3-A1' -> 'F3')."""
+    target_lower = target_base.lower()
+    for ch in ch_names:
+        cleaned = ch.strip()
+        for prefix in ("eeg ", "eeg-"):
+            if cleaned.lower().startswith(prefix):
+                cleaned = cleaned[len(prefix) :].strip()
+        base = cleaned.split("-")[0].split("_")[0].strip().lower()
+        if base == target_lower:
+            return ch
+    return None
+
+
 def _pair_alpha_coherence(
     epoch_uv: np.ndarray,
     ch_names: list[str],
@@ -70,14 +84,74 @@ def _pair_alpha_coherence(
     left_name: str,
     right_name: str,
 ) -> float:
-    if left_name not in ch_names or right_name not in ch_names:
+    left_actual = resolve_electrode_name(ch_names, left_name)
+    right_actual = resolve_electrode_name(ch_names, right_name)
+    if left_actual is None or right_actual is None:
         return float("nan")
-    li = ch_names.index(left_name)
-    ri = ch_names.index(right_name)
+    li = ch_names.index(left_actual)
+    ri = ch_names.index(right_actual)
     nperseg = min(epoch_uv.shape[1], 128)
     freqs, coh = coherence(epoch_uv[li], epoch_uv[ri], fs=sfreq, nperseg=nperseg)
     alpha_mask = (freqs >= 8.0) & (freqs <= min(13.0, sfreq / 2.0))
     return float(np.mean(coh[alpha_mask])) if np.any(alpha_mask) else float("nan")
+
+
+def _build_summary_rows(df: pd.DataFrame) -> list[dict[str, Any]]:
+    specs = [
+        ("Mean Amplitude", "mean_uv", "µV", "Time-Domain"),
+        ("Standard Deviation (SD)", "sd_uv", "µV", "Time-Domain"),
+        ("Variance", "var_uv2", "µV²", "Time-Domain"),
+        ("RMS Amplitude", "rms_uv", "µV", "Time-Domain"),
+        ("Peak-to-Peak", "ptp_uv", "µV", "Time-Domain"),
+        ("Line Length", "line_length_uv", "µV", "Time-Domain"),
+        ("Zero-Crossing Rate (ZCR)", "zcr", "ratio", "Time-Domain"),
+        ("Hjorth Activity", "hjorth_activity", "µV²", "Time-Domain"),
+        ("Hjorth Mobility", "hjorth_mobility", "ratio", "Time-Domain"),
+        ("Hjorth Complexity", "hjorth_complexity", "ratio", "Time-Domain"),
+        ("Alpha Power (8–13 Hz)", "alpha_abs_uv2", "µV²", "Spectral"),
+        ("Theta / Beta Ratio", "theta_beta_ratio", "ratio", "Spectral"),
+        ("Frontal Alpha Asymmetry (ln F4 - ln F3)", "faa_f4_f3", "log-ratio", "Cross-Channel"),
+    ]
+    rows: list[dict[str, Any]] = []
+    for label, col, unit, category in specs:
+        if col not in df.columns:
+            continue
+        series = pd.to_numeric(df[col], errors="coerce").dropna()
+        if series.empty:
+            continue
+        rows.append(
+            {
+                "metric": label,
+                "column": col,
+                "unit": unit,
+                "category": category,
+                "median": round(float(series.median()), 4),
+                "min_val": round(float(series.min()), 4),
+                "max_val": round(float(series.max()), 4),
+            }
+        )
+    return rows
+
+
+def _schema_columns(schema: pa.Schema) -> list[dict[str, str]]:
+    return [{"name": field.name, "type": str(field.type)} for field in schema]
+
+
+def inspect_feature_parquet(parquet_path: Path) -> dict[str, Any]:
+    """Read schema, provenance and measured summaries from a saved feature file."""
+    table = pq.read_table(parquet_path)
+    metadata = json.loads((table.schema.metadata or {}).get(b"eeg_provenance", b"{}"))
+    csv_path = parquet_path.with_suffix(".csv")
+    return {
+        "parquet_path": str(parquet_path),
+        "csv_path": str(csv_path) if csv_path.is_file() else None,
+        "n_rows": table.num_rows,
+        "schema_columns": _schema_columns(table.schema),
+        "summary_rows": _build_summary_rows(table.to_pandas()),
+        "schema_metadata": metadata,
+        "hrv_status": metadata.get("hrv_status"),
+        "faa_status": metadata.get("faa_status"),
+    }
 
 
 def extract_features_to_parquet(
@@ -87,6 +161,7 @@ def extract_features_to_parquet(
     participant_id: str,
     label: int | None = None,
     protocol_stage: str = "unlabeled",
+    export_csv: bool = False,
 ) -> dict[str, Any]:
     """Extract per-epoch/per-channel valid EEG features to Parquet with schema provenance."""
     epochs = mne.read_epochs(Path(epochs_npz_or_fif), preload=True, verbose=False)
@@ -94,8 +169,12 @@ def extract_features_to_parquet(
     ch_names = list(epochs.ch_names)
     data_uv = epochs.get_data(copy=True) * 1e6
 
-    has_f3_f4 = "F3" in ch_names and "F4" in ch_names
-    has_fp1_fp2 = "Fp1" in ch_names and "Fp2" in ch_names
+    f3_name = resolve_electrode_name(ch_names, "F3")
+    f4_name = resolve_electrode_name(ch_names, "F4")
+    fp1_name = resolve_electrode_name(ch_names, "Fp1")
+    fp2_name = resolve_electrode_name(ch_names, "Fp2")
+    has_f3_f4 = f3_name is not None and f4_name is not None
+    has_fp1_fp2 = fp1_name is not None and fp2_name is not None
     faa_status = "computed" if (has_f3_f4 or has_fp1_fp2) else "unavailable_channel_pair"
 
     rows: list[dict[str, Any]] = []
@@ -151,13 +230,13 @@ def extract_features_to_parquet(
             epoch_rows.append(row)
 
         faa_f4_f3 = (
-            math.log(max(alpha_by_ch["F4"], 1e-12)) - math.log(max(alpha_by_ch["F3"], 1e-12))
-            if has_f3_f4
+            math.log(max(alpha_by_ch[f4_name], 1e-12)) - math.log(max(alpha_by_ch[f3_name], 1e-12))
+            if has_f3_f4 and f3_name and f4_name
             else float("nan")
         )
         faa_fp2_fp1 = (
-            math.log(max(alpha_by_ch["Fp2"], 1e-12)) - math.log(max(alpha_by_ch["Fp1"], 1e-12))
-            if has_fp1_fp2
+            math.log(max(alpha_by_ch[fp2_name], 1e-12)) - math.log(max(alpha_by_ch[fp1_name], 1e-12))
+            if has_fp1_fp2 and fp1_name and fp2_name
             else float("nan")
         )
         coh_alpha = _pair_alpha_coherence(epoch_arr, ch_names, sfreq, "F3", "F4")
@@ -189,11 +268,25 @@ def extract_features_to_parquet(
         b"eeg_provenance": json.dumps(schema_metadata).encode("utf-8"),
     }
     pq.write_table(table.replace_schema_metadata(merged_meta), out_path)
+    csv_path: str | None = None
+    if export_csv:
+        csv_file = out_path.with_suffix(".csv")
+        df.to_csv(csv_file, index=False)
+        csv_path = str(csv_file)
+
+    import hashlib
+
+    parquet_sha256 = hashlib.sha256(out_path.read_bytes()).hexdigest()
+    summary_rows = _build_summary_rows(df)
 
     return {
         "parquet_path": str(out_path),
+        "csv_path": csv_path,
+        "parquet_sha256": parquet_sha256,
         "n_rows": len(df),
+        "schema_columns": _schema_columns(table.schema),
         "feature_columns": [c for c in df.columns if c not in {"participant_id", "recording_id", "epoch_index", "channel", "protocol_stage", "label"}],
+        "summary_rows": summary_rows,
         "hrv_status": "omitted_no_ecg_rr",
         "faa_status": faa_status,
         "schema_metadata": schema_metadata,

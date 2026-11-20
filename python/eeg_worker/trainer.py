@@ -5,6 +5,8 @@ from __future__ import annotations
 import itertools
 import json
 import pickle
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +22,8 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
+
+from .dataset import validate_training_classes
 
 
 class CleanEEGNet(nn.Module):
@@ -127,7 +131,7 @@ def _train_torch_fold(
     seed: int,
     max_epochs: int,
     device: torch.device,
-) -> tuple[CleanEEGNet, float, float]:
+) -> tuple[CleanEEGNet, float, float, list[float]]:
     torch.manual_seed(seed)
     mean = float(np.mean(x_train))
     std = float(np.std(x_train)) or 1.0
@@ -140,8 +144,11 @@ def _train_torch_fold(
     ds = TensorDataset(torch.from_numpy(x_norm), torch.from_numpy(y_train.astype(np.int64)))
     loader = DataLoader(ds, batch_size=min(32, len(ds)), shuffle=True)
 
+    epoch_losses: list[float] = []
     model.train()
     for _epoch in range(max_epochs):
+        total_loss = 0.0
+        batches = 0
         for bx, by in loader:
             bx = bx.to(device)
             by = by.to(device)
@@ -150,8 +157,11 @@ def _train_torch_fold(
             loss = criterion(logits, by)
             loss.backward()
             optimizer.step()
+            total_loss += float(loss.item())
+            batches += 1
+        epoch_losses.append(round(total_loss / max(1, batches), 5))
     model.eval()
-    return model, mean, std
+    return model, mean, std, epoch_losses
 
 
 def train_model(
@@ -162,6 +172,7 @@ def train_model(
     seed: int = 42,
     max_epochs: int = 20,
     prefer_cuda: bool = False,
+    progress_cb: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Train classical ML or PyTorch EEGNet across subject-disjoint folds and persist reference model."""
     manifest = json.loads(Path(dataset_manifest_path).read_text(encoding="utf-8"))
@@ -177,10 +188,20 @@ def train_model(
 
     oof_true: list[int] = []
     oof_probs: list[np.ndarray] = []
+    fold_history: list[dict[str, Any]] = []
+    folds = list(manifest["folds"])
+    for index, fold in enumerate(folds, 1):
+        validate_training_classes(y, fold["train_indices"], index)
+    total_folds = max(1, len(folds))
+
+    def emit(done: int, msg: str) -> None:
+        if progress_cb is not None:
+            progress_cb({"event": "progress", "stage": "training", "completed": done, "total": total_folds + 1, "message": msg})
 
     if track == "classical_ml":
         device_str = "cpu"
-        for fold in manifest["folds"]:
+        for f_idx, fold in enumerate(folds):
+            emit(f_idx + 1, f"{algorithm} · Fold {f_idx + 1}/{total_folds}")
             tr_idx = fold["train_indices"]
             te_idx = fold["test_indices"]
             pipe = _make_classical_estimator(algorithm, seed)
@@ -188,11 +209,16 @@ def train_model(
             probs = pipe.predict_proba(x_feat[te_idx])
             oof_true.extend(y[te_idx].tolist())
             oof_probs.append(probs)
+            fold_f1 = float(f1_score(y[te_idx], np.argmax(probs, axis=1), average="macro", zero_division=0))
+            fold_history.append({"fold": f_idx + 1, "val_f1": round(fold_f1, 4)})
 
+        emit(total_folds + 1, f"{algorithm} · Fitting final reference model")
         final_model = _make_classical_estimator(algorithm, seed)
         final_model.fit(x_feat, y)
         ref_sample = x_feat[: min(4, len(x_feat))].astype(np.float32)
+        t_inf0 = time.perf_counter()
         ref_probs = final_model.predict_proba(ref_sample).astype(np.float32)
+        inference_latency_ms = round(((time.perf_counter() - t_inf0) * 1000.0) / max(1, len(ref_sample)), 3)
 
         model_artifact_path = out_dir / "classical_model.pkl"
         with model_artifact_path.open("wb") as fh:
@@ -210,10 +236,11 @@ def train_model(
         device = torch.device("cuda" if use_cuda else "cpu")
         device_str = str(device)
 
-        for fold in manifest["folds"]:
+        for f_idx, fold in enumerate(folds):
+            emit(f_idx + 1, f"EEGNet · Fold {f_idx + 1}/{total_folds} ({device_str})")
             tr_idx = fold["train_indices"]
             te_idx = fold["test_indices"]
-            fold_model, mean, std = _train_torch_fold(
+            fold_model, mean, std, losses = _train_torch_fold(
                 x_tensor[tr_idx], y[tr_idx], len(classes), seed, max_epochs, device
             )
             with torch.no_grad():
@@ -221,13 +248,20 @@ def train_model(
                 probs = torch.softmax(fold_model(xt), dim=-1).cpu().numpy()
             oof_true.extend(y[te_idx].tolist())
             oof_probs.append(probs)
+            fold_f1 = float(f1_score(y[te_idx], np.argmax(probs, axis=1), average="macro", zero_division=0))
+            fold_history.append(
+                {"fold": f_idx + 1, "val_f1": round(fold_f1, 4), "train_loss": losses[-1] if losses else 0.0}
+            )
 
-        final_dl, mean_all, std_all = _train_torch_fold(x_tensor, y, len(classes), seed, max_epochs, device)
+        emit(total_folds + 1, "EEGNet · Fitting final reference checkpoint")
+        final_dl, mean_all, std_all, _losses = _train_torch_fold(x_tensor, y, len(classes), seed, max_epochs, device)
         final_dl_cpu = final_dl.cpu().eval()
         ref_sample = ((x_tensor[: min(4, len(x_tensor))] - mean_all) / std_all).astype(np.float32)
+        t_inf0 = time.perf_counter()
         with torch.no_grad():
             ref_logits = final_dl_cpu(torch.from_numpy(ref_sample)).numpy().astype(np.float32)
             ref_probs = ref_logits  # verify raw logit parity directly
+        inference_latency_ms = round(((time.perf_counter() - t_inf0) * 1000.0) / max(1, len(ref_sample)), 3)
 
         model_artifact_path = out_dir / "eegnet_weights.pt"
         torch.save(final_dl_cpu.state_dict(), model_artifact_path)
@@ -237,10 +271,15 @@ def train_model(
         raise ValueError(f"Unknown training track '{track}'.")
 
     loso_metrics = _compute_loso_metrics(np.array(oof_true), np.vstack(oof_probs), classes)
+    loso_metrics["history"] = fold_history
+    loso_metrics["inference_latency_ms"] = inference_latency_ms
+    loso_metrics["split_strategy"] = manifest["split_strategy"]
+    loso_metrics["dataset_sha256"] = manifest["dataset_sha256"]
     np.save(out_dir / "ref_sample.npy", ref_sample)
     np.save(out_dir / "ref_outputs.npy", ref_probs)
 
     train_meta = {
+        "training_dir": str(out_dir),
         "track": track,
         "algorithm": algorithm,
         "seed": seed,
@@ -255,6 +294,7 @@ def train_model(
         "scaler": scaler_info,
         "loso_metrics": loso_metrics,
         "model_artifact_path": str(model_artifact_path),
+        "ref_sample_path": str(out_dir / "ref_sample.npy"),
     }
     (out_dir / "training_meta.json").write_text(json.dumps(train_meta, indent=2), encoding="utf-8")
     return train_meta

@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2, FileUp, ShieldAlert, XCircle } from 'lucide-react';
 import { RESEARCH_DISCLAIMER } from '../data/fixtures';
-import { buildWavePath } from '../lib/ipc';
-import type { ChannelState, EventMarkerItem } from '../types/eeg';
+import type { ChannelState, EventMarkerItem, WaveformTrace } from '../types/eeg';
 
 export function SessionHeader(props: {
   title: string;
@@ -175,7 +174,7 @@ export function JobProgress(props: {
       <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#202229]">
         <div
           className="h-full rounded-full bg-[#E5484D] transition-all"
-          style={{ width: `${Math.max(4, Math.min(100, props.progressPct))}%` }}
+          style={{ width: `${Math.max(2, Math.min(100, props.progressPct))}%` }}
         />
       </div>
     </div>
@@ -203,18 +202,55 @@ export function EmptyState(props: { onGoImport: () => void }) {
   );
 }
 
+function traceEnvelopePath(trace: WaveformTrace, width: number, centerY: number, gainUv: number, rowHalfPx: number): string {
+  const n = trace.min_uv.length;
+  if (n === 0) return '';
+  const scale = rowHalfPx / Math.max(5, gainUv);
+  const parts: string[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const x = (i / Math.max(1, n - 1)) * width;
+    const minVal = trace.min_uv[i] ?? 0;
+    const maxVal = trace.max_uv[i] ?? minVal;
+    const mid = (minVal + maxVal) / 2;
+    const amp = (i % 2 === 0 ? maxVal : minVal);
+    const val = Math.abs(maxVal - minVal) > 0.5 ? amp : mid;
+    const clampedY = centerY - Math.max(-rowHalfPx * 0.95, Math.min(rowHalfPx * 0.95, val * scale));
+    parts.push(`${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${clampedY.toFixed(1)}`);
+  }
+  return parts.join(' ');
+}
+
 export function SignalWaveformSvg(props: {
   channels: ChannelState[];
+  traces?: WaveformTrace[];
+  compareTraces?: WaveformTrace[];
   events?: EventMarkerItem[];
   gainUv: number;
   offsetS: number;
+  windowDurationS?: number;
   mode?: 'continuous' | 'raw-vs-clean';
   height?: number;
+  emptyMessage?: string;
 }) {
-  const visible = props.channels.filter((c) => c.visible);
+  const winDur = props.windowDurationS ?? 10;
   const height = props.height ?? 340;
   const width = 760;
-  const rowHeight = visible.length > 0 ? height / visible.length : height;
+
+  // Match visible channel filter when channel names match (or show all montage-derived bipolar traces)
+  const hiddenSet = new Set(props.channels.filter((c) => !c.visible).map((c) => c.name));
+  const colorByName = new Map(props.channels.map((c) => [c.name, c.color]));
+  const tracesToShow = (props.traces ?? []).filter((t) => !hiddenSet.has(t.channel));
+
+  if (tracesToShow.length === 0) {
+    return (
+      <div className="flex min-h-44 flex-col items-center justify-center rounded-xl border border-dashed border-[#30333C] bg-[#0B0C0F] p-6 text-center text-[12px] text-[#80848E]">
+        <span>{props.emptyMessage ?? 'No real signal window loaded for this recording yet.'}</span>
+      </div>
+    );
+  }
+
+  const rowHeight = height / tracesToShow.length;
+  const palette = ['#7DC8F0', '#B89BFA', '#79CCAA', '#F2C579'];
 
   return (
     <div className="w-full overflow-hidden rounded-xl border border-[#30333C] bg-[#0B0C0F] p-2">
@@ -235,57 +271,76 @@ export function SignalWaveformSvg(props: {
             strokeDasharray="3 4"
           />
         ))}
-        {/* Artifact warning highlight interval */}
-        <rect x={width * 0.52} y={0} width={width * 0.06} height={height} fill="#E0AF5A" fillOpacity={0.12} />
 
-        {props.events?.map((ev, idx) => (
-          <g key={ev.id}>
-            <line
-              x1={60 + idx * 170}
-              x2={60 + idx * 170}
-              y1={0}
-              y2={height}
-              stroke={ev.color}
-              strokeOpacity={0.45}
-              strokeDasharray="4 4"
-            />
-          </g>
-        ))}
+        {props.events
+          ?.filter((ev) => ev.onsetS >= props.offsetS && ev.onsetS <= props.offsetS + winDur)
+          .map((ev) => {
+            const x = 58 + ((ev.onsetS - props.offsetS) / winDur) * (width - 62);
+            return (
+              <line
+                key={ev.id}
+                x1={x}
+                x2={x}
+                y1={0}
+                y2={height}
+                stroke={ev.color}
+                strokeOpacity={0.55}
+                strokeDasharray="4 4"
+              />
+            );
+          })}
 
-        {visible.map((ch, idx) => {
+        {tracesToShow.map((tr, idx) => {
           const cy = rowHeight * idx + rowHeight / 2;
+          const color = colorByName.get(tr.channel) ?? palette[idx % palette.length];
+          const compareMatch = props.compareTraces?.find((c) => c.channel === tr.channel);
+          const dMain = traceEnvelopePath(tr, width - 66, cy, props.gainUv, rowHeight * 0.44);
+          const dCompare = compareMatch
+            ? traceEnvelopePath(compareMatch, width - 66, cy, props.gainUv, rowHeight * 0.44)
+            : '';
+
           return (
-            <g key={ch.name}>
-              <line x1={52} x2={width} y1={cy} y2={cy} stroke="#17191E" />
-              <text x={8} y={cy + 4} fill={ch.isBad ? '#F36C70' : ch.color} fontSize="11" fontFamily="Cascadia Mono, monospace">
-                {ch.name}
+            <g key={tr.channel}>
+              <line x1={60} x2={width} y1={cy} y2={cy} stroke="#17191E" />
+              <text
+                x={8}
+                y={cy + 4}
+                fill={tr.is_bad ? '#F36C70' : color}
+                fontSize="11"
+                fontFamily="Cascadia Mono, monospace"
+              >
+                {tr.channel}
               </text>
-              {props.mode === 'raw-vs-clean' && (
+              {props.mode === 'raw-vs-clean' && dCompare && (
                 <path
-                  d={buildWavePath(idx, width - 58, cy, props.gainUv, false, props.offsetS)}
-                  transform="translate(54,0)"
+                  d={dCompare}
+                  transform="translate(62,0)"
                   fill="none"
                   stroke="#80848E"
-                  strokeOpacity={0.45}
+                  strokeOpacity={0.5}
                   strokeDasharray="3 2"
                   strokeWidth={1.2}
                 />
               )}
-              <path
-                d={buildWavePath(idx, width - 58, cy, props.gainUv, props.mode === 'raw-vs-clean', props.offsetS)}
-                transform="translate(54,0)"
-                fill="none"
-                stroke={ch.isBad ? '#F36C70' : ch.color}
-                strokeOpacity={ch.isBad ? 0.55 : 0.95}
-                strokeWidth={1.6}
-              />
+              {dMain && (
+                <path
+                  d={dMain}
+                  transform="translate(62,0)"
+                  fill="none"
+                  stroke={tr.is_bad ? '#F36C70' : color}
+                  strokeOpacity={tr.is_bad ? 0.55 : 0.95}
+                  strokeWidth={1.6}
+                />
+              )}
             </g>
           );
         })}
       </svg>
       <div className="mt-1 flex items-center justify-between px-2 text-[11px] text-[#80848E]">
         <span>Scale: ±{props.gainUv} µV/div</span>
-        <span className="tnum">Window: {props.offsetS.toFixed(1)} s – {(props.offsetS + 10).toFixed(1)} s</span>
+        <span className="tnum">
+          Window: {props.offsetS.toFixed(1)} s – {(props.offsetS + winDur).toFixed(1)} s
+        </span>
       </div>
     </div>
   );

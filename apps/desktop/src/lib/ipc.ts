@@ -1,110 +1,345 @@
 import { invoke } from '@tauri-apps/api/core';
-
-interface TauriInternalsLike {
-  invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
-}
+import { listen } from '@tauri-apps/api/event';
+import type {
+  DatasetSnapshotOutcome,
+  FeatureExtractionOutcome,
+  JobAccepted,
+  JobOutcome,
+  JobProgressPayload,
+  JobSnapshot,
+  OnnxInferenceOutcome,
+  PersistedModelRow,
+  ProbeResult,
+  RarExtractResult,
+  RecordingListRow,
+  StatisticsRunBundleDto,
+  StatisticsRunSummaryDto,
+  StatsReportExportOutcome,
+  StudySubjectRow,
+  WaveformWindowPayload,
+  WelchPsdPayload,
+} from '../types/eeg';
 
 export function isTauriRuntime(): boolean {
-  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  return (
+    typeof window !== 'undefined' &&
+    Boolean((window as unknown as Record<string, unknown>).__TAURI_INTERNALS__)
+  );
 }
 
-export async function invokeBackend<T>(command: string, args?: Record<string, unknown>): Promise<T | null> {
+export async function invokeBackend<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (!isTauriRuntime()) {
-    return null;
+    throw new Error('Desktop backend IPC unavailable outside Tauri runtime.');
   }
-  const internals = (window as unknown as { __TAURI_INTERNALS__?: TauriInternalsLike }).__TAURI_INTERNALS__;
-  if (typeof internals?.invoke === 'function') {
-    return (await internals.invoke(command, args)) as T;
-  }
-  return invoke<T>(command, args);
+  return invoke<T>(cmd, args);
 }
 
-export async function runBackendDiagnostics(): Promise<{ pythonVersion?: string; offlineMode: boolean } | null> {
-  if (!isTauriRuntime()) return null;
-  const [diag, health] = await Promise.all([
+export async function pickEegFile(): Promise<string | null> {
+  return invokeBackend<string | null>('pick_eeg_file');
+}
+
+export async function probeFile(sourcePath: string): Promise<ProbeResult> {
+  return invokeBackend<ProbeResult>('probe_file', { sourcePath });
+}
+
+export async function generateSampleFile(kind: 'edf' | 'csv' | 'unknown_dat'): Promise<{ path: string; kind: string }> {
+  return invokeBackend<{ path: string; kind: string }>('generate_sample_file', { kind });
+}
+
+export async function importRecording(params: {
+  sourcePath: string;
+  participantId: string;
+  consentRef?: string;
+  protocolName?: string;
+  mappingJson?: string;
+}): Promise<Record<string, unknown>> {
+  return invokeBackend<Record<string, unknown>>('import_recording', params);
+}
+
+export async function listRecordings(): Promise<RecordingListRow[]> {
+  return invokeBackend<RecordingListRow[]>('list_recordings');
+}
+
+export async function loadRecordingSession(recordingId: string): Promise<Record<string, unknown>> {
+  return invokeBackend<Record<string, unknown>>('load_recording_session', { recordingId });
+}
+
+export async function readSignalWindow(params: {
+  fifPath: string;
+  startS: number;
+  durationS: number;
+  montage?: string;
+  badChannels?: string[];
+}): Promise<WaveformWindowPayload> {
+  return invokeBackend<WaveformWindowPayload>('read_signal_window', params);
+}
+
+export async function computePsd(fifPath: string, fmaxHz = 45): Promise<WelchPsdPayload> {
+  return invokeBackend<WelchPsdPayload>('compute_psd', { fifPath, fmaxHz });
+}
+
+export async function setChannelBad(recordingId: string, channelName: string, isBad: boolean): Promise<void> {
+  return invokeBackend<void>('set_channel_bad', { recordingId, channelName, isBad });
+}
+
+export async function addEventAnnotation(params: {
+  recordingId: string;
+  onsetS: number;
+  durationS: number;
+  code: string;
+  description: string;
+}): Promise<string> {
+  return invokeBackend<string>('add_event_annotation', params);
+}
+
+export async function startPreprocessingJob(params: {
+  rawFif: string;
+  recordingId: string;
+  configJson: string;
+}): Promise<JobAccepted> {
+  return invokeBackend<JobAccepted>('start_preprocessing_job', params);
+}
+
+export async function startFeatureExtractionJob(params: {
+  epochsFif: string;
+  recordingId: string;
+  participantId: string;
+  processingRunId: string;
+  label?: number | null;
+  stage?: string;
+}): Promise<JobAccepted> {
+  return invokeBackend<JobAccepted>('start_feature_extraction_job', params);
+}
+
+export async function listStudySubjects(): Promise<StudySubjectRow[]> {
+  return invokeBackend<StudySubjectRow[]>('list_study_subjects');
+}
+
+export async function upsertSubjectLabel(params: {
+  participantId: string;
+  recordingId: string;
+  protocolStage: string;
+  pssScore: number;
+  pssThreshold: number;
+}): Promise<number> {
+  return invokeBackend<number>('upsert_subject_label', params);
+}
+
+export async function startSyntheticStudyJob(nSubjects = 6): Promise<JobAccepted> {
+  return invokeBackend<JobAccepted>('start_synthetic_study_job', { nSubjects });
+}
+
+export async function buildDatasetSnapshot(strategy = 'loso', synthetic = false): Promise<DatasetSnapshotOutcome> {
+  return invokeBackend('build_dataset_snapshot', { strategy, synthetic });
+}
+
+export async function loadLatestDatasetSnapshot(): Promise<DatasetSnapshotOutcome | null> {
+  return invokeBackend('load_latest_dataset_snapshot');
+}
+
+export async function inspectFeatureParquet(recordingId: string): Promise<FeatureExtractionOutcome> {
+  return invokeBackend('inspect_feature_parquet', { recordingId });
+}
+
+export async function listModels(): Promise<PersistedModelRow[]> {
+  return invokeBackend<PersistedModelRow[]>('list_models');
+}
+
+export async function startTrainingJob(params: {
+  manifestPath: string;
+  track: string;
+  algorithm: string;
+  seed?: number;
+  maxEpochs?: number;
+  preferCuda?: boolean;
+}): Promise<JobAccepted> {
+  return invokeBackend<JobAccepted>('start_training_job', params);
+}
+
+export async function inferOnnxVerify(params: {
+  onnxPath: string;
+  manifestPath: string;
+  simulateMismatch: boolean;
+}): Promise<OnnxInferenceOutcome> {
+  return invokeBackend<OnnxInferenceOutcome>('infer_onnx_verify', params);
+}
+
+export async function exportResearchReport(params: {
+  studyTitle: string;
+  rawSha256?: string;
+  losoMetricsJson?: string;
+  predictionsJson?: string;
+}): Promise<{ pdf_path: string; csv_path: string; parquet_path: string }> {
+  return invokeBackend<{ pdf_path: string; csv_path: string; parquet_path: string }>('export_research_report', params);
+}
+
+export async function getJobStatus(jobId: string): Promise<JobSnapshot | null> {
+  return invokeBackend<JobSnapshot | null>('get_job_status', { jobId });
+}
+
+export async function cancelJob(jobId: string): Promise<boolean> {
+  return invokeBackend<boolean>('cancel_job', { jobId });
+}
+
+export async function runBackendDiagnostics(): Promise<{
+  workspace?: Record<string, unknown>;
+  health?: Record<string, unknown>;
+}> {
+  const [workspace, health] = await Promise.all([
     invokeBackend<Record<string, unknown>>('workspace_diagnostics'),
     invokeBackend<Record<string, unknown>>('sidecar_health'),
   ]);
-  return {
-    pythonVersion: typeof health?.python_version === 'string' ? health.python_version : undefined,
-    offlineMode: Boolean(diag?.offline_mode),
-  };
+  return { workspace, health };
 }
 
-export async function runBackendBackupDb(): Promise<{ backup_path: string; size_bytes: number } | null> {
+export async function runBackendBackupDb(): Promise<{ backup_path: string; size_bytes: number }> {
   return invokeBackend<{ backup_path: string; size_bytes: number }>('backup_sqlite_db');
 }
 
-export async function runBackendExportDiagnostics(): Promise<{ bundle_path: string } | null> {
+export async function runBackendExportDiagnostics(): Promise<{ bundle_path: string }> {
   return invokeBackend<{ bundle_path: string }>('export_diagnostic_bundle');
 }
 
-export async function runBackendCreateSample(): Promise<Record<string, unknown> | null> {
-  return invokeBackend<Record<string, unknown>>('create_sample_recording');
+export async function extractA1Rar(rarPath: string): Promise<RarExtractResult> {
+  return invokeBackend<RarExtractResult>('extract_a1_rar', { rarPath });
 }
 
-export async function runBackendImport(
-  sourcePath: string,
-  participantId: string,
-  csvMappingJson?: string,
-): Promise<Record<string, unknown> | null> {
-  return invokeBackend<Record<string, unknown>>('import_eeg_file', {
-    sourcePath,
-    participantId,
-    csvMappingJson: csvMappingJson ?? null,
+export async function startEdaCorrelationJob(params: {
+  recordingId: string;
+  fifPath?: string;
+  sha256?: string;
+  featureParquet?: string;
+  method?: 'pearson' | 'spearman';
+  startS?: number;
+  endS?: number;
+  bins?: number;
+  badChannels?: string[];
+}): Promise<JobAccepted> {
+  return invokeBackend<JobAccepted>('start_eda_correlation_job', params);
+}
+
+export async function startStatisticalTestJob(params: {
+  runId?: string;
+  recordingId: string;
+  sha256?: string;
+  recordsJson?: string;
+  design: string;
+  featureName: string;
+  unit?: string;
+  refMean?: number;
+  conditionOrder?: string[];
+  correction?: string;
+  alpha?: number;
+}): Promise<JobAccepted> {
+  return invokeBackend<JobAccepted>('start_statistical_test_job', params);
+}
+
+export async function listStatisticsRuns(): Promise<StatisticsRunSummaryDto[]> {
+  return invokeBackend<StatisticsRunSummaryDto[]>('list_statistics_runs');
+}
+
+export async function loadStatisticsRun(runId: string): Promise<StatisticsRunBundleDto | null> {
+  return invokeBackend<StatisticsRunBundleDto | null>('load_statistics_run', { runId });
+}
+
+export async function exportStatisticsReport(
+  runId: string,
+  payloadJson: string,
+): Promise<StatsReportExportOutcome> {
+  return invokeBackend<StatsReportExportOutcome>('export_statistics_report', { runId, payloadJson });
+}
+
+export function trackJobProgress(
+  jobId: string,
+  onProgress: (pct: number, stepLabel: string) => void,
+): { promise: Promise<JobOutcome>; stop: () => void } {
+  let stopped = false;
+  let unlistenFn: (() => unknown) | null = null;
+  let timer: ReturnType<typeof setInterval> | null = null;
+
+  const cleanup = () => {
+    stopped = true;
+    if (timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
+    if (unlistenFn) {
+      try {
+        void Promise.resolve(unlistenFn()).catch(() => undefined);
+      } catch {
+        // ignore listener cleanup errors in non-event test environments
+      }
+      unlistenFn = null;
+    }
+  };
+
+  const promise = new Promise<JobOutcome>((resolve, reject) => {
+    const handleTerminal = (outcome: JobOutcome | null) => {
+      if (stopped || !outcome) return;
+      cleanup();
+      if (outcome.status === 'completed') {
+        resolve(outcome);
+      } else {
+        reject(new Error(outcome.diagnostics || outcome.error_code || `Job ended with status=${outcome.status}`));
+      }
+    };
+
+    try {
+      const win = window as unknown as Record<string, unknown>;
+      const internals = win.__TAURI_INTERNALS__ as { transformCallback?: unknown } | undefined;
+      const evtInternals = win.__TAURI_EVENT_PLUGIN_INTERNALS__ as { unregisterListener?: unknown } | undefined;
+      if (typeof internals?.transformCallback === 'function' && typeof evtInternals?.unregisterListener === 'function') {
+        void listen<JobProgressPayload>('job-progress', (ev) => {
+          if (stopped || ev.payload.job_id !== jobId) return;
+          if (ev.payload.outcome) {
+            handleTerminal(ev.payload.outcome);
+            return;
+          }
+          const done = ev.payload.completed_units ?? 0;
+          const tot = Math.max(1, ev.payload.total_units ?? 1);
+          const pct = Math.min(99, Math.max(2, Math.round((done / tot) * 100)));
+          onProgress(pct, ev.payload.message || ev.payload.stage || 'Running');
+        })
+          .then((unsub) => {
+            if (stopped) void Promise.resolve(unsub()).catch(() => undefined);
+            else unlistenFn = unsub;
+          })
+          .catch(() => undefined);
+      }
+    } catch {
+      // Fall back silently to status polling
+    }
+
+    const pollOnce = async () => {
+      if (stopped) return;
+      try {
+        const snap = await getJobStatus(jobId);
+        if (stopped || !snap) return;
+        if (snap.progress) {
+          const pct = Math.min(99, Math.max(2, Math.round((snap.progress.completed_units / Math.max(1, snap.progress.total_units)) * 100)));
+          onProgress(pct, snap.progress.message || snap.progress.stage);
+        }
+        if (snap.status === 'completed' || snap.status === 'failed' || snap.status === 'canceled') {
+          if (snap.outcome) {
+            handleTerminal(snap.outcome);
+          } else {
+            cleanup();
+            reject(new Error(`Job ended (${snap.status})`));
+          }
+        }
+      } catch (err) {
+        if (!stopped) {
+          cleanup();
+          reject(err instanceof Error ? err : new Error(String(err)));
+        }
+      }
+    };
+
+    void pollOnce();
+    timer = setInterval(() => {
+      void pollOnce();
+    }, 120);
   });
-}
 
-export async function runBackendPreprocess(
-  rawFif: string,
-  recordingId: string,
-  configJson: string,
-): Promise<Record<string, unknown> | null> {
-  return invokeBackend<Record<string, unknown>>('run_preprocessing', { rawFif, recordingId, configJson });
-}
-
-export async function runBackendExtractFeatures(
-  epochsFif: string,
-  recordingId: string,
-  participantId: string,
-  stage: string,
-): Promise<Record<string, unknown> | null> {
-  return invokeBackend<Record<string, unknown>>('extract_features', {
-    epochsFif,
-    recordingId,
-    participantId,
-    label: null,
-    stage,
-  });
-}
-
-export async function runBackendExportReport(payloadJsonPath: string): Promise<Record<string, unknown> | null> {
-  return invokeBackend<Record<string, unknown>>('export_report', { payloadJsonPath });
-}
-
-/** Deterministic sinusoidal + alpha/beta EEG preview trace points mapped into pixel coordinates. */
-export function buildWavePath(
-  channelIndex: number,
-  width: number,
-  centerY: number,
-  gainScaleUv: number,
-  cleaned: boolean,
-  offsetS: number,
-): string {
-  const nPoints = 180;
-  const ampPx = 18 * (50 / Math.max(10, gainScaleUv));
-  const points: string[] = [];
-
-  for (let i = 0; i <= nPoints; i++) {
-    const x = (i / nPoints) * width;
-    const t = offsetS + (i / nPoints) * 10.0;
-    const phase = channelIndex * 0.65;
-    const alpha = Math.sin(2 * Math.PI * 10 * t + phase) * 0.55;
-    const theta = Math.sin(2 * Math.PI * 5.5 * t + phase * 1.4) * 0.3;
-    const mains = cleaned ? 0 : Math.sin(2 * Math.PI * 50 * t) * 0.16;
-    const blink = !cleaned && channelIndex < 2 && t > 5.2 && t < 5.7 ? Math.sin(((t - 5.2) / 0.5) * Math.PI) * 1.35 : 0;
-    const y = centerY - (alpha + theta + mains + blink) * ampPx;
-    points.push(`${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`);
-  }
-  return points.join(' ');
+  return { promise, stop: cleanup };
 }

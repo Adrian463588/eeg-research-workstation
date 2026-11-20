@@ -1,0 +1,15 @@
+# Sprint 05 Executable Verification Plan (`tests.md`)
+
+| TC ID | Req ID | Verification Target | Command / Runner | Criterion |
+| --- | --- | --- | --- | --- |
+| `TC-S5-001` | `S5-001` | Real `0000888.EDF` & `0000888.BDF` import (`32` ch, `200 Hz`, `638s`, `496` pairs) | `pytest tests/test_sprint05_statistics.py` | 32 channels read without crash; EDF/BDF `r > 0.9999` |
+| `TC-S5-002` `003` | `S5-002` `S5-003` | Descriptive EDA stats parity + flatline NaN/Inf edge cases | `pytest tests/test_sprint05_statistics.py` | `mean`, `sd(ddof=1)`, `q1/q3`, `missing_count` match NumPy/SciPy `< 1e-6` |
+| `TC-S5-004` `005` `006` | `S5-004` `S5-005` `S5-006` | Pearson & Spearman `32x32` matrices + flat channel `None` flag | `pytest tests/test_sprint05_statistics.py` | Symmetry, diag `= 1.0`, `496` pairs, zero-variance marked `undefined_zero_variance` (`None`) |
+| `TC-S5-007`..`010` | `S5-008`..`014` | One-sample `t`, Welch `t`, Paired `t`, Mann-Whitney, Wilcoxon, 1-way ANOVA, `AnovaRM`, `MixedLM`, FDR-BH, Holm | `pytest tests/test_sprint05_statistics.py` | Matches independent `scipy.stats` & `statsmodels` `< 1e-6`; pseudoreplication prevented (`n_epochs=1000` across `4` subjects yields `n_subjects=4`) |
+| `TC-S5-011` | `S5-012` | Negative guards: missing condition labels, `n<2`, singular input, corrupt file, wrong sample rate | `pytest tests/test_sprint05_statistics.py` | Returns structured `NOT_ESTIMABLE` or validation error without crash |
+| `TC-S5-012` | `S5-015` | Offline CSV, multi-sheet `.xlsx`, PDF & HTML report generation | `pytest tests/test_sprint05_statistics.py` | All 4 formats readable via `pandas`/`openpyxl`/text check |
+| `TC-S5-013` | `S5-007` `S5-016` | SQLite 7 new `statistics_*` tables + cancel job | `cargo test --workspace` (`sprint05_stats_db.rs`) | Persists & reloads full statistics bundle cleanly |
+| `TC-S5-014` | `S5-016` `S5-018` | Frontend `Statistics & EDA` tabs, heatmap, design guard, export IPC & responsive `.exe` | `vitest` + `scripts/package-windows.ps1` | Zero mocked outputs in prod mode; `eeg-research-workstation.exe` builds cleanly |
+| `TC-S5-015` | `S5-001` | Probe the `A1` folder, select each file and import into Overview | `pytest tests/test_import.py` and Tauri release UI | Both formats show 32 channels, 200 Hz and 638 s. Editing the path clears the previous probe. Original hashes match before and after. |
+| `TC-S5-016` | `S5-001` | Scrub to 449 s, preprocess and reopen exported features | `npm test`, `pytest tests/test_features.py` and Tauri release UI | Waveform and displayed interval change together. Time-domain statistics and column types come from the saved Parquet. |
+| `TC-S5-017` | `FR-05` `FR-08` | Block LOSO without both training classes, run benchmark folds, and reopen Models and Results | `pytest tests/test_subject_split.py tests/test_training_onnx_parity.py tests/test_reports.py` and Tauri release UI | Six synthetic folds have zero shared participants or sessions. Both tracks pass ONNX parity, and Results survive restart and can be exported. |

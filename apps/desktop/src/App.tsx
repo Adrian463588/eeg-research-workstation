@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -6,81 +6,176 @@ import {
   Database,
   FileUp,
   FolderKanban,
-  Layers,
+  LineChart,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
 } from 'lucide-react';
-import { INITIAL_PIPELINE_STEPS, INITIAL_RECORDING, NAV_ITEMS } from './data/fixtures';
-import { isTauriRuntime } from './lib/ipc';
+import { INITIAL_PIPELINE_STEPS, NAV_ITEMS } from './data/fixtures';
+import {
+  addEventAnnotation,
+  isTauriRuntime,
+  loadLatestDatasetSnapshot,
+  listModels,
+  listRecordings,
+  listStudySubjects,
+  loadRecordingSession,
+  setChannelBad,
+} from './lib/ipc';
 import { FeatureExplorerScreen, DatasetsLabelsScreen } from './screens/FeatureDatasetScreens';
-import { ImportScreen, OverviewScreen } from './screens/ImportOverviewScreens';
-import { ModelsWorkbenchScreen, ResultsOnnxScreen, SettingsScreen } from './screens/ModelsResultsSettingsScreens';
-import { PreprocessingScreen, SignalExplorerScreen } from './screens/SignalPreprocessScreens';
-import type { NavGroup, PipelineStepItem, RecordingSession, RouteId } from './types/eeg';
+import {
+  buildSessionFromBackendPayload,
+  ImportScreen,
+  OverviewScreen,
+} from './screens/ImportOverviewScreens';
+import {
+  ModelsWorkbenchScreen,
+  ResultsOnnxScreen,
+  SettingsScreen,
+} from './screens/ModelsResultsSettingsScreens';
+import { SignalExplorerScreen, PreprocessingScreen } from './screens/SignalPreprocessScreens';
+import { StatisticsEdaScreen } from './screens/StatisticsEdaScreen';
+import type {
+  DatasetSnapshotOutcome,
+  EventMarkerItem,
+  FeatureExtractionOutcome,
+  PersistedModelRow,
+  PipelineStepItem,
+  PreprocessingOutcome,
+  RecordingListRow,
+  RecordingSession,
+  RouteId,
+  StudySubjectRow,
+} from './types/eeg';
 
-const ROUTE_ICONS: Record<RouteId, typeof Activity> = {
+const ROUTE_ICONS = {
   import: FileUp,
   overview: FolderKanban,
   explorer: Activity,
-  preprocess: Layers,
-  features: BarChart3,
+  preprocess: SlidersHorizontal,
+  features: LineChart,
+  statistics: BarChart3,
   datasets: Database,
   models: Cpu,
   results: ShieldCheck,
   settings: Settings,
-};
+} as const;
 
-export default function App(props: { initialEmpty?: boolean }) {
+export default function App() {
   const [activeRoute, setActiveRoute] = useState<RouteId>('overview');
-  const [session, setSession] = useState<RecordingSession | null>(props.initialEmpty ? null : INITIAL_RECORDING);
+  const [session, setSession] = useState<RecordingSession | null>(null);
+  const [recordingsList, setRecordingsList] = useState<RecordingListRow[]>([]);
+  const [studySubjects, setStudySubjects] = useState<StudySubjectRow[]>([]);
+  const [models, setModels] = useState<PersistedModelRow[]>([]);
   const [steps, setSteps] = useState<PipelineStepItem[]>(INITIAL_PIPELINE_STEPS);
+  const [prepOutcome, setPrepOutcome] = useState<PreprocessingOutcome | null>(null);
+  const [featureOutcome, setFeatureOutcome] = useState<FeatureExtractionOutcome | null>(null);
+  const [datasetSnapshot, setDatasetSnapshot] = useState<DatasetSnapshotOutcome | null>(null);
 
-  function toggleBadChannel(name: string) {
-    setSession((prev) =>
-      prev
-        ? {
-            ...prev,
-            channels: prev.channels.map((ch) => (ch.name === name ? { ...ch, isBad: !ch.isBad } : ch)),
-          }
-        : prev,
-    );
+  const selectRecordingById = useCallback(async (recordingId: string) => {
+    if (!isTauriRuntime()) return;
+    const bundle = await loadRecordingSession(recordingId);
+    setSession(buildSessionFromBackendPayload(bundle));
+    setPrepOutcome(null);
+    setFeatureOutcome(null);
+  }, []);
+
+  const refreshWorkspace = useCallback(async () => {
+    if (!isTauriRuntime()) return;
+    const [recs, subs, mdls] = await Promise.all([
+      listRecordings().catch(() => [] as RecordingListRow[]),
+      listStudySubjects().catch(() => [] as StudySubjectRow[]),
+      listModels().catch(() => [] as PersistedModelRow[]),
+    ]);
+    setRecordingsList(recs);
+    setStudySubjects(subs);
+    setModels(mdls);
+  }, []);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let active = true;
+    (async () => {
+      try {
+        const [recs, subs, mdls, snapshot] = await Promise.all([
+          listRecordings().catch(() => [] as RecordingListRow[]),
+          listStudySubjects().catch(() => [] as StudySubjectRow[]),
+          listModels().catch(() => [] as PersistedModelRow[]),
+          loadLatestDatasetSnapshot().catch(() => null),
+        ]);
+        if (!active) return;
+        setRecordingsList(recs);
+        setStudySubjects(subs);
+        setModels(mdls);
+        if (snapshot?.manifest_path) setDatasetSnapshot(snapshot);
+        if (recs.length > 0) {
+          const bundle = await loadRecordingSession(recs[0].recording_id);
+          if (active) setSession((current) => current ?? buildSessionFromBackendPayload(bundle));
+        }
+      } catch {
+        // Leave cleanly empty on boot errors
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  function toggleChannelBad(name: string) {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const target = prev.channels.find((c) => c.name === name);
+      if (target && isTauriRuntime()) {
+        void setChannelBad(prev.recordingId, name, !target.isBad);
+      }
+      return {
+        ...prev,
+        channels: prev.channels.map((c) => (c.name === name ? { ...c, isBad: !c.isBad } : c)),
+      };
+    });
   }
 
-  function toggleVisibleChannel(name: string) {
-    setSession((prev) =>
-      prev
-        ? {
-            ...prev,
-            channels: prev.channels.map((ch) => (ch.name === name ? { ...ch, visible: !ch.visible } : ch)),
-          }
-        : prev,
-    );
+  function toggleChannelVisible(name: string) {
+    setSession((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        channels: prev.channels.map((c) => (c.name === name ? { ...c, visible: !c.visible } : c)),
+      };
+    });
   }
 
-  function addAnnotation(
-    label: 'Baseline' | 'Task' | 'Eye blink' | 'Recovery',
-    onsetS: number,
-    durationS: number = 2.0,
-  ) {
-    setSession((prev) =>
-      prev
-        ? {
-            ...prev,
-            events: [
-              ...prev.events,
-              { id: `ev-${prev.events.length + 1}`, onsetS, durationS, label, color: '#E5484D' },
-            ],
-          }
-        : prev,
-    );
+  function addAnnotation(label: EventMarkerItem['label'], onsetS: number, durationS = 2) {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const color =
+        label === 'Task' ? '#E5484D' : label === 'Eye blink' ? '#E0AF5A' : label === 'Recovery' ? '#7DC8F0' : '#45B692';
+      if (isTauriRuntime()) {
+        void addEventAnnotation({
+          recordingId: prev.recordingId,
+          onsetS,
+          durationS,
+          code: label,
+          description: label,
+        });
+      }
+      return {
+        ...prev,
+        flaggedIntervalsCount: prev.flaggedIntervalsCount + 1,
+        events: [
+          ...prev.events,
+          { id: `ev-${Date.now()}`, onsetS, durationS, label, color },
+        ],
+      };
+    });
   }
 
-  function togglePipelineStep(id: string) {
+  function toggleStep(id: string) {
     setSteps((prev) => prev.map((s) => (s.id === id ? { ...s, enabled: !s.enabled } : s)));
   }
 
-  const groups: NavGroup[] = ['Workspace', 'Research & AI', 'System'];
-  const tauriActive = isTauriRuntime();
+  const groups: Array<'Workspace' | 'Research & AI' | 'System'> = ['Workspace', 'Research & AI', 'System'];
+  const tauriConnected = isTauriRuntime();
 
   return (
     <div className="flex min-h-screen w-full overflow-x-hidden bg-[#0B0C0F] text-[#F5F5F6]">
@@ -96,28 +191,24 @@ export default function App(props: { initialEmpty?: boolean }) {
         </div>
 
         <nav aria-label="Primary Navigation" className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4">
-          {groups.map((group) => (
-            <div key={group}>
-              <p className="mb-1.5 px-2.5 text-[11px] font-medium tracking-wider text-[#80848E] uppercase">
-                {group}
-              </p>
+          {groups.map((grp) => (
+            <div key={grp}>
+              <p className="mb-1.5 px-2.5 text-[11px] font-medium tracking-wider text-[#80848E] uppercase">{grp}</p>
               <div className="space-y-1">
-                {NAV_ITEMS.filter((item) => item.group === group).map((item) => {
+                {NAV_ITEMS.filter((n) => n.group === grp).map((item) => {
                   const Icon = ROUTE_ICONS[item.id];
-                  const active = activeRoute === item.id;
+                  const isActive = activeRoute === item.id;
                   return (
                     <button
                       key={item.id}
                       type="button"
-                      aria-current={active ? 'page' : undefined}
                       onClick={() => setActiveRoute(item.id)}
+                      aria-current={isActive ? 'page' : undefined}
                       className={`relative flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[12px] font-medium transition ${
-                        active
-                          ? 'bg-[#302024] text-[#F5F5F6]'
-                          : 'text-[#A5A8B1] hover:bg-[#202229] hover:text-[#F5F5F6]'
+                        isActive ? 'bg-[#302024] text-[#F5F5F6]' : 'text-[#A5A8B1] hover:bg-[#202229] hover:text-[#F5F5F6]'
                       }`}
                     >
-                      {active && (
+                      {isActive && (
                         <span
                           aria-hidden="true"
                           className="absolute top-1.5 bottom-1.5 left-0 w-1 rounded-r bg-[#E5484D]"
@@ -135,40 +226,54 @@ export default function App(props: { initialEmpty?: boolean }) {
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-16 items-center justify-between gap-4 border-b border-[#30333C] bg-[#111216] px-6 text-[12px]">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="font-mono-tech truncate text-[#F5F5F6]">
+        <header className="flex h-12 shrink-0 items-center justify-between border-b border-[#30333C] bg-[#111216] px-5 text-[12px]">
+          <div className="flex items-center gap-3 truncate">
+            <span className="font-mono-tech text-[#F5F5F6]">
               {session ? session.fileName : 'No active EEG file'}
             </span>
-            <span className="hidden rounded-full border border-[#30333C] bg-[#202229] px-2.5 py-0.5 text-[11px] text-[#A5A8B1] sm:inline-flex">
-              {tauriActive ? 'Tauri Desktop IPC Connected' : 'Offline Local Preview Adapter'}
+            <span className="rounded-full border border-[#30333C] bg-[#202229] px-2.5 py-0.5 text-[11px] text-[#A5A8B1]">
+              {tauriConnected ? 'Tauri Desktop IPC Connected' : 'Standalone Preview (Tauri IPC Offline)'}
             </span>
           </div>
-          <span className="tnum shrink-0 text-[11px] text-[#80848E]">
+          <span className="hidden text-[11px] text-[#80848E] sm:inline">
             Windows Offline · Non-Diagnostic Research Scope
           </span>
         </header>
 
-        <main className="min-w-0 flex-1 p-5">
+        <main className="mx-auto w-full max-w-[1280px] flex-1 p-5 lg:p-6">
           {activeRoute === 'import' && (
             <ImportScreen
               session={session}
-              onImportComplete={(rec) => setSession(rec)}
+              onImportComplete={(rec) => {
+                setSession(rec);
+                setPrepOutcome(null);
+                setFeatureOutcome(null);
+                void refreshWorkspace();
+              }}
               onNavigate={setActiveRoute}
             />
           )}
           {activeRoute === 'overview' && (
             <OverviewScreen
               session={session}
-              onClearSession={() => setSession(null)}
+              recordingsList={recordingsList}
+              hasDatasetSnapshot={Boolean(datasetSnapshot)}
+              hasVerifiedModel={models.some((m) => m.parity_max_diff <= 1e-5)}
+              onSelectRecording={(id) => { void selectRecordingById(id); }}
+              onClearSession={() => {
+                setSession(null);
+                setPrepOutcome(null);
+                setFeatureOutcome(null);
+              }}
               onNavigate={setActiveRoute}
             />
           )}
           {activeRoute === 'explorer' && (
             <SignalExplorerScreen
+              key={session?.recordingId}
               session={session}
-              onToggleChannelBad={toggleBadChannel}
-              onToggleChannelVisible={toggleVisibleChannel}
+              onToggleChannelBad={toggleChannelBad}
+              onToggleChannelVisible={toggleChannelVisible}
               onAddAnnotation={addAnnotation}
               onNavigate={setActiveRoute}
             />
@@ -177,15 +282,71 @@ export default function App(props: { initialEmpty?: boolean }) {
             <PreprocessingScreen
               session={session}
               steps={steps}
-              onToggleStep={togglePipelineStep}
+              prepOutcome={prepOutcome}
+              onToggleStep={toggleStep}
               onResetDefaults={() => setSteps(INITIAL_PIPELINE_STEPS)}
+              onPreprocessComplete={(out) => {
+                setPrepOutcome(out);
+                setFeatureOutcome(null);
+                setSession((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        qcReviewed: true,
+                        processingRunId: out.processing_run_id,
+                        epochsFifPath: out.epochs_fif_path,
+                        epochsNpyPath: out.epochs_npy_path,
+                        parquetPath: undefined,
+                      }
+                    : prev,
+                );
+                void refreshWorkspace();
+              }}
               onNavigate={setActiveRoute}
             />
           )}
-          {activeRoute === 'features' && <FeatureExplorerScreen onNavigate={setActiveRoute} />}
-          {activeRoute === 'datasets' && <DatasetsLabelsScreen onNavigate={setActiveRoute} />}
-          {activeRoute === 'models' && <ModelsWorkbenchScreen onNavigate={setActiveRoute} />}
-          {activeRoute === 'results' && <ResultsOnnxScreen />}
+          {activeRoute === 'features' && (
+            <FeatureExplorerScreen
+              session={session}
+              featureOutcome={featureOutcome}
+              onFeaturesComplete={(out) => {
+                setFeatureOutcome(out);
+                setSession((prev) => (prev ? { ...prev, parquetPath: out.parquet_path } : prev));
+                void refreshWorkspace();
+              }}
+              onNavigate={setActiveRoute}
+            />
+          )}
+          {activeRoute === 'statistics' && (
+            <StatisticsEdaScreen
+              session={session}
+              studySubjects={studySubjects}
+              onNavigate={setActiveRoute}
+            />
+          )}
+          {activeRoute === 'datasets' && (
+            <DatasetsLabelsScreen
+              subjects={studySubjects}
+              datasetSnapshot={datasetSnapshot}
+              onRefreshWorkspace={refreshWorkspace}
+              onDatasetBuilt={setDatasetSnapshot}
+              onNavigate={setActiveRoute}
+            />
+          )}
+          {activeRoute === 'models' && (
+            <ModelsWorkbenchScreen
+              datasetSnapshot={datasetSnapshot}
+              models={models}
+              onRefreshModels={refreshWorkspace}
+              onNavigate={setActiveRoute}
+            />
+          )}
+          {activeRoute === 'results' && (
+            <ResultsOnnxScreen
+              models={models}
+              onNavigate={setActiveRoute}
+            />
+          )}
           {activeRoute === 'settings' && <SettingsScreen />}
         </main>
       </div>
