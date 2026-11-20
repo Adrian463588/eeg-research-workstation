@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import App from '../App';
+import { SignalWaveformSvg } from '../components/WorkstationPrimitives';
 
 type MockTauriInvoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
 
@@ -759,5 +760,41 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
       expect(calls).toContain('export_statistics_report');
       expect(screen.getByText(/stat_report\.xlsx/i)).toBeInTheDocument();
     });
+  });
+
+  it('renders raw-vs-clean waveform traces as single open strokes without closed double polygons', () => {
+    render(
+      <SignalWaveformSvg
+        channels={[
+          {
+            index: 0,
+            name: 'Fp1-A1',
+            type: 'EEG',
+            isBad: false,
+            visible: true,
+            color: '#7DC8F0',
+          },
+        ]}
+        traces={[
+          { channel: 'Fp1-A1', is_bad: false, rms_uv: 11.2, ptp_uv: 28, flatline: false, clipping: false, min_uv: [-14, -8, -11], max_uv: [12, 10, 9] },
+        ]}
+        compareTraces={[
+          { channel: 'Fp1-A1', is_bad: false, rms_uv: 14.7, ptp_uv: 40, flatline: false, clipping: false, min_uv: [-22, -16, -19], max_uv: [21, 18, 20] },
+        ]}
+        gainUv={50}
+        offsetS={0}
+        mode="raw-vs-clean"
+      />,
+    );
+
+    const svg = screen.getByRole('img', { name: /multichannel eeg trace amplitude/i });
+    const paths = Array.from(svg.querySelectorAll('path'));
+    expect(paths).toHaveLength(2);
+    for (const path of paths) {
+      expect(path).toHaveAttribute('fill', 'none');
+      expect(path.getAttribute('d') || '').not.toMatch(/\bZ$/);
+    }
+    expect(paths[0]).toHaveAttribute('stroke-dasharray', '3 2');
+    expect(paths[1]).not.toHaveAttribute('stroke-dasharray');
   });
 });
