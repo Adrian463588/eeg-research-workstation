@@ -6,6 +6,31 @@ Offline-first desktop workstation for EEG signal ingestion, multichannel time-se
 
 ---
 
+## Install & Jalankan Versi Terbaru (1-Klik — Windows 11 x64)
+
+### Opsi A — Download & Jalankan 1-Klik Portable App (Paling Mudah)
+
+1. Klik langsung link download versi terbaru (**`v0.2.0`**):
+   - [**Download `EEG-Research-Workstation-v0.2.0-win64-portable.zip`**](https://github.com/Adrian463588/eeg-research-workstation/releases/latest/download/EEG-Research-Workstation-v0.2.0-win64-portable.zip) *(atau buka halaman [Releases Latest](https://github.com/Adrian463588/eeg-research-workstation/releases/latest))*
+2. Ekstrak file ZIP ke folder pilihan (mis. `Desktop` atau `Documents`).
+3. Klik ganda **`Run-EEG-Workstation.bat`** — **1 kali klik** otomatis memasang environment Python `3.12` + `MNE` / `SciPy` / `PyTorch` / `ONNX` (via Astral `uv`) lalu langsung membuka aplikasi desktop `eeg-research-workstation.exe`.
+
+### Opsi B — Windows Installer (`.exe` Setup)
+
+- [**Download `EEG-Research-Workstation-v0.2.0-win64-setup.exe`**](https://github.com/Adrian463588/eeg-research-workstation/releases/latest/download/EEG-Research-Workstation-v0.2.0-win64-setup.exe) -> klik ganda -> `Next -> Install` (bundel sumber Python sidecar ikut terpasang di folder aplikasi).
+
+### Opsi C — 1-Baris PowerShell Installer + Shortcut Desktop (`gh` CLI)
+
+```powershell
+gh repo clone Adrian463588/eeg-research-workstation
+cd eeg-research-workstation
+powershell -ExecutionPolicy Bypass -File .\scripts\install-latest.ps1
+```
+
+*(Script `install-latest.ps1` otomatis mengunduh release terbaru, memverifikasi `SHA256SUMS.txt`, membuat shortcut Desktop **`EEG Research Workstation`**, menyiapkan sidecar Python, dan langsung membuka aplikasi. Untuk menjalankan langsung dari source clone, gunakan `.\scripts\run-workstation.ps1`.)*
+
+---
+
 ## Architecture Overview
 
 Built as a **local-first modular monolith** following Spec Kit + BMAD Spec-Driven Development (`specs/`, `openspec/specs/`, `design.md`):
@@ -43,23 +68,7 @@ Built as a **local-first modular monolith** following Spec Kit + BMAD Spec-Drive
 
 ---
 
-## Quick Start for Users & Collaborators
-
-> Compiled binaries under `target/release/` are excluded from Git commit history via `.gitignore` and DevSecOps policy. Ready-to-run Windows x64 builds are distributed via **GitHub Releases** (`v0.1.0+`).
-
-### Option 1: Download & Run Prebuilt Release (Recommended — No Rust or Node.js Required)
-
-1. Open **GitHub Releases** (`https://github.com/Adrian463588/eeg-research-workstation/releases`) and download `EEG-Research-Workstation-v0.1.0-win64-portable.zip` (verify integrity with `SHA256SUMS.txt`).
-2. Extract the archive and double-click **`Run-EEG-Workstation.bat`**.
-3. On first run, it automatically installs/uses Astral `uv` and provisions the locked Python 3.12 + MNE/SciPy/PyTorch/ONNX sidecar from `uv.lock`, then launches `eeg-research-workstation.exe`.
-
-### Option 2: Clone & Run from Source (`gh` CLI)
-
-```powershell
-gh repo clone Adrian463588/eeg-research-workstation
-cd eeg-research-workstation
-powershell -ExecutionPolicy Bypass -File .\scripts\run-workstation.ps1
-```
+> Compiled binaries under `target/release/` are excluded from Git commit history via `.gitignore` and DevSecOps policy. Ready-to-run Windows x64 builds are distributed via **GitHub Releases** ([`releases/latest`](https://github.com/Adrian463588/eeg-research-workstation/releases/latest)) and can be installed using the **Install & Jalankan Versi Terbaru (1-Klik)** guide at the top of this page.
 
 ---
 
