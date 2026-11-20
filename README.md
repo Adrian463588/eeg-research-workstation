@@ -35,10 +35,31 @@ Built as a **local-first modular monolith** following Spec Kit + BMAD Spec-Drive
 3. `03 Signal Explorer` — Multichannel trace canvas (`µV`), gain/montage controls, bad-channel inspector, `AnnotationModal`
 4. `04 Preprocessing` — Reversible MNE cleaning stack, `< 3` good-channel ICA adequacy warning, live `JobProgress` + `Cancel Job`
 5. `05 Feature Explorer` — Welch PSD chart, Condition EDA comparison, feature matrix, and `Parquet Schema` view
-6. `06 Datasets & Labels` — Protocol/PSS threshold modal (`VasPssModal`) + locked subject-disjoint split verifier (`INV-04`)
-7. `07 Models` — Track A (`SVM-RBF`, `Random Forest`, `LDA`) & Track B (`EEGNet-v4`), training loss/F1 curve, leaderboard
-8. `08 Results` — Persistent non-diagnostic banner (`INV-07`), LOSO metrics, confusion matrix, ONNX parity & `ABSTAIN` sandbox, `ReportExportModal`
-9. `09 Settings` — Sandboxed workspace paths, sidecar diagnostics, SQLite backup (`VACUUM INTO`), P2 hardware status
+6. `06 Statistics & EDA` — Multichannel Exploratory Data Analysis, `N×N` (`32×32`) Pearson/Spearman correlation heatmap, participant-level hypothesis tests & ANOVA (`t`-tests, ANOVA/RM-ANOVA, MixedLM, FDR/Holm), CSV/XLSX/PDF/HTML export
+7. `07 Datasets & Labels` — Protocol/PSS threshold modal (`VasPssModal`) + locked subject-disjoint split verifier (`INV-04`)
+8. `08 Models` — Track A (`SVM-RBF`, `Random Forest`, `LDA`) & Track B (`EEGNet-v4`), training loss/F1 curve, leaderboard
+9. `09 Results` — Persistent non-diagnostic banner (`INV-07`), LOSO metrics, confusion matrix, ONNX parity & `ABSTAIN` sandbox, `ReportExportModal`
+10. `10 Settings` — Sandboxed workspace paths, sidecar diagnostics, SQLite backup (`VACUUM INTO`), P2 hardware status
+
+---
+
+## Quick Start for Users & Collaborators
+
+> Compiled binaries under `target/release/` are excluded from Git commit history via `.gitignore` and DevSecOps policy. Ready-to-run Windows x64 builds are distributed via **GitHub Releases** (`v0.1.0+`).
+
+### Option 1: Download & Run Prebuilt Release (Recommended — No Rust or Node.js Required)
+
+1. Open **GitHub Releases** (`https://github.com/Adrian463588/eeg-research-workstation/releases`) and download `EEG-Research-Workstation-v0.1.0-win64-portable.zip` (verify integrity with `SHA256SUMS.txt`).
+2. Extract the archive and double-click **`Run-EEG-Workstation.bat`**.
+3. On first run, it automatically installs/uses Astral `uv` and provisions the locked Python 3.12 + MNE/SciPy/PyTorch/ONNX sidecar from `uv.lock`, then launches `eeg-research-workstation.exe`.
+
+### Option 2: Clone & Run from Source (`gh` CLI)
+
+```powershell
+gh repo clone Adrian463588/eeg-research-workstation
+cd eeg-research-workstation
+powershell -ExecutionPolicy Bypass -File .\scripts\run-workstation.ps1
+```
 
 ---
 

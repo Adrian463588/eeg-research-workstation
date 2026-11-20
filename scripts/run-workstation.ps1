@@ -1,0 +1,79 @@
+param(
+    [switch]$SkipSync,
+    [switch]$DryRun
+)
+
+$ErrorActionPreference = "Stop"
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+
+function Resolve-AppContext {
+    # Case A: Running from a portable release bundle (<bundle>/Run-EEG-Workstation.bat -> run-workstation.ps1)
+    if (Test-Path (Join-Path $ScriptDir "eeg-research-workstation.exe")) {
+        return @{
+            Mode = "portable"
+            Root = $ScriptDir
+            ExePath = (Join-Path $ScriptDir "eeg-research-workstation.exe")
+            PyProject = (Join-Path $ScriptDir "resources\python\eeg_worker")
+        }
+    }
+
+    # Case B: Running from a cloned Git repository (<repo>/scripts/run-workstation.ps1)
+    $RepoRoot = Resolve-Path (Join-Path $ScriptDir "..")
+    $ReleaseExe = Join-Path $RepoRoot "target\release\eeg-research-workstation.exe"
+    return @{
+        Mode = "repo"
+        Root = $RepoRoot.Path
+        ExePath = $ReleaseExe
+        PyProject = (Join-Path $RepoRoot "python\eeg_worker")
+    }
+}
+
+$ctx = Resolve-AppContext
+Write-Host "[EEG Workstation] Mode: $($ctx.Mode) | Root: $($ctx.Root)"
+
+if (-not (Test-Path (Join-Path $ctx.PyProject "pyproject.toml"))) {
+    throw "Python sidecar manifest missing at $($ctx.PyProject)"
+}
+
+$VenvPython = Join-Path $ctx.PyProject ".venv\Scripts\python.exe"
+if (-not $SkipSync -and -not (Test-Path $VenvPython)) {
+    $uvCmd = Get-Command uv -ErrorAction SilentlyContinue
+    if (-not $uvCmd) {
+        $wingetCmd = Get-Command winget -ErrorAction SilentlyContinue
+        if (-not $wingetCmd) {
+            throw "'uv' is not installed and 'winget' is unavailable. Install uv from https://docs.astral.sh/uv/ and re-run."
+        }
+        Write-Host "[EEG Workstation] Installing Astral 'uv' via official winget..."
+        winget install -e --id astral-sh.uv --accept-source-agreements --accept-package-agreements
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to install uv via winget."
+        }
+        $env:Path = "$env:USERPROFILE\.local\bin;$env:LOCALAPPDATA\Microsoft\WinGet\Links;$env:Path"
+    }
+
+    Write-Host "[EEG Workstation] Provisioning locked Python 3.12 + MNE/SciPy/PyTorch/ONNX environment..."
+    uv sync --project $ctx.PyProject --locked
+    if ($LASTEXITCODE -ne 0) {
+        throw "uv sync failed with exit code $LASTEXITCODE"
+    }
+}
+
+if ($ctx.Mode -eq "repo" -and -not (Test-Path $ctx.ExePath)) {
+    Write-Host "[EEG Workstation] Release binary not found locally. Building via scripts/package-windows.ps1..."
+    & (Join-Path $ctx.Root "scripts\package-windows.ps1")
+    if ($LASTEXITCODE -ne 0) {
+        throw "Release build failed."
+    }
+}
+
+if (-not (Test-Path $ctx.ExePath)) {
+    throw "Desktop binary missing at $($ctx.ExePath)"
+}
+
+if ($DryRun) {
+    Write-Host "[EEG Workstation] DryRun OK -> Exe=$($ctx.ExePath) | Python=$VenvPython"
+    exit 0
+}
+
+Write-Host "[EEG Workstation] Launching desktop application..."
+Start-Process -FilePath $ctx.ExePath -WorkingDirectory $ctx.Root
