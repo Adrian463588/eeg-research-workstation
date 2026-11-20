@@ -32,6 +32,8 @@ def run_onnx_inference(
     bundle_dir: Path,
     epoch_data: np.ndarray,
     channel_names: list[str],
+    *,
+    training_reference: bool = False,
 ) -> dict[str, Any]:
     """Execute verified ONNX CPU inference or abstain cleanly on QC/channel violations."""
     bdir = Path(bundle_dir)
@@ -47,20 +49,22 @@ def run_onnx_inference(
     if np.isnan(arr).any() or np.isinf(arr).any():
         return _abstain("Signal QC failed: NaN or Inf values detected in input tensor.")
 
+    deep_learning = manifest["track"] == "deep_learning"
+    scaler = manifest["scaler"]
+    mean = float(scaler["mean"]) if deep_learning else 0.0
+    std = (float(scaler["std"]) or 1.0) if deep_learning else 1.0
     qc = manifest["qc_thresholds"]
     if arr.ndim == 3:
         if arr.shape[1] != len(manifest["channel_order"]):
             return _abstain("Channel dimension mismatch against manifest.")
-        ch_stds = np.std(arr[0], axis=-1)
+        signal_uv = arr * std + mean if deep_learning and training_reference else arr
+        ch_stds = np.std(signal_uv[0], axis=-1)
         if np.all(ch_stds < float(qc["min_std_uv"])):
             return _abstain("Signal QC failed: flatline signal below minimum variance threshold.")
-        if float(np.max(np.abs(arr))) > float(qc["max_abs_uv"]):
+        if float(np.max(np.abs(signal_uv))) > float(qc["max_abs_uv"]):
             return _abstain("Signal QC failed: amplitude exceeds clipping threshold.")
 
-    scaler = manifest["scaler"]
-    if manifest["track"] == "deep_learning":
-        mean = float(scaler.get("mean", 0.0))
-        std = float(scaler.get("std", 1.0)) or 1.0
+    if deep_learning and not training_reference:
         model_input = ((arr - mean) / std).astype(np.float32)
     else:
         model_input = arr.astype(np.float32)
@@ -69,7 +73,7 @@ def run_onnx_inference(
     input_name = session.get_inputs()[0].name
     outputs = session.run(None, {input_name: model_input})
 
-    if manifest["track"] == "deep_learning":
+    if deep_learning:
         probs = _softmax(np.asarray(outputs[0], dtype=np.float32))[0]
     else:
         probs = np.asarray(outputs[1], dtype=np.float32)[0]

@@ -9,13 +9,13 @@ import uuid
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
-from typing import Any
-
-import mne
-import numpy as np
-import pandas as pd
+from typing import TYPE_CHECKING, Any
 
 from .constants import NATIVE_MNE_EXTENSIONS, TABULAR_EXTENSIONS, UNIT_TO_VOLTS
+
+if TYPE_CHECKING:
+    import mne
+    import pandas as pd
 
 
 class ImportValidationError(ValueError):
@@ -37,10 +37,54 @@ def compute_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _probe_native_header(path: Path, ext: str) -> dict[str, Any]:
+    """Read native EEG file header safely without preloading full sample matrix."""
+    import warnings
+
+    if ext in {".edf", ".bdf"} and path.stat().st_size <= 256:
+        raise ValueError("The file is incomplete and contains no signal data.")
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        raw = _load_native_raw(path, ext, preload=False)
+    sfreq = float(raw.info["sfreq"])
+    duration_s = float(raw.n_times / sfreq) if sfreq > 0 else 0.0
+    warn_msgs = sorted({str(w.message) for w in caught})
+    return {
+        "channel_names": list(raw.ch_names),
+        "n_channels": len(raw.ch_names),
+        "sfreq_hz": sfreq,
+        "n_samples": int(raw.n_times),
+        "duration_s": round(duration_s, 3),
+        "parser_warnings": warn_msgs,
+    }
+
+
 def probe_recording(source_path: Path) -> dict[str, Any]:
     """Detect format, container validity, companion file needs, and tabular column headers."""
     path = Path(source_path)
-    if not path.exists() or not path.is_file():
+    if path.is_dir():
+        extensions = NATIVE_MNE_EXTENSIONS | TABULAR_EXTENSIONS
+        candidates = sorted(
+            file for file in path.rglob("*")
+            if file.suffix.lower() in extensions and file.is_file()
+        )
+        return {
+            "supported": False,
+            "format": "directory",
+            "error_code": "RECORDING_FILE_REQUIRED",
+            "message": "Select a recording from this folder.",
+            "remediation": "Browse for the recording file directly if it is not listed.",
+            "recording_files": [
+                {
+                    "path": str(file),
+                    "relative_entry": file.relative_to(path).as_posix(),
+                    "format": file.suffix[1:].lower(),
+                }
+                for file in candidates
+            ],
+        }
+    if not path.is_file():
         return {
             "supported": False,
             "format": "missing",
@@ -57,6 +101,27 @@ def probe_recording(source_path: Path) -> dict[str, Any]:
             for comp in (stem.with_suffix(".eeg"), stem.with_suffix(".vmrk")):
                 if not comp.exists():
                     companions.append(comp.name)
+        if companions:
+            return {
+                "supported": False,
+                "format": ext.lstrip("."),
+                "requires_mapping": False,
+                "missing_companions": companions,
+                "error_code": "MISSING_COMPANIONS",
+                "message": f"Missing companion BrainVision file(s): {', '.join(companions)}",
+                "remediation": "Keep .vhdr, .eeg, and .vmrk files in the same directory.",
+            }
+        try:
+            header_meta = _probe_native_header(path, ext)
+        except (OSError, ValueError, RuntimeError, EOFError) as exc:
+            return {
+                "supported": False,
+                "format": ext.lstrip("."),
+                "requires_mapping": False,
+                "error_code": "INVALID_EEG_FILE",
+                "message": f"Failed to parse {ext} header: {exc}",
+                "remediation": "Verify the file is not truncated or corrupted and matches its container extension.",
+            }
         return {
             "supported": True,
             "format": ext.lstrip("."),
@@ -64,10 +129,20 @@ def probe_recording(source_path: Path) -> dict[str, Any]:
             "missing_companions": companions,
             "size_bytes": path.stat().st_size,
             "sha256": compute_sha256(path),
+            **header_meta,
         }
 
     if ext in TABULAR_EXTENSIONS:
-        columns, preview_rows = _preview_tabular(path, max_rows=5)
+        columns, preview_rows, error_msg = _preview_tabular(path, max_rows=50)
+        if error_msg or not columns:
+            return {
+                "supported": False,
+                "format": ext.lstrip("."),
+                "requires_mapping": True,
+                "error_code": "INVALID_TABULAR_FILE",
+                "message": error_msg or f"Could not inspect tabular columns in {path.name}",
+                "remediation": "Ensure the file has a valid header row and numeric samples.",
+            }
         return {
             "supported": True,
             "format": ext.lstrip("."),
@@ -93,6 +168,8 @@ def probe_recording(source_path: Path) -> dict[str, Any]:
 
 def _read_xlsx_dataframe(path: Path) -> pd.DataFrame:
     """Minimal OOXML .xlsx reader using stdlib zipfile + XML without external deps."""
+    import pandas as pd
+
     ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
     with zipfile.ZipFile(path, "r") as zf:
         shared_strings: list[str] = []
@@ -137,6 +214,8 @@ def _read_xlsx_dataframe(path: Path) -> pd.DataFrame:
 
 
 def _read_tabular_dataframe(path: Path, header_rows: int = 1) -> pd.DataFrame:
+    import pandas as pd
+
     ext = path.suffix.lower()
     if ext == ".csv":
         return pd.read_csv(path, skiprows=max(0, header_rows - 1))
@@ -147,29 +226,48 @@ def _read_tabular_dataframe(path: Path, header_rows: int = 1) -> pd.DataFrame:
     raise ImportValidationError("UNSUPPORTED_FORMAT", f"Unsupported tabular extension {ext}.")
 
 
-def _preview_tabular(path: Path, max_rows: int = 5) -> tuple[list[str], list[dict[str, Any]]]:
+def _preview_tabular(path: Path, max_rows: int = 50) -> tuple[list[str], list[dict[str, Any]], str | None]:
     try:
+        import numpy as np
+
         df = _read_tabular_dataframe(path)
-        return [str(c) for c in df.columns], df.head(max_rows).to_dict(orient="records")
-    except (OSError, ValueError, ImportValidationError):
-        return [], []
+        preview_df = df.head(max_rows).replace({np.nan: None})
+        return [str(c) for c in preview_df.columns], preview_df.to_dict(orient="records"), None
+    except (OSError, ValueError, ImportValidationError) as exc:
+        return [], [], str(exc)
 
 
-def _load_native_raw(path: Path, ext: str) -> mne.io.BaseRaw:
-    if ext == ".edf":
-        return mne.io.read_raw_edf(path, preload=True, verbose=False)
-    if ext == ".bdf":
-        return mne.io.read_raw_bdf(path, preload=True, verbose=False)
-    if ext == ".vhdr":
-        return mne.io.read_raw_brainvision(path, preload=True, verbose=False)
-    if ext == ".set":
-        return mne.io.read_raw_eeglab(path, preload=True, verbose=False)
-    if ext == ".fif":
-        return mne.io.read_raw_fif(path, preload=True, verbose=False)
-    raise ImportValidationError("UNSUPPORTED_FORMAT", f"No MNE reader for {ext}.")
+def _load_native_raw(path: Path, ext: str, preload: bool = True) -> mne.io.BaseRaw:
+    import contextlib
+    import io
+
+    import mne
+
+    mne_loaders = {
+        ".edf": mne.io.read_raw_edf,
+        ".bdf": mne.io.read_raw_bdf,
+        ".vhdr": mne.io.read_raw_brainvision,
+        ".set": mne.io.read_raw_eeglab,
+        ".fif": mne.io.read_raw_fif,
+    }
+    loader = mne_loaders.get(ext)
+    if loader is None:
+        raise ImportValidationError("UNSUPPORTED_FORMAT", f"No MNE reader for {ext}.")
+    # Suppress MNE stderr/stdout header chatter; warnings.catch_warnings preserves metadata warnings
+    buf = io.StringIO()
+    prev_level = mne.set_log_level("CRITICAL", return_old_level=True)
+    try:
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            return loader(path, preload=preload, verbose="CRITICAL")
+    finally:
+        mne.set_log_level(prev_level)
 
 
 def _build_raw_from_tabular(path: Path, mapping: dict[str, Any] | None) -> mne.io.RawArray:
+    import mne
+    import numpy as np
+    import pandas as pd
+
     if not mapping:
         raise ImportValidationError(
             "MISSING_CSV_MAPPING",
@@ -243,10 +341,16 @@ def import_recording(
         )
 
     ext = src.suffix.lower()
+    import warnings
+
+    parser_warnings: list[str] = list(probe.get("parser_warnings") or [])
     if ext in TABULAR_EXTENSIONS:
         raw = _build_raw_from_tabular(src, csv_mapping)
     else:
-        raw = _load_native_raw(src, ext)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            raw = _load_native_raw(src, ext)
+        parser_warnings = sorted(set(parser_warnings) | {str(w.message) for w in caught})
 
     rec_id = recording_id or str(uuid.uuid4())
     src_sha256 = str(probe["sha256"])
@@ -257,7 +361,8 @@ def import_recording(
     proc_dest_dir.mkdir(parents=True, exist_ok=True)
 
     raw_copy_path = raw_dest_dir / src.name
-    shutil.copyfile(src, raw_copy_path)
+    if not raw_copy_path.exists():
+        shutil.copyfile(src, raw_copy_path)
     if compute_sha256(raw_copy_path) != src_sha256:
         raise ImportValidationError("CHECKSUM_MISMATCH", "Copied raw file SHA-256 mismatch.")
     try:
@@ -302,6 +407,7 @@ def import_recording(
         "duration_s": float(raw.n_times / raw.info["sfreq"]),
         "display_unit": "uV",
         "read_only_verified": True,
+        "warnings": parser_warnings,
         "channels": channels,
         "events": events,
     }

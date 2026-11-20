@@ -8,6 +8,20 @@ import pytest
 from eeg_worker.importer import ImportValidationError, import_recording, probe_recording
 
 
+def test_probe_folder_lists_recordings_without_importing(tmp_path: Path) -> None:
+    nested = tmp_path / "Archive root" / "Room A" / "EEG32EDFCase"
+    nested.mkdir(parents=True)
+    edf = nested / "0000888.EDF"
+    edf.touch()
+    (tmp_path / "notes.txt").touch()
+
+    result = probe_recording(tmp_path)
+    assert result["format"] == "directory"
+    assert result["supported"] is False
+    assert result["recording_files"] == [
+        {"path": str(edf), "relative_entry": "Archive root/Room A/EEG32EDFCase/0000888.EDF", "format": "edf"},
+    ]
+
 def test_import_edf_and_fif_extract_canonical_metadata(
     synthetic_edf_file: Path,
     synthetic_fif_file: Path,
@@ -28,6 +42,25 @@ def test_import_edf_and_fif_extract_canonical_metadata(
     assert fif_res["format"] == "fif"
     assert fif_res["sfreq_hz"] == pytest.approx(256.0)
     assert len(fif_res["events"]) >= 2
+
+
+def test_retry_reuses_immutable_raw_copy(synthetic_edf_file: Path, tmp_path: Path) -> None:
+    kwargs = {"workspace_dir": tmp_path / "ws", "participant_id": "sub-01", "recording_id": "rec-demo-test"}
+    first = import_recording(synthetic_edf_file, **kwargs)
+    copy = Path(first["raw_copy_path"])
+    timestamp = copy.stat().st_mtime_ns
+    repeated = import_recording(synthetic_edf_file, **kwargs)
+    assert repeated["sha256"] == first["sha256"]
+    assert copy.stat().st_mtime_ns == timestamp
+
+
+def test_probe_explains_edf_with_only_fixed_header(synthetic_edf_file: Path, tmp_path: Path) -> None:
+    truncated = tmp_path / "header_only.EDF"
+    truncated.write_bytes(synthetic_edf_file.read_bytes()[:256])
+    probe = probe_recording(truncated)
+    assert probe["supported"] is False
+    assert probe["error_code"] == "INVALID_EEG_FILE"
+    assert "no signal data" in probe["message"]
 
 
 def test_import_csv_with_explicit_mapping_scales_to_si_volts(

@@ -1,260 +1,722 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import App from '../App';
 
-describe('EEG Research Workstation FigCraft & PRD Gate 3 UI', () => {
-  it('renders semantic workstation shell with all 9 navigation routes', () => {
+type MockTauriInvoke = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+
+function installMockTauri(handler: MockTauriInvoke) {
+  (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
+    invoke: handler,
+    transformCallback: () => 0,
+  };
+}
+
+afterEach(() => {
+  delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+});
+
+describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
+  it('renders clean empty workspace by default without fake preloaded data or fabricated numbers', () => {
     render(<App />);
     const nav = screen.getByRole('navigation', { name: /primary navigation/i });
     expect(nav).toBeInTheDocument();
-    expect(screen.getByRole('main')).toBeInTheDocument();
 
-    const expectedRoutes = [
-      /01\s*import/i,
-      /02\s*overview/i,
-      /03\s*signal explorer/i,
-      /04\s*preprocessing/i,
-      /05\s*feature explorer/i,
-      /06\s*datasets & labels/i,
-      /07\s*models/i,
-      /08\s*results/i,
-      /09\s*settings/i,
-    ];
-    for (const label of expectedRoutes) {
-      expect(within(nav).getByRole('button', { name: label })).toBeInTheDocument();
-    }
-  });
-
-  it('supports empty workspace state without fake numbers and routes cleanly to import', async () => {
-    const user = userEvent.setup();
-    render(<App initialEmpty />);
-
-    await user.click(screen.getByRole('button', { name: /02\s*overview/i }));
+    // Must land on clean EmptyState rather than fake INITIAL_RECORDING sub-014_stress_01.edf
     expect(screen.getByText(/no eeg recording loaded/i)).toBeInTheDocument();
-    expect(screen.getByText(/\.edf.*\.bdf.*\.vhdr.*\.set.*\.fif/i)).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /import recording/i }));
-    expect(screen.getByRole('heading', { name: /import eeg recording/i })).toBeInTheDocument();
+    const bodyText = document.body.textContent || '';
+    expect(bodyText).not.toContain('sub-014_stress_01.edf');
+    expect(bodyText).not.toContain('4f9b2c88d7e10b223a6f4d89e1c47b829d10fa68a1b7c3298c44e993b21c5e14');
   });
 
-  it('rejects unmapped CSV and unknown vendor binary cleanly on 01 Import (S-ERR-01)', async () => {
-    const user = userEvent.setup();
-    render(<App />);
-
-    await user.click(screen.getByRole('button', { name: /01\s*import/i }));
-    await user.click(screen.getByRole('button', { name: /simulate unknown \.dat binary/i }));
-    expect(screen.getByRole('alert')).toHaveTextContent(/unsupported proprietary or unknown format/i);
-
-    const validateBtn = screen.getByRole('button', { name: /validate & import/i });
-    expect(validateBtn).toBeDisabled();
-
-    await user.click(screen.getByRole('button', { name: /select tabular \.csv preset/i }));
-    const sfreqInput = screen.getByLabelText(/sampling rate \(hz\)/i);
-    fireEvent.change(sfreqInput, { target: { value: '' } });
-    expect(screen.getByRole('alert')).toHaveTextContent(/sampling rate \(hz\) and voltage unit required/i);
-    expect(validateBtn).toBeDisabled();
-
-    fireEvent.change(sfreqInput, { target: { value: '256' } });
-    expect(validateBtn).toBeEnabled();
-    await user.click(validateBtn);
-    expect(screen.getByText(/verified & imported/i)).toBeInTheDocument();
-  });
-
-  it('toggles bad channels in 03 Signal Explorer and exposes Open Preprocessing CTA', async () => {
-    const user = userEvent.setup();
-    render(<App />);
-
-    await user.click(screen.getByRole('button', { name: /03\s*signal explorer/i }));
-    expect(screen.getByText(/channel & qc inspector/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/µV/i).length).toBeGreaterThan(0);
-
-    const f3Toggle = screen.getByRole('button', { name: /toggle f3 quality/i });
-    expect(f3Toggle).toHaveTextContent(/good/i);
-    await user.click(f3Toggle);
-    expect(f3Toggle).toHaveTextContent(/bad/i);
-
-    await user.click(screen.getByRole('button', { name: /open preprocessing/i }));
-    expect(screen.getByRole('heading', { name: /automated cleaning & time-series pipeline/i })).toBeInTheDocument();
-  });
-
-  it('displays live loading progress with Cancel Job on 04 Preprocessing (S-LOAD-01)', async () => {
+  it('never displays fake hardcoded preprocessing, feature, model, or ONNX metrics when unbuilt', async () => {
     const user = userEvent.setup();
     render(<App />);
 
     await user.click(screen.getByRole('button', { name: /04\s*preprocessing/i }));
-    await user.click(screen.getByRole('button', { name: /run auto-cleaning/i }));
+    expect(document.body.textContent).not.toContain('342 / 360 (95.0%)');
+    expect(document.body.textContent).not.toContain('[342, 8, 1024]');
+    expect(document.body.textContent).not.toContain('-41.8 dB');
 
-    expect(screen.getByRole('status')).toHaveTextContent(/running mne auto-clean pipeline/i);
-    const cancelBtn = screen.getByRole('button', { name: /cancel job/i });
-    await user.click(cancelBtn);
-    expect(screen.getByText(/pipeline job canceled/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /08\s*models/i }));
+    expect(document.body.textContent).not.toContain('0.824');
+    expect(screen.getByRole('button', { name: /train model/i })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: /09\s*results/i }));
+    expect(document.body.textContent).not.toContain('83.1%');
+    expect(document.body.textContent).not.toContain('3.2e-7');
+    expect(screen.getByText(/RESEARCH CLASSIFICATION ONLY — NOT FOR CLINICAL OR MEDICAL DIAGNOSIS/i)).toBeInTheDocument();
   });
 
-  it('shows valid EEG EDA features only and excludes invented formulas on 05 Feature Explorer', async () => {
-    const user = userEvent.setup();
-    render(<App />);
-
-    await user.click(screen.getByRole('button', { name: /05\s*feature explorer/i }));
-    expect(screen.getByRole('heading', { name: /welch psd spectrum/i })).toBeInTheDocument();
-    expect(screen.getByText(/hjorth mobility/i)).toBeInTheDocument();
-    expect(screen.getByText(/hrv\/sdnn omitted \(ecg\/rr signal absent\)/i)).toBeInTheDocument();
-
-    const bodyText = document.body.textContent || '';
-    expect(bodyText).not.toMatch(/\bDSDNN\b|\bRMSD\b/);
-  });
-
-  it('switches classical ML and deep learning tracks on 07 Models and runs diagnostics on 09 Settings', async () => {
-    const user = userEvent.setup();
-    render(<App />);
-
-    await user.click(screen.getByRole('button', { name: /07\s*models/i }));
-    const leaderboard = screen.getByRole('table');
-    expect(within(leaderboard).getByText('RBF-SVM')).toBeInTheDocument();
-    expect(within(leaderboard).getByText('EEGNet-v4')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /track b: deep learning/i }));
-    expect(within(leaderboard).queryByText('RBF-SVM')).not.toBeInTheDocument();
-    expect(within(leaderboard).getByText('EEGNet-v4')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /09\s*settings/i }));
-    expect(screen.getByText(/deferred pending device\/sdk confirmation/i)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /run diagnostics/i }));
-    expect(screen.getByRole('status')).toHaveTextContent(/diagnostics pass/i);
-  });
-
-  it('populates valid channels and events when importing from empty workspace', async () => {
-    const user = userEvent.setup();
-    render(<App initialEmpty />);
-
-    await user.click(screen.getByRole('button', { name: /01\s*import/i }));
-    await user.click(screen.getByRole('button', { name: /preview first 50 rows/i }));
-    expect(screen.getByText(/tabular sample preview/i)).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /validate & import/i }));
-    await user.click(screen.getByRole('button', { name: /go to overview/i }));
-    expect(screen.getByText(/8 \/ 8/i)).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: /multichannel eeg trace amplitude/i })).toBeInTheDocument();
-  });
-
-  it('warns on 04 Preprocessing when fewer than 3 good channels remain (FR-012) and switches Parquet Schema tab on 05', async () => {
-    const user = userEvent.setup();
-    render(<App />);
-
-    await user.click(screen.getByRole('button', { name: /03\s*signal explorer/i }));
-    for (const ch of ['Fp1', 'Fp2', 'F3', 'F4', 'C3', 'C4']) {
-      await user.click(screen.getByRole('button', { name: new RegExp(`toggle ${ch} quality`, 'i') }));
-    }
-
-    await user.click(screen.getByRole('button', { name: /open preprocessing/i }));
-    expect(screen.getByText(/fastica \/ car adequacy warning/i)).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /05\s*feature explorer/i }));
-    await user.click(screen.getByRole('button', { name: /parquet schema/i }));
-    expect(screen.getByText(/pipeline_hash/i)).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: /07\s*models/i }));
-    expect(screen.getByRole('img', { name: /training loss and validation macro f1 curve/i })).toBeInTheDocument();
-  });
-
-  it('opens confirmation, annotation, VAS/PSS, and report export modals cleanly', async () => {
-    const user = userEvent.setup();
-    render(<App />);
-
-    // Clear Session ConfirmationDialog cancel vs confirm
-    await user.click(screen.getByRole('button', { name: /clear session/i }));
-    const clearDialog = screen.getByRole('dialog');
-    expect(within(clearDialog).getByText(/clear active session/i)).toBeInTheDocument();
-    await user.click(within(clearDialog).getByRole('button', { name: /cancel/i }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-
-    // Signal Explorer AnnotationModal adds marker cleanly
-    await user.click(screen.getByRole('button', { name: /03\s*signal explorer/i }));
-    await user.click(screen.getByRole('button', { name: /add annotation/i }));
-    const annDialog = screen.getByRole('dialog');
-    await user.selectOptions(within(annDialog).getByLabelText(/event type/i), 'Eye blink');
-    await user.click(within(annDialog).getByRole('button', { name: /save annotation/i }));
-    expect(screen.getByText(/annotation added/i)).toBeInTheDocument();
-
-    // Datasets Link VAS/PSS modal
-    await user.click(screen.getByRole('button', { name: /06\s*datasets & labels/i }));
-    await user.click(screen.getByRole('button', { name: /link vas\/pss csv/i }));
-    const pssDialog = screen.getByRole('dialog');
-    await user.click(within(pssDialog).getByRole('button', { name: /apply pss threshold/i }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-
-    // Results ExportReportModal
-    await user.click(screen.getByRole('button', { name: /08\s*results/i }));
-    await user.click(screen.getByRole('button', { name: /export research report/i }));
-    const repDialog = screen.getByRole('dialog');
-    await user.click(within(repDialog).getByRole('button', { name: /confirm export/i }));
-    expect(screen.getByText(/research report exported/i)).toBeInTheDocument();
-  });
-
-  it('invokes live Tauri IPC commands when running inside Tauri runtime', async () => {
+  it('probes local files, renders real CSV 50-row preview, rejects unknown binary, and imports via IPC', async () => {
     const user = userEvent.setup();
     const invokeCalls: string[] = [];
-    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
-      invoke: async (cmd: string) => {
-        invokeCalls.push(cmd);
-        if (cmd === 'backup_sqlite_db') {
-          return { backup_path: 'database/backups/research_backup.sqlite', size_bytes: 4096 };
-        }
-        if (cmd === 'workspace_diagnostics') {
-          return { offline_mode: true, sqlite_tables: ['participants', 'recordings'] };
-        }
-        if (cmd === 'sidecar_health') {
-          return { python_version: '3.12.13', status: 'ok' };
-        }
-        if (cmd === 'export_diagnostic_bundle') {
-          return { bundle_path: 'reports/diagnostics_bundle.json' };
-        }
-        return { status: 'ok' };
-      },
-    };
+    const requestedOffsets: number[] = [];
 
-    try {
-      render(<App />);
-      await user.click(screen.getByRole('button', { name: /09\s*settings/i }));
-      await user.click(screen.getByRole('button', { name: /backup sqlite db/i }));
-      expect(screen.getByRole('status')).toHaveTextContent(/research_backup\.sqlite/i);
-      await user.click(screen.getByRole('button', { name: /export diagnostic bundle/i }));
-      expect(screen.getByRole('status')).toHaveTextContent(/diagnostics_bundle\.json/i);
-      await user.click(screen.getByRole('button', { name: /run diagnostics/i }));
-      expect(invokeCalls).toEqual(
-        expect.arrayContaining([
-          'backup_sqlite_db',
-          'export_diagnostic_bundle',
-          'workspace_diagnostics',
-          'sidecar_health',
-        ]),
-      );
-    } finally {
-      delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+    installMockTauri(async (cmd, args) => {
+      invokeCalls.push(cmd);
+      if (cmd === 'list_recordings' || cmd === 'list_study_subjects' || cmd === 'list_models') return [];
+      if (cmd === 'generate_sample_file') {
+        if (args?.kind === 'unknown_dat') return { path: 'data/samples/vendor_unknown.dat', kind: 'unknown_dat' };
+        return { path: 'data/samples/sample_sub015_tabular.csv', kind: 'csv' };
+      }
+      if (cmd === 'probe_file') {
+        const path = String(args?.sourcePath ?? '');
+        if (path.endsWith('/A1')) {
+          return {
+            supported: false,
+            format: 'directory',
+            recording_files: [{ path: 'D:/A1/case/0000888.BDF', relative_entry: 'case/0000888.BDF', format: 'bdf' }],
+          };
+        }
+        if (path.endsWith('.BDF')) return { supported: true, format: 'bdf', n_channels: 32, sfreq_hz: 200, duration_s: 638 };
+        if (path.endsWith('.dat')) {
+          return {
+            supported: false,
+            format: 'dat',
+            error_code: 'UNSUPPORTED_FORMAT',
+            message: 'Unsupported proprietary format .dat',
+            remediation: 'Export EDF/FIF/CSV.',
+          };
+        }
+        return {
+          supported: true,
+          format: 'csv',
+          requires_mapping: true,
+          sha256: 'deadbeef12345678',
+          columns: ['time_s', 'Fp1', 'Fp2', 'F3', 'F4'],
+          preview_rows: [
+            { time_s: 0.0, Fp1: 11.2, Fp2: 9.4, F3: 7.1, F4: 6.5 },
+            { time_s: 0.0039, Fp1: 12.8, Fp2: 10.1, F3: 7.9, F4: 7.2 },
+          ],
+        };
+      }
+      if (cmd === 'import_recording') {
+        return {
+          recording_id: 'rec-real-015',
+          participant_id: 'sub-015',
+          consent_ref: 'IRB-2026-015',
+          protocol_name: 'Stroop Task',
+          format: 'csv',
+          sha256: 'deadbeef12345678',
+          canonical_raw_path: 'data/processed/rec-real-015/canonical_raw.fif',
+          sfreq_hz: 256,
+          duration_s: 12,
+          channels: [
+            { index: 0, name: 'Fp1', ch_type: 'eeg', unit: 'uV', is_bad: false },
+            { index: 1, name: 'Fp2', ch_type: 'eeg', unit: 'uV', is_bad: false },
+            { index: 2, name: 'F3', ch_type: 'eeg', unit: 'uV', is_bad: false },
+            { index: 3, name: 'F4', ch_type: 'eeg', unit: 'uV', is_bad: false },
+          ],
+          events: [],
+        };
+      }
+      if (cmd === 'read_signal_window') {
+        const start = Number(args?.startS);
+        requestedOffsets.push(start);
+        return {
+          start_s: start,
+          end_s: start + 10,
+          total_duration_s: 12,
+          sfreq_hz: 256,
+          unit: 'uV',
+          montage: String(args?.montage ?? '10-20 Standard'),
+          traces: [
+            { channel: 'Fp1', is_bad: false, rms_uv: 11.2, ptp_uv: 30, flatline: false, clipping: false, min_uv: [-12, -10, -8], max_uv: [12, 14, 10] },
+            { channel: 'Fp2', is_bad: false, rms_uv: 9.4, ptp_uv: 24, flatline: false, clipping: false, min_uv: [-9, -8, -7], max_uv: [9, 10, 8] },
+            { channel: 'F3', is_bad: false, rms_uv: 7.1, ptp_uv: 19, flatline: false, clipping: false, min_uv: [-7, -6, -5], max_uv: [7, 8, 6] },
+            { channel: 'F4', is_bad: false, rms_uv: 6.5, ptp_uv: 18, flatline: false, clipping: false, min_uv: [-6, -5, -4], max_uv: [6, 7, 5] },
+          ],
+          events: [],
+        };
+      }
+      return {};
+    });
+
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /01\s*import/i }));
+
+    await user.type(screen.getByRole('textbox', { name: /local eeg file path/i }), '"D:/A1"');
+    await user.click(screen.getByRole('button', { name: /^probe$/i }));
+    const recording = await screen.findByRole('button', { name: /0000888\.bdf/i });
+    expect(screen.getByRole('button', { name: /validate & import/i })).toBeDisabled();
+    await user.click(recording);
+    await waitFor(() => expect(screen.getByRole('button', { name: /validate & import/i })).toBeEnabled());
+    await user.type(screen.getByRole('textbox', { name: /local eeg file path/i }), 'x');
+    expect(screen.getByRole('button', { name: /validate & import/i })).toBeDisabled();
+
+    // Negative unknown binary check via real probe
+    await user.click(screen.getByRole('button', { name: /test unknown \.dat/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/unsupported proprietary/i);
+    });
+    expect(screen.getByRole('button', { name: /validate & import/i })).toBeDisabled();
+
+    // Generate & probe real tabular CSV -> inspects real rows & sha256
+    await user.click(screen.getByRole('button', { name: /generate synthetic sample \(\.csv\)/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/deadbeef12345678/)).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole('button', { name: /preview first 50 rows/i }));
+    expect(screen.getByText(/11\.2/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /validate & import/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/session overview/i)).toBeInTheDocument();
+    });
+    expect(invokeCalls).toContain('import_recording');
+
+    await waitFor(() => {
+      expect(invokeCalls).toContain('read_signal_window');
+    });
+    expect(screen.getByText(/4 \/ 4/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /03\s*signal explorer/i }));
+    fireEvent.change(screen.getByRole('slider', { name: /timeline scrubber/i }), { target: { value: '2' } });
+    await waitFor(() => expect(requestedOffsets).toContain(2));
+    expect(await screen.findByText(/window: 2\.0 s – 12\.0 s/i)).toBeInTheDocument();
+  });
+
+  it('runs async preprocessing with real progress, supports OS cancel_job, and surfaces errors honestly', async () => {
+    const user = userEvent.setup();
+    let canceledJobId = '';
+    let failMode = false;
+
+    installMockTauri(async (cmd, args) => {
+      if (cmd === 'list_recordings') {
+        return [
+          {
+            recording_id: 'rec-live-1',
+            participant_id: 'sub-001',
+            consent_ref: 'IRB-1',
+            session_id: 'ses-1',
+            protocol_name: 'Stroop',
+            raw_rel_path: 'data/raw/rec-live-1/test.edf',
+            format: 'edf',
+            sha256: 'abc123',
+            sfreq_hz: 256,
+            duration_s: 20,
+            n_channels: 4,
+            read_only_verified: true,
+            created_at: '2026-11-20T00:00:00Z',
+          },
+        ];
+      }
+      if (cmd === 'load_recording_session') {
+        return {
+          summary: {
+            recording_id: 'rec-live-1',
+            participant_id: 'sub-001',
+            consent_ref: 'IRB-1',
+            session_id: 'ses-1',
+            protocol_name: 'Stroop',
+            raw_rel_path: 'data/raw/rec-live-1/test.edf',
+            format: 'edf',
+            sha256: 'abc123',
+            sfreq_hz: 256,
+            duration_s: 20,
+            n_channels: 4,
+            read_only_verified: true,
+            created_at: '2026-11-20T00:00:00Z',
+          },
+          channels: [
+            { id: 'c0', ch_index: 0, name: 'Fp1', ch_type: 'eeg', unit: 'uV', montage: '10-20', is_bad: false },
+            { id: 'c1', ch_index: 1, name: 'Fp2', ch_type: 'eeg', unit: 'uV', montage: '10-20', is_bad: false },
+            { id: 'c2', ch_index: 2, name: 'F3', ch_type: 'eeg', unit: 'uV', montage: '10-20', is_bad: false },
+            { id: 'c3', ch_index: 3, name: 'F4', ch_type: 'eeg', unit: 'uV', montage: '10-20', is_bad: false },
+          ],
+          events: [],
+          canonical_raw_path: 'data/processed/rec-live-1/canonical_raw.fif',
+          latest_run: null,
+          latest_feature: null,
+        };
+      }
+      if (cmd === 'list_study_subjects' || cmd === 'list_models') return [];
+      if (cmd === 'read_signal_window') {
+        return {
+          start_s: 0,
+          end_s: 10,
+          total_duration_s: 20,
+          sfreq_hz: 256,
+          unit: 'uV',
+          traces: [
+            { channel: 'Fp1', is_bad: false, rms_uv: 15, ptp_uv: 40, flatline: false, clipping: false, min_uv: [-15, -10], max_uv: [15, 10] },
+            { channel: 'Fp2', is_bad: false, rms_uv: 14, ptp_uv: 38, flatline: false, clipping: false, min_uv: [-14, -9], max_uv: [14, 9] },
+            { channel: 'F3', is_bad: false, rms_uv: 13, ptp_uv: 35, flatline: false, clipping: false, min_uv: [-13, -8], max_uv: [13, 8] },
+            { channel: 'F4', is_bad: false, rms_uv: 12, ptp_uv: 32, flatline: false, clipping: false, min_uv: [-12, -7], max_uv: [12, 7] },
+          ],
+          events: [],
+        };
+      }
+      if (cmd === 'start_preprocessing_job') {
+        if (failMode) throw new Error('Corrupt channel tensor');
+        return { job_id: 'job-00001', status: 'queued' };
+      }
+      if (cmd === 'get_job_status') {
+        return {
+          job_id: 'job-00001',
+          kind: 'preprocess',
+          status: 'running',
+          progress: { job_id: 'job-00001', stage: 'bandpass', completed_units: 3, total_units: 7, message: 'Step 3 · Bandpass' },
+          outcome: null,
+        };
+      }
+      if (cmd === 'cancel_job') {
+        canceledJobId = String(args?.jobId ?? '');
+        return true;
+      }
+      return {};
+    });
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText(/session overview/i)).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /04\s*preprocessing/i }));
+    await user.click(screen.getByRole('button', { name: /run auto-cleaning/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent(/step 3|bandpass|starting/i);
+    });
+    expect(document.body.textContent).not.toContain('68%');
+
+    await user.click(screen.getByRole('button', { name: /cancel job/i }));
+    await waitFor(() => {
+      expect(canceledJobId).toBe('job-00001');
+      expect(screen.getByText(/pipeline job canceled/i)).toBeInTheDocument();
+    });
+
+    // Verify errors are NOT silently swallowed
+    failMode = true;
+    await user.click(screen.getByRole('button', { name: /run auto-cleaning/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/corrupt channel tensor/i);
+    });
+  });
+
+  it('persists channel quality, annotations, models leaderboard, ONNX parity, ABSTAIN, and settings IPC', async () => {
+    const user = userEvent.setup();
+    const calls: string[] = [];
+
+    installMockTauri(async (cmd, args) => {
+      calls.push(cmd);
+      if (cmd === 'list_recordings') {
+        return [{ recording_id: 'rec-2', participant_id: 'sub-002', consent_ref: 'IRB-2', session_id: 'ses-2', protocol_name: 'Task', raw_rel_path: 'r.edf', format: 'edf', sha256: 'abc', sfreq_hz: 256, duration_s: 20, n_channels: 4, read_only_verified: true, created_at: '2026-11-20' }];
+      }
+      if (cmd === 'load_recording_session') {
+        return {
+          summary: { recording_id: 'rec-2', participant_id: 'sub-002', consent_ref: 'IRB-2', session_id: 'ses-2', protocol_name: 'Task', raw_rel_path: 'r.edf', format: 'edf', sha256: 'abc', sfreq_hz: 256, duration_s: 20, n_channels: 4, read_only_verified: true, created_at: '2026-11-20' },
+          channels: [
+            { id: 'c0', ch_index: 0, name: 'Fp1', ch_type: 'eeg', unit: 'uV', montage: '10-20', is_bad: false },
+            { id: 'c1', ch_index: 1, name: 'Fp2', ch_type: 'eeg', unit: 'uV', montage: '10-20', is_bad: false },
+            { id: 'c2', ch_index: 2, name: 'F3', ch_type: 'eeg', unit: 'uV', montage: '10-20', is_bad: false },
+            { id: 'c3', ch_index: 3, name: 'F4', ch_type: 'eeg', unit: 'uV', montage: '10-20', is_bad: false },
+          ],
+          events: [],
+          canonical_raw_path: 'data/processed/rec-2/canonical_raw.fif',
+          latest_run: null,
+          latest_feature: null,
+        };
+      }
+      if (cmd === 'list_study_subjects') return [];
+      if (cmd === 'list_models') {
+        return [
+          {
+            id: 'mdl-real-svm',
+            model_name: 'svm_rbf-seed42',
+            track: 'classical_ml',
+            onnx_path: 'models/svm/onnx_bundle/model.onnx',
+            manifest_path: 'models/svm/onnx_bundle/pipeline_manifest.json',
+            parity_max_diff: 1.4e-7,
+            loso_metrics_json: JSON.stringify({
+              macro_f1: 0.912,
+              balanced_accuracy: 0.915,
+              ece: 0.029,
+              confusion_matrix: [[12, 1], [1, 12]],
+              inference_latency_ms: 1.1,
+              device: 'cpu',
+            }),
+            created_at: '2026-11-20',
+          },
+        ];
+      }
+      if (cmd === 'infer_onnx_verify') {
+        if (args?.simulateMismatch) {
+          return {
+            status: 'ABSTAIN',
+            predicted_label: null,
+            abstain_reason: 'Channel order mismatch',
+            probabilities: {},
+            disclaimer: 'RESEARCH CLASSIFICATION ONLY — NOT FOR CLINICAL OR MEDICAL DIAGNOSIS',
+          };
+        }
+        return {
+          status: 'PREDICTED',
+          predicted_label: 'stress_task',
+          abstain_reason: '',
+          probabilities: { baseline: 0.1, stress_task: 0.9 },
+          disclaimer: 'RESEARCH CLASSIFICATION ONLY — NOT FOR CLINICAL OR MEDICAL DIAGNOSIS',
+        };
+      }
+      if (cmd === 'workspace_diagnostics') return { offlineMode: true, recordingsCount: 1 };
+      if (cmd === 'sidecar_health') return { status: 'ok', python_version: '3.12.13' };
+      if (cmd === 'backup_sqlite_db') return { backup_path: 'database/backups/b.sqlite', size_bytes: 1024 };
+      return {
+        start_s: 0, end_s: 10, total_duration_s: 20, sfreq_hz: 256, unit: 'uV',
+        traces: [
+          { channel: 'Fp1', is_bad: false, rms_uv: 15, ptp_uv: 30, flatline: false, clipping: false, min_uv: [-15], max_uv: [15] },
+          { channel: 'Fp2', is_bad: false, rms_uv: 14, ptp_uv: 28, flatline: false, clipping: false, min_uv: [-14], max_uv: [14] },
+          { channel: 'F3', is_bad: false, rms_uv: 13, ptp_uv: 26, flatline: false, clipping: false, min_uv: [-13], max_uv: [13] },
+          { channel: 'F4', is_bad: false, rms_uv: 12, ptp_uv: 24, flatline: false, clipping: false, min_uv: [-12], max_uv: [12] },
+        ],
+        events: [],
+      };
+    });
+
+    render(<App />);
+    await waitFor(() => expect(screen.getByText(/session overview/i)).toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: /03\s*signal explorer/i }));
+    await user.click(screen.getByRole('button', { name: /toggle f3 quality/i }));
+    await waitFor(() => expect(calls).toContain('set_channel_bad'));
+
+    await user.click(screen.getByRole('button', { name: /09\s*results/i }));
+    expect(screen.getByText('0.912')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /simulate channel mismatch/i }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/ABSTAIN/));
+
+    await user.click(screen.getByRole('button', { name: /10\s*settings/i }));
+    await user.click(screen.getByRole('button', { name: /backup sqlite db/i }));
+    await waitFor(() => expect(calls).toContain('backup_sqlite_db'));
+  });
+
+  it('computes real Welch PSD, extracts Parquet/CSV features, and builds subject-disjoint dataset snapshots', async () => {
+    const user = userEvent.setup();
+    const calls: string[] = [];
+
+    installMockTauri(async (cmd) => {
+      calls.push(cmd);
+      if (cmd === 'list_recordings') {
+        return [{ recording_id: 'rec-f1', participant_id: 'sub-001', consent_ref: 'IRB', session_id: 'ses-1', protocol_name: 'Task', raw_rel_path: 'r.edf', format: 'edf', sha256: 'abc', sfreq_hz: 256, duration_s: 20, n_channels: 4, read_only_verified: true, created_at: '2026-11-20' }];
+      }
+      if (cmd === 'load_recording_session') {
+        return {
+          summary: { recording_id: 'rec-f1', participant_id: 'sub-001', consent_ref: 'IRB', session_id: 'ses-1', protocol_name: 'Task', raw_rel_path: 'r.edf', format: 'edf', sha256: 'abc', sfreq_hz: 256, duration_s: 20, n_channels: 4, read_only_verified: true, created_at: '2026-11-20' },
+          channels: [{ id: 'c0', ch_index: 0, name: 'Fp1', ch_type: 'eeg', unit: 'uV', montage: '10-20', is_bad: false }],
+          events: [],
+          canonical_raw_path: 'data/processed/rec-f1/canonical_raw.fif',
+          latest_run: { id: 'run-f1', output_path: 'data/processed/rec-f1/epochs_clean-epo.fif' },
+          latest_feature: null,
+        };
+      }
+      if (cmd === 'compute_psd') {
+        return {
+          sfreq_hz: 256,
+          nyquist_hz: 128,
+          fmax_applied_hz: 45,
+          unit: 'uV^2/Hz',
+          freqs_hz: [1, 5, 10, 20, 40],
+          mean_psd_uv2_hz: [4.0, 6.0, 14.5, 3.2, 0.8],
+          band_summary_uv2: { delta: 4.0, theta: 6.0, alpha: 14.5, beta: 3.2, gamma: 0.8 },
+        };
+      }
+      if (cmd === 'start_feature_extraction_job') {
+        return { job_id: 'job-feat-1', status: 'queued' };
+      }
+      if (cmd === 'get_job_status') {
+        return {
+          job_id: 'job-feat-1',
+          kind: 'features',
+          status: 'completed',
+          progress: { job_id: 'job-feat-1', stage: 'features', completed_units: 2, total_units: 2, message: 'Done' },
+          outcome: {
+            job_id: 'job-feat-1',
+            status: 'completed',
+            artifact_ids: ['feat-1'],
+            checksums: {},
+            error_code: null,
+            diagnostics: null,
+            result: {
+              parquet_path: 'data/features/rec-f1.parquet',
+              csv_path: 'data/features/rec-f1.csv',
+              parquet_sha256: 'ff00',
+              n_rows: 16,
+              schema_columns: [{name: 'rms_uv', type: 'double'}],
+              hrv_status: 'omitted_no_ecg_rr',
+              faa_status: 'computed',
+              summary_rows: [
+                { metric: 'RMS Amplitude', column: 'rms_uv', unit: 'µV', category: 'Time-Domain', median: 14.142, min_val: 13.8, max_val: 14.4 },
+                { metric: 'Hjorth Mobility', column: 'hjorth_mobility', unit: 'Hz-eq', category: 'Time-Domain', median: 0.245, min_val: 0.21, max_val: 0.28 },
+              ],
+            },
+          },
+        };
+      }
+      if (cmd === 'list_study_subjects') {
+        return [
+          { recording_id: 'rec-s1', participant_id: 'sub-demo-001', consent_ref: 'IRB-1', session_id: 's1', protocol_stage: 'Baseline', pss_score: 8, threshold_cutoff: 14, label_value: 0, n_epochs: 8, epochs_fif_path: 'e1.fif', epochs_npy_path: 'e1.npy', parquet_path: 'p1.pq' },
+          { recording_id: 'rec-s2', participant_id: 'sub-demo-002', consent_ref: 'IRB-2', session_id: 's2', protocol_stage: 'Stressor', pss_score: 22, threshold_cutoff: 14, label_value: 1, n_epochs: 8, epochs_fif_path: 'e2.fif', epochs_npy_path: 'e2.npy', parquet_path: 'p2.pq' },
+          { recording_id: 'rec-s3', participant_id: 'sub-demo-003', consent_ref: 'IRB-3', session_id: 's3', protocol_stage: 'Baseline', pss_score: 8, threshold_cutoff: 14, label_value: 0, n_epochs: 8, epochs_fif_path: 'e3.fif', epochs_npy_path: 'e3.npy', parquet_path: 'p3.pq' },
+          { recording_id: 'rec-s4', participant_id: 'sub-demo-004', consent_ref: 'IRB-4', session_id: 's4', protocol_stage: 'Stressor', pss_score: 22, threshold_cutoff: 14, label_value: 1, n_epochs: 8, epochs_fif_path: 'e4.fif', epochs_npy_path: 'e4.npy', parquet_path: 'p4.pq' },
+        ];
+      }
+      if (cmd === 'build_dataset_snapshot') {
+        return {
+          manifest_path: 'data/datasets/latest/dataset_manifest.json',
+          features_table_path: 'data/datasets/latest/features_epoch_wide.parquet',
+          epochs_tensor_path: 'data/datasets/latest/epochs_tensor.npy',
+          dataset_sha256: 'abc123def456',
+          n_folds: 4,
+          n_subjects: 4,
+          synthetic: false,
+          split_strategy: 'loso',
+          audit: { n_folds: 4, shared_subjects_count: 0, shared_sessions_count: 0, leakage_free: true },
+        };
+      }
+      if (cmd === 'list_models') return [];
+      return {
+        start_s: 0, end_s: 10, total_duration_s: 20, sfreq_hz: 256, unit: 'uV',
+        traces: [{ channel: 'Fp1', is_bad: false, rms_uv: 14.1, ptp_uv: 40, flatline: false, clipping: false, min_uv: [-14], max_uv: [14] }],
+        events: [],
+      };
+    });
+
+    render(<App />);
+    await waitFor(() => expect(screen.getByText(/session overview/i)).toBeInTheDocument());
+
+    await user.click(screen.getByRole('button', { name: /05\s*feature explorer/i }));
+    await waitFor(() => expect(calls).toContain('compute_psd'));
+    expect(screen.getByText(/14\.500 µV²/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /export features \(parquet \/ csv\)/i }));
+    await waitFor(() => {
+      expect(screen.getByText('14.142')).toBeInTheDocument();
+      expect(screen.getByText(/hjorth mobility/i)).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole('button', { name: /time-domain stats/i }));
+    expect(screen.getByText('14.142')).toBeInTheDocument();
+    expect(screen.queryByText(/welch psd spectrum/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /parquet schema/i }));
+    expect(screen.getByText('rms_uv')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /07\s*datasets & labels/i }));
+    await user.click(screen.getByRole('button', { name: /build dataset snapshot/i }));
+    await waitFor(() => {
+      expect(calls).toContain('build_dataset_snapshot');
+      expect(screen.getByText(/0 shared subjects across 4 folds/i)).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /08\s*models/i }));
+    expect(screen.getByRole('button', { name: /train model/i })).toBeEnabled();
+  });
+
+  it('computes 32ch EDA & correlation matrix (496 pairs), blocks pseudoreplication, and exports CSV/XLSX/PDF/HTML', async () => {
+    const user = userEvent.setup();
+    const calls: string[] = [];
+    const ch32 = Array.from({ length: 32 }, (_, i) => (i < 16 ? `Ch${i + 1}-A1` : `Add_lead${i - 15}`));
+    const corrMatrix = ch32.map((_, r) => ch32.map((__, c) => (r === c ? 1.0 : Number((0.45 - Math.abs(r - c) * 0.01).toFixed(4)))));
+    const pairs = [] as Array<{ channel_a: string; channel_b: string; coefficient: number; n_valid: number; method: string; status: string }>;
+    for (let i = 0; i < 32; i++) {
+      for (let j = i + 1; j < 32; j++) {
+        pairs.push({
+          channel_a: ch32[i],
+          channel_b: ch32[j],
+          coefficient: corrMatrix[i][j],
+          n_valid: 127600,
+          method: 'pearson',
+          status: 'ok',
+        });
+      }
     }
-  });
 
-  it('enforces INV-04 subject-disjoint split lock on 06 Datasets & Labels', async () => {
-    const user = userEvent.setup();
+    installMockTauri(async (cmd) => {
+      calls.push(cmd);
+      if (cmd === 'list_recordings') {
+        return [{
+          recording_id: 'rec-888',
+          participant_id: 'sub-0000888',
+          consent_ref: 'LOCAL-IRB',
+          session_id: 'ses-888',
+          protocol_name: 'EEG32 Unlabeled',
+          raw_rel_path: 'data/raw/rec-888/0000888.EDF',
+          format: 'edf',
+          sha256: 'ffab54b2f0a5',
+          sfreq_hz: 200,
+          duration_s: 638,
+          n_channels: 32,
+          read_only_verified: true,
+          created_at: '2026-11-20',
+        }];
+      }
+      if (cmd === 'load_recording_session') {
+        return {
+          summary: {
+            recording_id: 'rec-888',
+            participant_id: 'sub-0000888',
+            consent_ref: 'LOCAL-IRB',
+            session_id: 'ses-888',
+            protocol_name: 'EEG32 Unlabeled',
+            raw_rel_path: 'data/raw/rec-888/0000888.EDF',
+            format: 'edf',
+            sha256: 'ffab54b2f0a5',
+            sfreq_hz: 200,
+            duration_s: 638,
+            n_channels: 32,
+            read_only_verified: true,
+            created_at: '2026-11-20',
+          },
+          channels: ch32.map((name, idx) => ({ id: `c${idx}`, ch_index: idx, name, ch_type: 'eeg', unit: 'uV', montage: '10-20', is_bad: false })),
+          events: [],
+          canonical_raw_path: 'data/processed/rec-888/canonical_raw.fif',
+          latest_run: null,
+          latest_feature: null,
+        };
+      }
+      if (cmd === 'list_study_subjects' || cmd === 'list_models' || cmd === 'list_statistics_runs') return [];
+      if (cmd === 'start_eda_correlation_job') return { job_id: 'job-eda-1', status: 'queued' };
+      if (cmd === 'start_statistical_test_job') return { job_id: 'job-stat-1', status: 'queued' };
+      if (cmd === 'get_job_status') {
+        if (calls.includes('start_statistical_test_job')) {
+          return {
+            job_id: 'job-stat-1',
+            kind: 'stat_test',
+            status: 'completed',
+            progress: { job_id: 'job-stat-1', stage: 'statistics', completed_units: 2, total_units: 2, message: 'Done' },
+            outcome: {
+              job_id: 'job-stat-1',
+              status: 'completed',
+              artifact_ids: ['stat-run-1'],
+              checksums: {},
+              error_code: null,
+              diagnostics: null,
+              result: {
+                run_id: 'stat-run-1',
+                test_result: {
+                  status: 'NOT_ESTIMABLE',
+                  design: 'welch_t',
+                  test_name: 'welch_t',
+                  reason: 'Only 1 participant/condition available; single unlabeled recording cannot estimate between-condition inference without pseudoreplication.',
+                  effective_n: 1,
+                  raw_observation_count: 1,
+                  statistic: null,
+                  df: null,
+                  p_raw: null,
+                  p_adjusted: null,
+                  effect_size: null,
+                  ci_low: null,
+                  ci_high: null,
+                  posthoc: [],
+                  assumptions: { warnings: ['Unlabeled single recording'] },
+                },
+              },
+            },
+          };
+        }
+        return {
+          job_id: 'job-eda-1',
+          kind: 'eda_correlation',
+          status: 'completed',
+          progress: { job_id: 'job-eda-1', stage: 'correlation', completed_units: 3, total_units: 3, message: 'Done' },
+          outcome: {
+            job_id: 'job-eda-1',
+            status: 'completed',
+            artifact_ids: ['stat-run-1'],
+            checksums: {},
+            error_code: null,
+            diagnostics: null,
+            result: {
+              run_id: 'stat-run-1',
+              eda: {
+                status: 'ok',
+                n_channels: 32,
+                sfreq_hz: 200,
+                window_start_s: 0,
+                window_end_s: 638,
+                duration_analyzed_s: 638,
+                unit: 'µV',
+                terminology_note: 'EDA refers strictly to Exploratory Data Analysis (descriptive signal/feature distributions), NOT Electrodermal Activity.',
+                channel_stats: ch32.map((c, idx) => ({
+                  channel: c,
+                  unit: 'µV',
+                  is_bad: false,
+                  n_total: 127600,
+                  n_valid: 127600,
+                  missing_count: 0,
+                  missing_pct: 0,
+                  mean: idx * 0.1,
+                  sd: 14.2,
+                  variance: 201.64,
+                  min: -88,
+                  max: 92,
+                  median: 0.05,
+                  q1: -7.5,
+                  q3: 7.5,
+                  iqr: 15.0,
+                  histogram_counts: [10, 40, 80, 40, 10],
+                  histogram_edges: [-90, -54, -18, 18, 54, 90],
+                })),
+                feature_summary: null,
+              },
+              correlation: {
+                status: 'ok',
+                n_channels: 32,
+                n_pairs: 496,
+                channels: ch32,
+                method: 'pearson',
+                sfreq_hz: 200,
+                window_start_s: 0,
+                window_end_s: 638,
+                matrix: corrMatrix,
+                pairs,
+                excluded_or_bad_channels: [],
+                p_value_policy: 'Descriptive sensor-space correlation only (sample-level p-values suppressed to avoid temporal-autocorrelation inflation).',
+                caveat: 'Sensor-space EEG correlation is descriptive associative coupling and does not establish causal neural connectivity or brain-source directionality.',
+              },
+            },
+          },
+        };
+      }
+      if (cmd === 'export_statistics_report') {
+        return {
+          status: 'ok',
+          csv_path: 'reports/stats/stat_descriptives.csv',
+          xlsx_path: 'reports/stats/stat_report.xlsx',
+          pdf_path: 'reports/stats/stat_report.pdf',
+          html_path: 'reports/stats/stat_report.html',
+        };
+      }
+      return {
+        start_s: 0, end_s: 10, total_duration_s: 638, sfreq_hz: 200, unit: 'uV',
+        traces: [{ channel: 'Ch1-A1', is_bad: false, rms_uv: 14.2, ptp_uv: 180, flatline: false, clipping: false, min_uv: [-88], max_uv: [92] }],
+        events: [],
+      };
+    });
+
     render(<App />);
+    await waitFor(() => expect(screen.getByText(/session overview/i)).toBeInTheDocument());
 
-    await user.click(screen.getByRole('button', { name: /06\s*datasets & labels/i }));
-    const guardSwitch = screen.getByRole('checkbox', { name: /split by participant_id before overlapping windowing/i });
-    expect(guardSwitch).toBeChecked();
-    expect(guardSwitch).toBeDisabled();
-    expect(screen.getByText(/0 shared subjects across train\/val\/test/i)).toBeInTheDocument();
-  });
+    await user.click(screen.getByRole('button', { name: /06\s*statistics & eda/i }));
+    await waitFor(() => expect(calls).toContain('start_eda_correlation_job'));
+    expect(screen.getAllByText(/496 pairs/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/NOT Electrodermal Activity/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/does not establish causal neural connectivity/i).length).toBeGreaterThanOrEqual(1);
 
-  it('renders INV-07 non-diagnostic guardrail, ONNX parity, and triggers ABSTAIN on bad test input (S-WARN-01)', async () => {
-    const user = userEvent.setup();
-    render(<App />);
+    await user.click(screen.getByRole('button', { name: /descriptive eda/i }));
+    expect(screen.getByText('Ch1-A1')).toBeInTheDocument();
+    expect(screen.getByText('Add_lead16')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /08\s*results/i }));
-    expect(screen.getByText(/RESEARCH CLASSIFICATION ONLY — NOT FOR CLINICAL OR MEDICAL DIAGNOSIS/i)).toBeInTheDocument();
-    expect(screen.getByText(/onnx parity: pass/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /correlation matrix/i }));
+    expect(screen.getByText(/Interactive 32x32 Correlation Heatmap/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /simulate bad qc \/ channel mismatch/i }));
-    expect(screen.getByRole('status')).toHaveTextContent(/ABSTAIN/);
-    expect(screen.getByText(/channel order mismatch or flatline signal qc failed/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /statistical tests/i }));
+    await user.click(screen.getByRole('button', { name: /run statistical test/i }));
+    await waitFor(() => expect(screen.getAllByText(/NOT_ESTIMABLE/i).length).toBeGreaterThanOrEqual(1));
+
+    await user.click(screen.getByRole('button', { name: /export & report/i }));
+    await user.click(screen.getByRole('button', { name: /generate csv \/ xlsx \/ pdf \/ html/i }));
+    await waitFor(() => {
+      expect(calls).toContain('export_statistics_report');
+      expect(screen.getByText(/stat_report\.xlsx/i)).toBeInTheDocument();
+    });
   });
 });

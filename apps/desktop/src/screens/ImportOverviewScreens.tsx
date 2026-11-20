@@ -1,171 +1,282 @@
-import { useState } from 'react';
-import { CheckCircle2, FileSpreadsheet, Lock, Upload } from 'lucide-react';
-import { DEFAULT_CHANNELS, DEFAULT_EVENTS } from '../data/fixtures';
+import { useEffect, useState } from 'react';
+import { CheckCircle2, FileSpreadsheet, FolderOpen, Lock } from 'lucide-react';
+import { CHANNEL_PALETTE } from '../data/fixtures';
 import { ConfirmationDialog } from '../components/WorkstationModals';
 import { EmptyState, MetricCard, PanelCard, QCNotice, SessionHeader, SignalWaveformSvg } from '../components/WorkstationPrimitives';
-import { isTauriRuntime, runBackendCreateSample } from '../lib/ipc';
-import type { ChannelState, CsvMappingDraft, RecordingSession, RouteId } from '../types/eeg';
+import {
+  extractA1Rar,
+  generateSampleFile,
+  importRecording,
+  isTauriRuntime,
+  pickEegFile,
+  probeFile,
+  readSignalWindow,
+} from '../lib/ipc';
+import type {
+  ChannelState,
+  CsvMappingDraft,
+  EventMarkerItem,
+  ProbeResult,
+  RarExtractResult,
+  RecordingListRow,
+  RecordingSession,
+  RouteId,
+  WaveformWindowPayload,
+} from '../types/eeg';
+
+function eventColorFor(desc: string): string {
+  const lower = desc.toLowerCase();
+  if (lower.includes('task') || lower.includes('stress')) return '#E5484D';
+  if (lower.includes('blink')) return '#E0AF5A';
+  if (lower.includes('recover')) return '#7DC8F0';
+  return '#45B692';
+}
+
+export function buildSessionFromBackendPayload(raw: Record<string, unknown>, readOnlyLocked = true): RecordingSession {
+  const rawSummary = (raw.summary as Record<string, unknown> | undefined) ?? raw;
+  const recId = String(rawSummary.recording_id ?? raw.recording_id ?? '');
+  const rawChannels = (raw.channels as Array<Record<string, unknown>> | undefined) ?? [];
+  const rawEvents = (raw.events as Array<Record<string, unknown>> | undefined) ?? [];
+  const latestRun = raw.latest_run as Record<string, unknown> | null | undefined;
+  const latestFeat = raw.latest_feature as Record<string, unknown> | null | undefined;
+
+  const rawPath = String(rawSummary.raw_rel_path ?? raw.raw_copy_path ?? recId);
+  const parts = rawPath.split(/[\\/]/);
+  const fileName = parts[parts.length - 1] || `${recId}.${String(rawSummary.format ?? 'edf')}`;
+
+  const channels: ChannelState[] = rawChannels.map((c, idx) => ({
+    index: Number(c.ch_index ?? c.index ?? idx),
+    name: String(c.name ?? `CH${idx + 1}`),
+    type: String(c.ch_type ?? 'eeg').toUpperCase() === 'EOG' ? 'EOG' : 'EEG',
+    unit: 'µV',
+    montage: String(c.montage ?? '10-20'),
+    qualityPct: c.is_bad ? 0 : 100,
+    rmsUv: 0,
+    flatline: false,
+    clipping: false,
+    isBad: Boolean(c.is_bad),
+    visible: true,
+    color: CHANNEL_PALETTE[idx % CHANNEL_PALETTE.length],
+  }));
+
+  const events: EventMarkerItem[] = rawEvents.map((ev, idx) => {
+    const desc = String(ev.description ?? ev.code ?? 'Event');
+    return {
+      id: String(ev.id ?? `ev-${idx}`),
+      onsetS: Number(ev.onset_s ?? 0),
+      durationS: Number(ev.duration_s ?? 1),
+      label: desc,
+      color: eventColorFor(desc),
+    };
+  });
+
+  return {
+    recordingId: recId,
+    fileName,
+    participantId: String(rawSummary.participant_id ?? raw.participant_id ?? 'sub-001'),
+    consentRef: String(rawSummary.consent_ref ?? raw.consent_ref ?? ''),
+    protocolName: String(rawSummary.protocol_name ?? raw.protocol_name ?? 'EEG Study'),
+    format: String(rawSummary.format ?? raw.format ?? 'edf'),
+    sha256: String(rawSummary.sha256 ?? raw.sha256 ?? ''),
+    canonicalRawPath: String(raw.canonical_raw_path ?? ''),
+    sfreqHz: Number(rawSummary.sfreq_hz ?? raw.sfreq_hz ?? 256),
+    durationS: Number(rawSummary.duration_s ?? raw.duration_s ?? 0),
+    flaggedIntervalsCount: events.length,
+    flaggedDurationS: Math.round(events.reduce((acc, e) => acc + e.durationS, 0) * 10) / 10,
+    qcReviewed: Boolean(latestRun),
+    readOnlyLocked,
+    channels,
+    events,
+    processingRunId: latestRun ? String(latestRun.id) : undefined,
+    epochsFifPath: latestRun ? String(latestRun.output_path) : undefined,
+    parquetPath: latestFeat ? String(latestFeat.parquet_path) : undefined,
+  };
+}
 
 export function ImportScreen(props: {
   session: RecordingSession | null;
   onImportComplete: (rec: RecordingSession) => void;
   onNavigate: (route: RouteId) => void;
 }) {
-  const [mode, setMode] = useState<'edf' | 'csv' | 'unknown_dat'>('edf');
-  const [importSuccess, setImportSuccess] = useState<string>('');
+  const [sourcePath, setSourcePath] = useState('');
+  const [probe, setProbe] = useState<ProbeResult | null>(null);
+  const [probing, setProbing] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState('');
   const [readOnlyCopy, setReadOnlyCopy] = useState(true);
   const [confirmUnlockOpen, setConfirmUnlockOpen] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+  const [rarExtract, setRarExtract] = useState<RarExtractResult | null>(null);
+  const [folderFiles, setFolderFiles] = useState<ProbeResult['recording_files']>([]);
+
   const [csvDraft, setCsvDraft] = useState<CsvMappingDraft>({
-    fileName: 'sub-015_tabular_raw.csv',
-    detectedColumns: ['time_s', 'Fp1', 'Fp2', 'F3', 'F4', 'trigger'],
+    sourcePath: '',
+    fileName: '',
+    detectedColumns: [],
     timeColumn: 'time_s',
-    channelColumns: ['Fp1', 'Fp2', 'F3', 'F4'],
+    channelColumns: [],
     unit: 'uV',
     sfreqHz: '256',
     headerRows: '1',
-    participantId: 'sub-015',
-    consentRef: 'IRB-2026-015',
-    protocolStage: 'Stroop Cognitive Stress',
+    participantId: 'sub-001',
+    consentRef: '',
+    protocolStage: 'Cognitive Stress Protocol',
   });
 
+  async function inspectLocalPath(targetPath: string, keepFileList = false) {
+    const cleaned = targetPath.trim().replace(/^(["'])(.*)\1$/, '$2').trim();
+    if (!cleaned) return;
+    setSourcePath(cleaned);
+    setProbe(null);
+    setShowPreview(false);
+    setImportError('');
+    if (!keepFileList) {
+      setRarExtract(null);
+      setFolderFiles([]);
+    }
+    setProbing(true);
+    try {
+      if (cleaned.toLowerCase().endsWith('.rar')) {
+        const extracted = await extractA1Rar(cleaned);
+        setRarExtract(extracted);
+        if (extracted.extracted_files.length === 0) {
+          throw new Error('Archive extracted but no .EDF/.BDF files were found.');
+        }
+        return;
+      }
+      const res = await probeFile(cleaned);
+      if (res.recording_files?.length) {
+        setFolderFiles(res.recording_files);
+        return;
+      }
+      setProbe(res);
+      const fname = cleaned.split(/[\\/]/).pop() ?? cleaned;
+      if (res.requires_mapping && res.columns) {
+        const timeGuess = res.columns.find((c) => /time|timestamp|sample/i.test(c)) ?? res.columns[0] ?? 'time_s';
+        const chGuess = res.columns.filter((c) => c !== timeGuess && !/trigger|marker|label/i.test(c));
+        setCsvDraft((prev) => ({
+          ...prev,
+          sourcePath: cleaned,
+          fileName: fname,
+          detectedColumns: res.columns ?? [],
+          timeColumn: timeGuess,
+          channelColumns: chGuess,
+        }));
+      }
+    } catch (err) {
+      setProbe(null);
+      setImportError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setProbing(false);
+    }
+  }
+
+  async function handleBrowseNative() {
+    if (!isTauriRuntime()) {
+      setImportError('Tauri desktop runtime is required to browse and ingest local OS files.');
+      return;
+    }
+    try {
+      const picked = await pickEegFile();
+      if (picked) {
+        setSourcePath(picked);
+        await inspectLocalPath(picked);
+      }
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleGenerateDemoSample(kind: 'edf' | 'csv' | 'unknown_dat') {
+    setImportError('');
+    try {
+      const res = await generateSampleFile(kind);
+      setSourcePath(res.path);
+      await inspectLocalPath(res.path);
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  const isTabular = Boolean(probe?.requires_mapping);
   const csvValid =
-    mode !== 'csv' ||
+    !isTabular ||
     (csvDraft.channelColumns.length > 0 &&
       csvDraft.unit !== '' &&
       Number(csvDraft.sfreqHz) > 0 &&
       Number.isFinite(Number(csvDraft.sfreqHz)));
-  const isBlocked = mode === 'unknown_dat' || !csvValid;
+  const isBlocked = !probe?.supported || !csvValid || probing || importing;
 
-  const errorDetail =
-    mode === 'unknown_dat'
+  const probeError =
+    probe && !probe.supported
       ? {
-          title: 'Unsupported proprietary or unknown format (.dat)',
-          detail:
-            'Binary signature is unrecognized. SQLite untouched. Export from vendor software as .edf, .bdf, .vhdr, .set, .fif, or mapped .csv/.xlsx.',
+          title: `${probe.error_code ?? 'UNSUPPORTED_FORMAT'} (${probe.format})`,
+          detail: `${probe.message ?? 'File rejected.'} ${probe.remediation ?? ''}`.trim(),
         }
-      : !csvValid
+      : probe && isTabular && !csvValid
         ? {
-            title: 'Missing CSV time-series metadata',
-            detail:
-              'Sampling rate (Hz) and voltage unit required before importing tabular EEG rows into canonical SI-Volt time series.',
+            title: 'Missing CSV/Tabular time-series mapping',
+            detail: 'Sampling rate (Hz > 0), amplitude unit, and >= 1 EEG channel column are required before import.',
           }
         : null;
 
-  function handleLocalFileSelect(file: File | undefined) {
-    if (!file) return;
-    setImportSuccess('');
-    const lower = file.name.toLowerCase();
-    if (lower.endsWith('.csv') || lower.endsWith('.tsv') || lower.endsWith('.xlsx')) {
-      setMode('csv');
-      setCsvDraft((prev) => ({ ...prev, fileName: file.name }));
-    } else if (
-      lower.endsWith('.edf') ||
-      lower.endsWith('.bdf') ||
-      lower.endsWith('.vhdr') ||
-      lower.endsWith('.set') ||
-      lower.endsWith('.fif')
-    ) {
-      setMode('edf');
-    } else {
-      setMode('unknown_dat');
-    }
-  }
-
-  function buildImportedChannels(): ChannelState[] {
-    if (mode === 'csv') {
-      const palette = ['#7DC8F0', '#B89BFA', '#79CCAA', '#F2C579'];
-      return csvDraft.channelColumns.map((name, idx) => ({
-        index: idx,
-        name,
-        type: 'EEG',
-        unit: 'µV',
-        montage: '10-20',
-        qualityPct: 95 - idx,
-        rmsUv: 18.0 + idx * 0.4,
-        flatline: false,
-        clipping: false,
-        isBad: false,
-        visible: true,
-        color: palette[idx % palette.length],
-      }));
-    }
-    return props.session?.channels.length ? props.session.channels : DEFAULT_CHANNELS;
-  }
-
   async function handleValidateAndImport() {
     if (isBlocked) return;
-    if (isTauriRuntime() && mode === 'edf') {
-      try {
-        const res = await runBackendCreateSample();
-        if (res && typeof res.recording_id === 'string') {
-          const imported: RecordingSession = {
-            recordingId: res.recording_id,
-            fileName: 'sample_sub014_stress.edf',
-            participantId: String(res.participant_id ?? 'sub-014'),
-            consentRef: String(res.consent_ref ?? 'IRB-2026-014'),
-            protocolName: String(res.protocol_name ?? 'Stroop Cognitive Stress Protocol'),
-            format: 'edf',
-            sha256: String(res.sha256 ?? ''),
-            canonicalRawPath: String(res.canonical_raw_path ?? ''),
-            sfreqHz: Number(res.sfreq_hz ?? 256),
-            durationS: Number(res.duration_s ?? 12),
-            flaggedIntervalsCount: 0,
-            flaggedDurationS: 0,
-            qcReviewed: true,
-            readOnlyLocked: readOnlyCopy,
-            channels: DEFAULT_CHANNELS,
-            events: DEFAULT_EVENTS,
-          };
-          props.onImportComplete(imported);
-          setImportSuccess(`Verified & Imported ${imported.fileName} via Python MNE + SQLite provenance.`);
-          return;
-        }
-      } catch {
-        // Fallback below if running in partial test environment
-      }
+    setImportError('');
+    setImporting(true);
+    try {
+      const mapping = isTabular
+        ? JSON.stringify({
+            time_column: csvDraft.timeColumn,
+            channel_columns: csvDraft.channelColumns,
+            unit: csvDraft.unit,
+            sfreq_hz: Number(csvDraft.sfreqHz),
+            header_rows: Number(csvDraft.headerRows) || 1,
+          })
+        : undefined;
+
+      const payload = await importRecording({
+        sourcePath: sourcePath.trim(),
+        participantId: csvDraft.participantId.trim() || 'sub-001',
+        consentRef: csvDraft.consentRef.trim(),
+        protocolName: csvDraft.protocolStage.trim() || 'Cognitive Stress Protocol',
+        mappingJson: mapping,
+      });
+
+      const session = buildSessionFromBackendPayload(payload, readOnlyCopy);
+      props.onImportComplete(session);
+      props.onNavigate('overview');
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setImporting(false);
     }
-    const channels = buildImportedChannels();
-    const events = props.session?.events.length ? props.session.events : DEFAULT_EVENTS;
-    const imported: RecordingSession = {
-      recordingId: mode === 'csv' ? 'rec-csv-015' : 'rec-sub-014-01',
-      fileName: mode === 'csv' ? csvDraft.fileName : 'sub-014_stress_01.edf',
-      participantId: mode === 'csv' ? csvDraft.participantId : 'sub-014',
-      consentRef: mode === 'csv' ? csvDraft.consentRef : 'IRB-2026-014',
-      protocolName: mode === 'csv' ? csvDraft.protocolStage : 'Stroop Cognitive Stress Protocol',
-      format: mode === 'csv' ? 'csv' : 'edf',
-      sha256: '4f9b2c88d7e10b223a6f4d89e1c47b829d10fa68a1b7c3298c44e993b21c5e14',
-      canonicalRawPath: `data/processed/${mode === 'csv' ? 'rec-csv-015' : 'rec-sub-014-01'}/canonical_raw.fif`,
-      sfreqHz: mode === 'csv' ? Number(csvDraft.sfreqHz) : 256,
-      durationS: 760,
-      flaggedIntervalsCount: 3,
-      flaggedDurationS: 4.2,
-      qcReviewed: true,
-      readOnlyLocked: readOnlyCopy,
-      channels,
-      events,
-    };
-    props.onImportComplete(imported);
-    setImportSuccess(`Verified & Imported ${imported.fileName} (SHA-256 read-only lock active).`);
   }
+
+  const candidateName = sourcePath.trim() ? sourcePath.trim().split(/[\\/]/).pop() : 'None selected';
+  const previewRows = probe?.preview_rows ?? [];
+  const previewCols = probe?.columns ?? [];
+  const recordingFiles = rarExtract?.extracted_files ?? folderFiles ?? [];
 
   return (
     <div className="space-y-4">
       <SessionHeader
         title="Import EEG Recording"
-        subtitle="Ingest native EDF/BDF/BrainVision/EEGLAB/FIF files or convert tabular CSV/Excel rows into canonical continuous EEG time series."
+        subtitle="Ingest native EDF/BDF/BrainVision/EEGLAB/FIF files or convert tabular CSV/Excel rows into canonical SI-Volt time series."
         statusBadge={
-          errorDetail
+          probeError || importError
             ? { label: 'Validation Blocked', tone: 'error' }
-            : { label: 'Immutable Raw Policy ON', tone: 'success' }
+            : probe?.supported
+              ? { label: 'Probe Verified · Ready to Import', tone: 'success' }
+              : { label: 'Immutable Raw Policy ON', tone: 'neutral' }
         }
         secondaryActions={[
-          { label: 'Select .edf Recording', onClick: () => { setMode('edf'); setImportSuccess(''); } },
-          { label: 'Select Tabular .csv Preset', onClick: () => { setMode('csv'); setImportSuccess(''); } },
-          { label: 'Simulate Unknown .dat Binary', onClick: () => { setMode('unknown_dat'); setImportSuccess(''); } },
+          { label: 'Generate Synthetic Sample (.edf)', onClick: () => { void handleGenerateDemoSample('edf'); }, disabled: importing || probing },
+          { label: 'Generate Synthetic Sample (.csv)', onClick: () => { void handleGenerateDemoSample('csv'); }, disabled: importing || probing },
+          { label: 'Test Unknown .dat Binary', onClick: () => { void handleGenerateDemoSample('unknown_dat'); }, disabled: importing || probing },
         ]}
         primaryAction={{
-          label: 'Validate & Import',
+          label: importing ? 'Importing...' : 'Validate & Import',
           onClick: () => { void handleValidateAndImport(); },
           disabled: isBlocked,
         }}
@@ -183,64 +294,112 @@ export function ImportScreen(props: {
         }}
       />
 
-      {errorDetail && <QCNotice tone="error" title={errorDetail.title} detail={errorDetail.detail} />}
-      {importSuccess && (
+      {importError && <QCNotice tone="error" title="Import Failed" detail={importError} />}
+      {probeError && <QCNotice tone="error" title={probeError.title} detail={probeError.detail} />}
+      {probe?.parser_warnings?.map((warning) => (
         <QCNotice
-          tone="success"
-          title="Import Completed"
-          detail={importSuccess}
-          actionLabel="Go to Overview"
-          onAction={() => props.onNavigate('overview')}
+          key={warning}
+          tone="warning"
+          title="Recording Header Notice"
+          detail={warning}
         />
-      )}
+      ))}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="space-y-4 lg:col-span-7">
           <PanelCard
             title="Raw File Staging & Checksum Verification"
-            subtitle="Original files are copied to data/raw/ read-only; downstream runs read immutable provenance copies."
+            subtitle="Files are probed locally without modification; validated copies are locked in data/raw/ read-only."
           >
-            <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-[#434754] bg-[#0B0C0F] px-6 py-8 text-center transition hover:border-[#E5484D]">
-              <Upload className="h-6 w-6 text-[#E5484D]" aria-hidden="true" />
-              <span className="mt-2 text-[14px] font-semibold text-[#F5F5F6]">
-                Browse Local EEG Recording (.edf, .bdf, .vhdr, .set, .fif, .csv, .xlsx)
-              </span>
-              <span className="mt-1 text-[12px] text-[#80848E]">
-                Companion files (.eeg/.vmrk for BrainVision, .fdt for EEGLAB) are automatically verified.
-              </span>
-              <input
-                type="file"
-                aria-label="Browse local EEG recording file"
-                className="sr-only"
-                onChange={(e) => handleLocalFileSelect(e.target.files?.[0])}
-              />
-            </label>
+            <div className="flex flex-col gap-3 rounded-xl border border-dashed border-[#434754] bg-[#0B0C0F] p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[13px] font-semibold text-[#F5F5F6]">
+                  Local EEG File or Folder
+                </span>
+                <button
+                  type="button"
+                  onClick={() => { void handleBrowseNative(); }}
+                  disabled={probing || importing}
+                  className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-[#434754] bg-[#202229] px-3 text-[12px] font-medium text-[#F5F5F6] hover:bg-[#272A34] disabled:opacity-50"
+                >
+                  <FolderOpen className="h-4 w-4 text-[#E5484D]" aria-hidden="true" />
+                  Browse Native File...
+                </button>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  aria-label="Local EEG file path"
+                  placeholder="Select a file or paste a file or folder path..."
+                  value={sourcePath}
+                  disabled={importing || probing}
+                  onChange={(e) => {
+                    setSourcePath(e.target.value);
+                    setProbe(null);
+                    setRarExtract(null);
+                    setFolderFiles([]);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void inspectLocalPath(sourcePath);
+                  }}
+                  className="font-mono-tech h-10 flex-1 rounded-lg border border-[#30333C] bg-[#17191E] px-3 text-[12px] text-[#F5F5F6]"
+                />
+                <button
+                  type="button"
+                  onClick={() => { void inspectLocalPath(sourcePath); }}
+                  disabled={!sourcePath.trim() || probing || importing}
+                  className="min-h-10 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] font-medium text-[#F5F5F6] hover:bg-[#272A34] disabled:opacity-50"
+                >
+                  {probing ? 'Probing...' : 'Probe'}
+                </button>
+              </div>
+            </div>
+
+            {recordingFiles.length > 0 && (
+              <div className="mt-3 rounded-lg border border-[#30333C] bg-[#202229] p-3 text-[12px]">
+                <p className="font-medium text-[#F5F5F6]">
+                  Select a recording to probe
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {recordingFiles.map((item) => (
+                    <button
+                      key={item.path}
+                      type="button"
+                      onClick={() => { void inspectLocalPath(item.path, true); }}
+                      disabled={probing || importing}
+                      className={`min-h-11 rounded-lg border px-2.5 font-mono-tech text-[11px] ${
+                        sourcePath === item.path
+                          ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
+                          : 'border-[#30333C] bg-[#17191E] text-[#A5A8B1]'
+                      }`}
+                    >
+                      {item.relative_entry} ({item.format.toUpperCase()})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="mt-4 grid grid-cols-1 gap-3 rounded-lg border border-[#30333C] bg-[#202229] p-3 text-[12px] sm:grid-cols-2">
               <div>
                 <span className="text-[#80848E]">Active Candidate</span>
-                <p className="font-mono-tech mt-0.5 text-[#F5F5F6]">
-                  {mode === 'edf'
-                    ? 'sub-014_stress_01.edf'
-                    : mode === 'csv'
-                      ? csvDraft.fileName
-                      : 'vendor_unknown.dat'}
-                </p>
+                <p className="font-mono-tech mt-0.5 truncate text-[#F5F5F6]">{candidateName}</p>
               </div>
               <div>
-                <span className="text-[#80848E]">Detected Container Signature</span>
+                <span className="text-[#80848E]">Detected Signature / Metadata</span>
                 <p className="font-mono-tech mt-0.5 text-[#F5F5F6]">
-                  {mode === 'edf'
-                    ? 'EDF+ 24-bit Continuous · 8 EEG'
-                    : mode === 'csv'
-                      ? 'Tabular CSV (Mapping Required)'
-                      : 'UNKNOWN_BINARY_REJECTED'}
+                  {!probe
+                    ? 'Awaiting file probe'
+                    : !probe.supported
+                      ? `REJECTED (${probe.error_code ?? probe.format})`
+                      : probe.requires_mapping
+                        ? `Tabular ${probe.format.toUpperCase()} (${probe.columns?.length ?? 0} cols)`
+                        : `${probe.format.toUpperCase()} · ${probe.n_channels ?? '?'} ch · ${probe.sfreq_hz ?? '?'} Hz · ${probe.duration_s ?? '?'} s`}
                 </p>
               </div>
               <div className="sm:col-span-2">
                 <span className="text-[#80848E]">SHA-256 Digest (Pre-Ingest)</span>
                 <p className="font-mono-tech mt-0.5 truncate text-[#A5A8B1]">
-                  4f9b2c88d7e10b223a6f4d89e1c47b829d10fa68a1b7c3298c44e993b21c5e14
+                  {probe?.sha256 ?? 'Not computed yet'}
                 </p>
               </div>
             </div>
@@ -277,14 +436,39 @@ export function ImportScreen(props: {
 
         <div className="lg:col-span-5">
           <PanelCard
-            title="CSV / Excel Time-Series Mapping Wizard"
-            subtitle="Required when importing row-based EEG files to construct SI-Volt MNE RawArray."
+            title="Metadata & CSV Time-Series Mapping"
+            subtitle="Assign participant pseudonym, consent ref, and tabular column units when importing CSV/XLSX."
             rightSlot={<FileSpreadsheet className="h-4 w-4 text-[#A5A8B1]" aria-hidden="true" />}
           >
             <div className="space-y-3 text-[12px]">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="csv-part" className="block font-medium text-[#A5A8B1]">
+                    Participant Pseudonym
+                  </label>
+                  <input
+                    id="csv-part"
+                    value={csvDraft.participantId}
+                    onChange={(e) => setCsvDraft((p) => ({ ...p, participantId: e.target.value }))}
+                    className="font-mono-tech mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="csv-consent" className="block font-medium text-[#A5A8B1]">
+                    Consent / IRB Ref
+                  </label>
+                  <input
+                    id="csv-consent"
+                    value={csvDraft.consentRef}
+                    onChange={(e) => setCsvDraft((p) => ({ ...p, consentRef: e.target.value }))}
+                    className="font-mono-tech mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label htmlFor="csv-time-col" className="block font-medium text-[#A5A8B1]">
-                  Timestamp / Sample Index Column
+                  Timestamp / Sample Index Column (Tabular)
                 </label>
                 <input
                   id="csv-time-col"
@@ -343,64 +527,50 @@ export function ImportScreen(props: {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="csv-part" className="block font-medium text-[#A5A8B1]">
-                    Participant Pseudonym
-                  </label>
-                  <input
-                    id="csv-part"
-                    value={csvDraft.participantId}
-                    onChange={(e) => setCsvDraft((p) => ({ ...p, participantId: e.target.value }))}
-                    className="font-mono-tech mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="csv-consent" className="block font-medium text-[#A5A8B1]">
-                    Consent / IRB Ref
-                  </label>
-                  <input
-                    id="csv-consent"
-                    value={csvDraft.consentRef}
-                    onChange={(e) => setCsvDraft((p) => ({ ...p, consentRef: e.target.value }))}
-                    className="font-mono-tech mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
-                  />
-                </div>
-              </div>
-
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   type="button"
+                  disabled={previewRows.length === 0}
                   onClick={() => setShowPreview((v) => !v)}
-                  className="min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] font-medium text-[#F5F5F6] hover:bg-[#272A34]"
+                  className="min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] font-medium text-[#F5F5F6] hover:bg-[#272A34] disabled:opacity-50"
                 >
-                  Preview First 50 Rows
+                  Preview First 50 Rows ({previewRows.length})
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    setCsvDraft((p) => ({
-                      ...p,
-                      timeColumn: 'time_s',
-                      channelColumns: ['Fp1', 'Fp2', 'F3', 'F4'],
-                      unit: 'uV',
-                      sfreqHz: '256',
-                    }))
-                  }
-                  className="min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] font-medium text-[#A5A8B1] hover:bg-[#272A34]"
+                  disabled={previewCols.length === 0}
+                  onClick={() => {
+                    const tCol = previewCols.find((c) => /time|sample/i.test(c)) ?? previewCols[0] ?? 'time_s';
+                    const chs = previewCols.filter((c) => c !== tCol && !/trigger|marker|label/i.test(c));
+                    setCsvDraft((p) => ({ ...p, timeColumn: tCol, channelColumns: chs, unit: 'uV' }));
+                  }}
+                  className="min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] font-medium text-[#A5A8B1] hover:bg-[#272A34] disabled:opacity-50"
                 >
                   Auto-Map CSV Columns
                 </button>
               </div>
 
-              {showPreview && (
-                <div className="rounded-lg border border-[#30333C] bg-[#0B0C0F] p-2.5 text-[11px]">
-                  <p className="mb-1.5 font-semibold text-[#A5A8B1]">Tabular Sample Preview (First Rows)</p>
-                  <div className="font-mono-tech overflow-x-auto text-[#F5F5F6]">
-                    <div className="text-[#80848E]">time_s | Fp1 | Fp2 | F3 | F4</div>
-                    <div>0.0000 | +18.24 | +15.10 | +12.40 | +14.85</div>
-                    <div>0.0039 | +19.05 | +16.42 | +13.11 | +15.20</div>
-                  </div>
+              {showPreview && previewRows.length > 0 && (
+                <div className="max-h-44 overflow-auto rounded-lg border border-[#30333C] bg-[#0B0C0F] p-2.5 text-[11px]">
+                  <p className="mb-1.5 font-semibold text-[#A5A8B1]">Tabular File Preview ({previewRows.length} rows)</p>
+                  <table className="font-mono-tech w-full border-collapse text-left text-[#F5F5F6]">
+                    <thead>
+                      <tr className="border-b border-[#30333C] text-[#80848E]">
+                        {previewCols.slice(0, 6).map((c) => (
+                          <th key={c} className="px-2 py-1">{c}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {previewRows.slice(0, 15).map((r, rIdx) => (
+                        <tr key={rIdx} className="border-b border-[#1C1F26]">
+                          {previewCols.slice(0, 6).map((c) => (
+                            <td key={c} className="px-2 py-1">{String(r[c] ?? '')}</td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </div>
@@ -413,25 +583,97 @@ export function ImportScreen(props: {
 
 export function OverviewScreen(props: {
   session: RecordingSession | null;
+  recordingsList: RecordingListRow[];
+  hasDatasetSnapshot: boolean;
+  hasVerifiedModel: boolean;
+  onSelectRecording: (recordingId: string) => void;
   onClearSession: () => void;
   onNavigate: (route: RouteId) => void;
 }) {
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [previewWindow, setPreviewWindow] = useState<WaveformWindowPayload | null>(null);
+  const [previewError, setPreviewError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    const canon = props.session?.canonicalRawPath;
+    if (!canon || !isTauriRuntime()) {
+      setPreviewWindow(null);
+      return;
+    }
+    setPreviewError('');
+    readSignalWindow({
+      fifPath: canon,
+      startS: 0,
+      durationS: Math.min(10, Math.max(1, props.session?.durationS || 10)),
+      montage: '10-20 Standard',
+      badChannels: props.session?.channels.filter((c) => c.isBad).map((c) => c.name) ?? [],
+    })
+      .then((res) => {
+        if (active) setPreviewWindow(res);
+      })
+      .catch((err) => {
+        if (active) setPreviewError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      active = false;
+    };
+  }, [props.session?.recordingId, props.session?.canonicalRawPath, props.session?.durationS]);
 
   if (!props.session) {
-    return <EmptyState onGoImport={() => props.onNavigate('import')} />;
+    return (
+      <div className="space-y-4">
+        {props.recordingsList.length > 0 && (
+          <PanelCard title="Saved SQLite Recordings" subtitle="Reopen an existing offline workspace recording">
+            <div className="flex flex-wrap gap-2">
+              {props.recordingsList.map((r) => (
+                <button
+                  key={r.recording_id}
+                  type="button"
+                  onClick={() => props.onSelectRecording(r.recording_id)}
+                  className="min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] text-[#F5F5F6] hover:border-[#E5484D]"
+                >
+                  {r.participant_id} · {r.format.toUpperCase()} ({r.duration_s.toFixed(1)}s)
+                </button>
+              ))}
+            </div>
+          </PanelCard>
+        )}
+        <EmptyState onGoImport={() => props.onNavigate('import')} />
+      </div>
+    );
   }
 
   const goodCount = props.session.channels.filter((c) => !c.isBad).length;
   const durationMins = Math.floor(props.session.durationS / 60);
   const durationRem = Math.round(props.session.durationS % 60);
 
+  const stageReady = [
+    Boolean(props.session),
+    Boolean(previewWindow || props.session.canonicalRawPath),
+    Boolean(props.session.epochsFifPath),
+    Boolean(props.session.parquetPath),
+    props.hasDatasetSnapshot,
+    props.hasVerifiedModel,
+  ];
+  const stageLabels = [
+    '1. Raw Ingested',
+    '2. Time-Series Cached',
+    '3. Auto-Clean Ready',
+    '4. EDA Features',
+    '5. Dataset Snapshot',
+    '6. Model & ONNX',
+  ];
+
   return (
     <div className="space-y-4">
       <SessionHeader
         title={`Session Overview · ${props.session.fileName}`}
-        subtitle={`Participant ${props.session.participantId} · ${props.session.protocolName} · Raw SHA-256 verified`}
-        statusBadge={{ label: props.session.qcReviewed ? 'QC reviewed' : 'Needs QC', tone: 'success' }}
+        subtitle={`Participant ${props.session.participantId} · ${props.session.protocolName} · SHA-256 ${props.session.sha256.slice(0, 12)}...`}
+        statusBadge={{
+          label: props.session.epochsFifPath ? 'Cleaned Epochs Persisted' : 'Raw Imported',
+          tone: props.session.epochsFifPath ? 'success' : 'neutral',
+        }}
         secondaryActions={[
           { label: 'Clear Session', onClick: () => setConfirmClearOpen(true) },
           { label: 'Switch File', onClick: () => props.onNavigate('import') },
@@ -441,6 +683,24 @@ export function OverviewScreen(props: {
           onClick: () => props.onNavigate('explorer'),
         }}
       />
+
+      {props.recordingsList.length > 1 && (
+        <div className="flex items-center gap-3 text-[12px]">
+          <span className="text-[#80848E]">Workspace Recordings ({props.recordingsList.length}):</span>
+          <select
+            aria-label="Switch saved recording"
+            value={props.session.recordingId}
+            onChange={(e) => props.onSelectRecording(e.target.value)}
+            className="h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+          >
+            {props.recordingsList.map((r) => (
+              <option key={r.recording_id} value={r.recording_id}>
+                {r.participant_id} · {r.recording_id} ({r.format})
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       <ConfirmationDialog
         open={confirmClearOpen}
@@ -454,19 +714,14 @@ export function OverviewScreen(props: {
         }}
       />
 
+      {previewError && <QCNotice tone="error" title="Signal Preview Error" detail={previewError} />}
+
       <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#30333C] bg-[#17191E] p-3 text-[11px] sm:grid-cols-3 lg:grid-cols-6">
-        {[
-          '1. Raw Ingested',
-          '2. Time-Series Cached',
-          '3. Auto-Clean Ready',
-          '4. EDA Features',
-          '5. Model Trained',
-          '6. ONNX Verified',
-        ].map((step, idx) => (
+        {stageLabels.map((step, idx) => (
           <div
             key={step}
             className={`rounded-lg border px-2.5 py-2 font-medium ${
-              idx <= 2
+              stageReady[idx]
                 ? 'border-[#45B692]/35 bg-[#182B26] text-[#45B692]'
                 : 'border-[#30333C] bg-[#202229] text-[#A5A8B1]'
             }`}
@@ -480,21 +735,26 @@ export function OverviewScreen(props: {
         <MetricCard
           label="Recording length"
           value={`${durationMins}m ${durationRem.toString().padStart(2, '0')}s`}
-          sublabel={`${props.session.durationS} s continuous`}
+          sublabel={`${props.session.durationS.toFixed(1)} s continuous`}
         />
-        <MetricCard label="Sampling rate" value={`${props.session.sfreqHz}`} unit="Hz" sublabel="Nyquist 128.0 Hz" />
+        <MetricCard
+          label="Sampling rate"
+          value={`${props.session.sfreqHz}`}
+          unit="Hz"
+          sublabel={`Nyquist ${(props.session.sfreqHz / 2).toFixed(1)} Hz`}
+        />
         <MetricCard
           label="EEG channels"
           value={`${goodCount} / ${props.session.channels.length}`}
           unit="active"
-          sublabel="10–20 Standard montage"
+          sublabel={props.session.channels[0]?.montage ?? '10-20 Standard'}
           accent="success"
         />
         <MetricCard
-          label="Flagged intervals"
-          value={`3 · ${props.session.flaggedDurationS}s`}
-          sublabel="Ocular blink & mains transients"
-          accent="warning"
+          label="Events Logged"
+          value={`${props.session.events.length}`}
+          sublabel="SQLite protocol markers"
+          accent={props.session.events.length > 0 ? 'default' : 'warning'}
         />
       </div>
 
@@ -502,7 +762,7 @@ export function OverviewScreen(props: {
         <div className="lg:col-span-8">
           <PanelCard
             title="Multichannel EEG Preview (µV)"
-            subtitle="Fp1, Fp2, F3, F4 decimated envelope · 10 s viewport"
+            subtitle="Real decimated envelope from canonical_raw.fif"
             rightSlot={
               <button
                 type="button"
@@ -515,49 +775,45 @@ export function OverviewScreen(props: {
           >
             <SignalWaveformSvg
               channels={props.session.channels.slice(0, 4)}
+              traces={previewWindow?.traces.slice(0, 4)}
               events={props.session.events}
               gainUv={50}
               offsetS={0}
+              windowDurationS={Math.min(10, Math.max(1, props.session.durationS))}
               height={260}
             />
           </PanelCard>
         </div>
 
         <div className="space-y-4 lg:col-span-4">
-          <PanelCard title="Channel Quality" subtitle="Signal variance & artifact score">
-            <div className="space-y-2.5">
-              {props.session.channels.slice(0, 4).map((ch) => (
-                <div key={ch.name} className="space-y-1 text-[12px]">
-                  <div className="flex items-center justify-between">
+          <PanelCard title="Channel Inventory" subtitle="Live RMS (µV) from mmap trace">
+            <div className="space-y-2">
+              {props.session.channels.slice(0, 6).map((ch) => {
+                const liveTrace = previewWindow?.traces.find((t) => t.channel === ch.name);
+                const rms = liveTrace ? `${liveTrace.rms_uv.toFixed(1)} µV` : ch.isBad ? 'Bad' : 'Ready';
+                return (
+                  <div key={ch.name} className="flex items-center justify-between rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2 text-[12px]">
                     <span className="font-mono-tech text-[#F5F5F6]">{ch.name}</span>
-                    <span className="tnum text-[#A5A8B1]">{ch.qualityPct}%</span>
+                    <span className={`tnum ${ch.isBad ? 'text-[#F36C70]' : 'text-[#45B692]'}`}>{rms}</span>
                   </div>
-                  <div className="h-2 w-full rounded-full bg-[#202229]">
-                    <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${ch.qualityPct}%`,
-                        backgroundColor: ch.qualityPct >= 90 ? '#45B692' : '#E0AF5A',
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </PanelCard>
 
           <PanelCard title="Annotations Timeline" subtitle="Synchronized protocol markers">
-            <ul className="space-y-2 text-[12px]">
-              {props.session.events.map((ev) => (
-                <li key={ev.id} className="flex items-center justify-between rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2">
-                  <span className="font-mono-tech text-[#A5A8B1]">
-                    {Math.floor(ev.onsetS / 60).toString().padStart(2, '0')}:
-                    {Math.round(ev.onsetS % 60).toString().padStart(2, '0')}
-                  </span>
-                  <span className="font-medium text-[#F5F5F6]">{ev.label}</span>
-                </li>
-              ))}
-            </ul>
+            {props.session.events.length === 0 ? (
+              <p className="text-[12px] text-[#80848E]">No markers stored in file/database yet.</p>
+            ) : (
+              <ul className="space-y-2 text-[12px]">
+                {props.session.events.map((ev) => (
+                  <li key={ev.id} className="flex items-center justify-between rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2">
+                    <span className="font-mono-tech text-[#A5A8B1]">{ev.onsetS.toFixed(1)} s</span>
+                    <span className="font-medium text-[#F5F5F6]">{ev.label}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
           </PanelCard>
         </div>
       </div>

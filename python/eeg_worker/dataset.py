@@ -16,6 +16,15 @@ class LeakageGuardError(ValueError):
     """Raised whenever dataset splitting attempts to break subject-disjoint grouping."""
 
 
+def validate_training_classes(labels: np.ndarray, train_indices: list[int] | np.ndarray, fold: int) -> None:
+    if set(labels[train_indices]) != {0, 1}:
+        raise LeakageGuardError(
+            f"Training fold {fold} must contain both classes (0 and 1). "
+            "For LOSO, each class must be represented by at least two distinct labeled participants."
+        )
+
+
+
 def _aggregate_epoch_features(parquet_path: Path, session_id: str, label: int) -> pd.DataFrame:
     raw_df = pd.read_parquet(parquet_path)
     meta_cols = {"participant_id", "recording_id", "epoch_index", "channel", "protocol_stage", "label"}
@@ -71,15 +80,22 @@ def build_dataset_snapshot(
 
         wide_df = _aggregate_epoch_features(Path(rec["parquet_path"]), sess_id, label)
         tensor = np.load(Path(rec["epochs_npy_path"])).astype(np.float32)
+        if tensor.ndim != 3 or wide_df.empty:
+            raise ValueError(f"Missing feature rows or invalid epoch tensor for {sess_id}.")
         if len(wide_df) != tensor.shape[0]:
             raise ValueError(f"Epoch mismatch between Parquet ({len(wide_df)}) and NPY ({tensor.shape[0]}).")
+        if tensor_chunks and tensor.shape[1:] != tensor_chunks[0].shape[1:]:
+            raise ValueError("Recordings must have matching channel counts and epoch lengths.")
 
         prep_manifest_path = Path(rec["epochs_npy_path"]).with_name("preprocessing_manifest.json")
         if prep_manifest_path.exists():
             prep_meta = json.loads(prep_manifest_path.read_text(encoding="utf-8"))
-            if channel_names_ref is None:
-                channel_names_ref = list(prep_meta["channel_names"])
-                sfreq_ref = float(prep_meta["sfreq_hz"])
+            channels = list(prep_meta["channel_names"])
+            sfreq = float(prep_meta["sfreq_hz"])
+            if channel_names_ref is not None and (channels != channel_names_ref or sfreq != sfreq_ref):
+                raise ValueError("Recordings must have matching channel order and sampling rates.")
+            channel_names_ref = channels
+            sfreq_ref = sfreq
 
         feature_frames.append(wide_df)
         tensor_chunks.append(tensor)
@@ -89,9 +105,6 @@ def build_dataset_snapshot(
 
     features_path = out_dir / "features_epoch_wide.parquet"
     tensor_path = out_dir / "epochs_tensor.npy"
-    all_df.to_parquet(features_path, index=False)
-    np.save(tensor_path, all_tensor)
-
     groups = all_df["participant_id"].to_numpy()
     unique_subjects = sorted(set(groups))
     if len(unique_subjects) < 2:
@@ -107,6 +120,7 @@ def build_dataset_snapshot(
     dummy_x = np.zeros((len(all_df), 1), dtype=np.float32)
     y = all_df["label"].to_numpy()
     for fold_idx, (train_idx, test_idx) in enumerate(splitter.split(dummy_x, y, groups=groups)):
+        validate_training_classes(y, train_idx, fold_idx + 1)
         train_subs = sorted(set(groups[train_idx].tolist()))
         test_subs = sorted(set(groups[test_idx].tolist()))
         train_sess = sorted(set(all_df.iloc[train_idx]["session_id"].tolist()))
@@ -129,6 +143,8 @@ def build_dataset_snapshot(
             }
         )
 
+    all_df.to_parquet(features_path, index=False)
+    np.save(tensor_path, all_tensor)
     dataset_sha256 = hashlib.sha256(
         features_path.read_bytes() + tensor_path.read_bytes()
     ).hexdigest()

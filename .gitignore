@@ -3,14 +3,19 @@
 !/reference/MANIFEST.md
 
 # Sensitive EEG recordings, participant metadata, derived caches
+/A1/
+/POST EKSPERIMEN_RUANG *
+*.rar
 /data/
 /database/
 /logs/
 /reports/
 /models/
 *.edf
+*.EDF
 *.edf+
 *.bdf
+*.BDF
 *.fif
 *.vhdr
 *.eeg
@@ -62,6 +67,8 @@ build/
 *.exe
 *.msi
 coverage/
+/docs/sprint05/a1-eeg32-audit.md
+/docs/sprint05/evidence/
 .playwright-mcp/
 .DS_Store
 Thumbs.db

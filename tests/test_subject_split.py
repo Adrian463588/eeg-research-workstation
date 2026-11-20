@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 from conftest import make_synthetic_raw
@@ -75,3 +76,22 @@ def test_disabling_subject_grouping_raises_leakage_guard_error(tmp_path: Path) -
             split_strategy="loso",
             group_before_windowing=False,
         )
+
+
+def test_loso_rejects_folds_that_lose_a_class(tmp_path: Path) -> None:
+    records = []
+    for label in (0, 1):
+        participant = f"sub-{label}"
+        parquet = tmp_path / f"{participant}.parquet"
+        tensor = tmp_path / f"{participant}.npy"
+        pd.DataFrame({
+            "participant_id": [participant], "recording_id": [participant],
+            "epoch_index": [0], "channel": ["Cz"], "rms_uv": [1.0],
+        }).to_parquet(parquet)
+        np.save(tensor, np.zeros((1, 1, 8), dtype=np.float32))
+        records.append({
+            "participant_id": participant, "label": label,
+            "parquet_path": parquet, "epochs_npy_path": tensor,
+        })
+    with pytest.raises(LeakageGuardError, match="both classes"):
+        build_dataset_snapshot(records, tmp_path / "snapshot")

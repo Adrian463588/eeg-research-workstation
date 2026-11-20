@@ -42,6 +42,21 @@ def test_export_report_contains_hashes_metrics_and_disclaimer(tmp_path: Path) ->
     assert "disclaimer" in pq_df.columns
 
 
+def test_report_metrics_remain_visible_without_predictions(tmp_path: Path) -> None:
+    report = export_research_report(
+        output_dir=tmp_path,
+        study_title="Synthetic benchmark",
+        raw_sha256="workspace_study",
+        pipeline_params={},
+        loso_metrics={"dataset_sha256": "a" * 64, "macro_f1": 0.84, "synthetic": True},
+        predictions=[{"status": "METRICS_SUMMARY"}],
+    )
+    pdf = Path(report["pdf_path"]).read_bytes()
+    assert b"(Macro F1: 0.84)" in pdf
+    assert b"(Total Predictions Logged: 0)" in pdf
+    assert b"Epoch None" not in pdf
+
+
 def test_python_cli_health_returns_json_manifest() -> None:
     proc = subprocess.run(
         [sys.executable, "-m", "eeg_worker", "health"],

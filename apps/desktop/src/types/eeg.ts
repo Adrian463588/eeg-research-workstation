@@ -4,6 +4,7 @@ export type RouteId =
   | 'explorer'
   | 'preprocess'
   | 'features'
+  | 'statistics'
   | 'datasets'
   | 'models'
   | 'results'
@@ -37,8 +38,107 @@ export interface EventMarkerItem {
   id: string;
   onsetS: number;
   durationS: number;
-  label: 'Baseline' | 'Task' | 'Eye blink' | 'Recovery';
+  label: 'Baseline' | 'Task' | 'Eye blink' | 'Recovery' | string;
   color: string;
+}
+
+export interface WaveformTrace {
+  channel: string;
+  is_bad: boolean;
+  rms_uv: number;
+  ptp_uv: number;
+  flatline: boolean;
+  clipping: boolean;
+  min_uv: number[];
+  max_uv: number[];
+}
+
+export interface WaveformWindowPayload {
+  start_s: number;
+  end_s: number;
+  total_duration_s: number;
+  sfreq_hz: number;
+  unit: string;
+  montage?: string;
+  traces: WaveformTrace[];
+  events: Array<{ onset_s: number; duration_s: number; description: string }>;
+}
+
+export interface ProbeResult {
+  supported: boolean;
+  format: string;
+  requires_mapping?: boolean;
+  missing_companions?: string[];
+  sha256?: string;
+  size_bytes?: number;
+  channel_names?: string[];
+  n_channels?: number;
+  sfreq_hz?: number;
+  duration_s?: number;
+  columns?: string[];
+  preview_rows?: Array<Record<string, unknown>>;
+  error_code?: string;
+  message?: string;
+  remediation?: string;
+  recording_files?: Array<{ path: string; relative_entry: string; format: string }>;
+  parser_warnings?: string[];
+}
+
+export interface PreprocessingOutcome {
+  recording_id: string;
+  processing_run_id?: string;
+  epochs_fif_path: string;
+  epochs_npy_path: string;
+  manifest_path: string;
+  npy_sha256: string;
+  epochs_shape: number[];
+  n_total_epochs: number;
+  n_retained_epochs: number;
+  retention_pct: number;
+  notch_attenuation_db: number;
+  ica_applied: boolean;
+  ica_skipped_reason: string;
+  ica_excluded_components: number[];
+  before_window?: WaveformWindowPayload;
+  after_window?: WaveformWindowPayload;
+  qc_summary: {
+    flatline_channels: string[];
+    nan_channels: string[];
+    clipped_channels: string[];
+    bad_channels: string[];
+    qc_passed: boolean;
+  };
+}
+
+export interface FeatureSummaryRow {
+  metric: string;
+  column: string;
+  unit: string;
+  category: string;
+  median: number;
+  min_val: number;
+  max_val: number;
+}
+
+export interface FeatureExtractionOutcome {
+  parquet_path: string;
+  csv_path?: string | null;
+  parquet_sha256?: string;
+  n_rows: number;
+  schema_columns: Array<{ name: string; type: string }>;
+  summary_rows: FeatureSummaryRow[];
+  hrv_status: string | null;
+  faa_status: string | null;
+}
+
+export interface WelchPsdPayload {
+  sfreq_hz: number;
+  nyquist_hz: number;
+  fmax_applied_hz: number;
+  unit: string;
+  freqs_hz: number[];
+  mean_psd_uv2_hz: number[];
+  band_summary_uv2: Record<string, number>;
 }
 
 export interface RecordingSession {
@@ -47,7 +147,7 @@ export interface RecordingSession {
   participantId: string;
   consentRef: string;
   protocolName: string;
-  format: 'edf' | 'bdf' | 'vhdr' | 'set' | 'fif' | 'csv' | 'xlsx';
+  format: 'edf' | 'bdf' | 'vhdr' | 'set' | 'fif' | 'csv' | 'tsv' | 'xlsx' | string;
   sha256: string;
   canonicalRawPath: string;
   sfreqHz: number;
@@ -58,6 +158,116 @@ export interface RecordingSession {
   readOnlyLocked: boolean;
   channels: ChannelState[];
   events: EventMarkerItem[];
+  processingRunId?: string;
+  epochsFifPath?: string;
+  epochsNpyPath?: string;
+  parquetPath?: string;
+}
+
+export interface RecordingListRow {
+  recording_id: string;
+  participant_id: string;
+  consent_ref: string;
+  session_id: string;
+  protocol_name: string;
+  raw_rel_path: string;
+  format: string;
+  sha256: string;
+  sfreq_hz: number;
+  duration_s: number;
+  n_channels: number;
+  read_only_verified: boolean;
+  created_at: string;
+}
+
+export interface StudySubjectRow {
+  recording_id: string;
+  participant_id: string;
+  consent_ref: string;
+  session_id: string;
+  protocol_stage: string;
+  pss_score: number | null;
+  threshold_cutoff: number;
+  label_value: number | null;
+  n_epochs: number;
+  epochs_fif_path: string | null;
+  epochs_npy_path: string | null;
+  parquet_path: string | null;
+}
+
+export interface DatasetSnapshotOutcome {
+  manifest_path: string;
+  features_table_path: string;
+  epochs_tensor_path: string;
+  dataset_sha256: string;
+  n_folds: number;
+  n_subjects: number;
+  synthetic: boolean;
+  split_strategy: 'loso' | 'group_kfold';
+  audit: {
+    n_folds: number;
+    shared_subjects_count: number;
+    shared_sessions_count: number;
+    leakage_free: boolean;
+  };
+}
+
+export interface PersistedModelRow {
+  id: string;
+  model_name: string;
+  track: string;
+  onnx_path: string;
+  manifest_path: string;
+  parity_max_diff: number;
+  loso_metrics_json: string;
+  created_at: string;
+}
+
+export interface OnnxInferenceOutcome {
+  status: 'PREDICTED' | 'ABSTAIN';
+  predicted_label: string | null;
+  abstain_reason: string;
+  probabilities: Record<string, number>;
+  disclaimer: string;
+}
+
+export interface JobAccepted {
+  job_id: string;
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'canceled';
+}
+
+export interface JobOutcome {
+  job_id: string;
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'canceled';
+  artifact_ids: string[];
+  checksums: Record<string, unknown> | null;
+  error_code: string | null;
+  diagnostics: string | null;
+  result: Record<string, unknown> | null;
+}
+
+export interface JobSnapshot {
+  job_id: string;
+  kind: string;
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'canceled';
+  progress: {
+    job_id: string;
+    stage: string;
+    completed_units: number;
+    total_units: number;
+    message: string;
+  } | null;
+  outcome: JobOutcome | null;
+}
+
+export interface JobProgressPayload {
+  job_id: string;
+  status: string;
+  stage?: string;
+  completed_units?: number;
+  total_units?: number;
+  message?: string;
+  outcome?: JobOutcome;
 }
 
 export interface PipelineStepItem {
@@ -69,49 +279,8 @@ export interface PipelineStepItem {
   statusTag: string;
 }
 
-export interface FeatureMetricRow {
-  metric: string;
-  unit: string;
-  category: 'Time-Domain' | 'Spectral' | 'Cross-Channel';
-  baselineMedian: number;
-  stressorMedian: number;
-  minVal: number;
-  maxVal: number;
-}
-
-export interface SubjectRecord {
-  participantId: string;
-  consentRef: string;
-  epochsCount: number;
-  protocolStage: 'Baseline' | 'Stressor' | 'Recovery';
-  pssScore: number;
-  labelClass: string;
-  splitFold: string;
-}
-
-export interface ModelExperiment {
-  id: string;
-  track: 'classical_ml' | 'deep_learning';
-  algorithm: string;
-  seed: number;
-  losoMacroF1: number;
-  balancedAccPct: number;
-  eceCalibration: number;
-  latencyMs: number;
-  device: 'CPU Baseline' | 'CUDA RTX 2060';
-}
-
-export interface OnnxInferenceOutcome {
-  status: 'PREDICTED' | 'ABSTAIN';
-  predictedLabel: string | null;
-  abstainReason: string;
-  probabilities: Record<string, number>;
-  parityMaxDiff: number;
-  parityPassed: boolean;
-  disclaimer: string;
-}
-
 export interface CsvMappingDraft {
+  sourcePath: string;
   fileName: string;
   detectedColumns: string[];
   timeColumn: string;
@@ -122,4 +291,144 @@ export interface CsvMappingDraft {
   participantId: string;
   consentRef: string;
   protocolStage: string;
+}
+
+export interface RarExtractResult {
+  status: string;
+  rar_path: string;
+  rar_sha256: string;
+  dest_dir: string;
+  extracted_files: Array<{
+    relative_entry: string;
+    path: string;
+    format: string;
+    size_bytes: number;
+    sha256: string;
+  }>;
+}
+
+export interface ChannelEdaStat {
+  channel: string;
+  unit: string;
+  is_bad: boolean;
+  n_total: number;
+  n_valid: number;
+  missing_count: number;
+  missing_pct: number;
+  mean: number | null;
+  sd: number | null;
+  variance: number | null;
+  min: number | null;
+  max: number | null;
+  median: number | null;
+  q1: number | null;
+  q3: number | null;
+  iqr: number | null;
+  histogram_counts: number[];
+  histogram_edges: number[];
+}
+
+export interface EdaOutcome {
+  status: string;
+  n_channels: number;
+  sfreq_hz: number;
+  window_start_s: number;
+  window_end_s: number;
+  duration_analyzed_s: number;
+  unit: string;
+  channel_stats: ChannelEdaStat[];
+  feature_summary: Record<string, Record<string, number>> | null;
+  terminology_note: string;
+}
+
+export interface ChannelPairCorr {
+  channel_a: string;
+  channel_b: string;
+  coefficient: number | null;
+  n_valid: number;
+  method: string;
+  status: string;
+}
+
+export interface CorrelationOutcome {
+  status: string;
+  n_channels: number;
+  n_pairs: number;
+  channels: string[];
+  method: 'pearson' | 'spearman' | string;
+  sfreq_hz: number;
+  window_start_s: number;
+  window_end_s: number;
+  matrix: Array<Array<number | null>>;
+  pairs: ChannelPairCorr[];
+  excluded_or_bad_channels: string[];
+  p_value_policy: string;
+  caveat: string;
+}
+
+export interface PosthocRow {
+  group_a: string;
+  group_b: string;
+  mean_diff?: number;
+  statistic?: number;
+  p_raw?: number | null;
+  p_adjusted: number;
+  reject: boolean;
+}
+
+export interface StatisticalTestOutcome {
+  status: 'ESTIMATED' | 'NOT_ESTIMABLE' | string;
+  design: string;
+  test_name: string;
+  hypothesis?: string;
+  reason?: string;
+  feature_name?: string;
+  unit?: string;
+  effective_n: number;
+  raw_observation_count: number;
+  statistic: number | null;
+  df: number | number[] | null;
+  p_raw: number | null;
+  p_adjusted: number | null;
+  correction?: string;
+  alpha?: number;
+  effect_size: { name: string; value: number } | null;
+  ci_low: number | null;
+  ci_high: number | null;
+  posthoc: PosthocRow[];
+  assumptions: Record<string, unknown> & { warnings?: string[] };
+}
+
+export interface StatisticsRunSummaryDto {
+  id: string;
+  recording_id: string;
+  source_recording_sha256: string;
+  feature_name: string;
+  method: string;
+  result_status: string;
+  created_at: string;
+}
+
+export interface StatisticsRunBundleDto {
+  summary: StatisticsRunSummaryDto;
+  manifest_json: string;
+  eda_json: string;
+  correlation_json: string;
+  test_result_json: string;
+  artifacts: Array<{
+    id: string;
+    run_id: string;
+    format: string;
+    artifact_path: string;
+    sha256: string;
+    created_at: string;
+  }>;
+}
+
+export interface StatsReportExportOutcome {
+  status: string;
+  csv_path: string;
+  xlsx_path: string;
+  pdf_path: string;
+  html_path: string;
 }

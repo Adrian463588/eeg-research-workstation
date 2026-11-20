@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import textwrap
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,8 @@ def _escape_pdf_text(text: str) -> str:
 def _write_searchable_pdf(pdf_path: Path, lines: list[str]) -> None:
     """Emit compact valid searchable PDF 1.4 without external font/reportlab bloat."""
     stream_cmds = ["BT", "/F1 11 Tf", "50 760 Td", "14 TL"]
-    for idx, line in enumerate(lines):
+    wrapped = [part for line in lines for part in textwrap.wrap(line, width=78)]
+    for idx, line in enumerate(wrapped):
         esc = _escape_pdf_text(line)
         stream_cmds.append(f"({esc}) Tj" if idx == 0 else f"T* ({esc}) Tj")
     stream_cmds.append("ET")
@@ -60,16 +62,20 @@ def export_research_report(
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    predictions = [pred for pred in predictions if pred.get("status") != "METRICS_SUMMARY"]
     rows = [
         {
             **pred,
             "study_title": study_title,
             "raw_sha256": raw_sha256,
-            "macro_f1": loso_metrics.get("macro_f1", 0.0),
-            "balanced_accuracy": loso_metrics.get("balanced_accuracy", 0.0),
+            "dataset_sha256": loso_metrics.get("dataset_sha256"),
+            "split_strategy": loso_metrics.get("split_strategy"),
+            "synthetic": loso_metrics.get("synthetic"),
+            "macro_f1": loso_metrics.get("macro_f1"),
+            "balanced_accuracy": loso_metrics.get("balanced_accuracy"),
             "disclaimer": RESEARCH_DISCLAIMER,
         }
-        for pred in predictions
+        for pred in (predictions or [{"status": "METRICS_SUMMARY"}])
     ]
     df = pd.DataFrame(rows)
     csv_path = out_dir / "research_report.csv"
@@ -82,11 +88,25 @@ def export_research_report(
     pdf_lines = [
         f"Study: {study_title}",
         "NOTICE: RESEARCH CLASSIFICATION ONLY - NOT FOR CLINICAL OR MEDICAL DIAGNOSIS",
-        f"Raw SHA-256: {raw_sha256}",
-        f"Pipeline Params: {json.dumps(pipeline_params, sort_keys=True)}",
-        f"LOSO Metrics: {json.dumps(loso_metrics, sort_keys=True)}",
-        f"Total Predictions Logged: {len(predictions)}",
     ]
+    if raw_sha256 and raw_sha256 != "workspace_study":
+        pdf_lines.extend(["Raw SHA-256:", raw_sha256])
+    if dataset_sha := loso_metrics.get("dataset_sha256"):
+        pdf_lines.extend(["Dataset SHA-256:", str(dataset_sha)])
+    if loso_metrics.get("synthetic"):
+        pdf_lines.append("Cohort: Synthetic benchmark")
+    if pipeline_params:
+        pdf_lines.append(f"Pipeline Params: {json.dumps(pipeline_params, sort_keys=True)}")
+    for key, label in (
+        ("split_strategy", "Cross-validation"),
+        ("macro_f1", "Macro F1"),
+        ("balanced_accuracy", "Balanced accuracy"),
+        ("ece", "ECE"),
+        ("confusion_matrix", "Confusion matrix"),
+    ):
+        if key in loso_metrics:
+            pdf_lines.append(f"{label}: {loso_metrics[key]}")
+    pdf_lines.append(f"Total Predictions Logged: {len(predictions)}")
     for pred in predictions[:12]:
         pdf_lines.append(
             f"Epoch {pred.get('epoch_index')} | {pred.get('recording_id')} | "
