@@ -1,5 +1,6 @@
 param(
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [string]$TargetDir = "target"
 )
 
 $ErrorActionPreference = "Stop"
@@ -8,6 +9,7 @@ $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 $TauriConfPath = Join-Path $RepoRoot "apps\desktop\src-tauri\tauri.conf.json"
 $TauriConf = Get-Content $TauriConfPath -Raw | ConvertFrom-Json
 $Version = [string]$TauriConf.version
+$TargetRoot = if ([System.IO.Path]::IsPathRooted($TargetDir)) { $TargetDir } else { Join-Path $RepoRoot $TargetDir }
 
 if (-not $SkipBuild) {
     Push-Location (Join-Path $RepoRoot "apps\desktop")
@@ -28,11 +30,15 @@ if (-not $SkipBuild) {
 
         Push-Location (Join-Path $RepoRoot "apps\desktop\src-tauri")
         try {
+            $tauriArgs = @("build", "--bundles", "nsis", "--ci", "--no-sign")
+            if ($TargetDir -ne "target") {
+                $tauriArgs += @("--", "--target-dir", $TargetRoot)
+            }
             if ($hasCargoTauri) {
-                cargo tauri build --bundles nsis --ci --no-sign
+                & cargo tauri @tauriArgs
             }
             else {
-                npx --yes @tauri-apps/cli@^2.9 build --bundles nsis --ci --no-sign
+                & npx --yes "@tauri-apps/cli@^2.9" @tauriArgs
             }
             if ($LASTEXITCODE -ne 0) {
                 throw "tauri build failed with exit code $LASTEXITCODE"
@@ -47,7 +53,7 @@ if (-not $SkipBuild) {
     }
 }
 
-$ReleaseDir = Join-Path $RepoRoot "target\release"
+$ReleaseDir = Join-Path $TargetRoot "release"
 $ExePath = Join-Path $ReleaseDir "eeg-research-workstation.exe"
 if (-not (Test-Path $ExePath)) {
     throw "Release binary not found at $ExePath"
@@ -85,13 +91,13 @@ $QuickStart = @"
 EEG Research Workstation v$Version (Windows x64 Offline)
 ======================================================
 
-1. Double-click Run-EEG-Workstation.bat
-   - On first run, it uses Astral 'uv' (auto-installed via winget if missing)
-     to provision Python 3.12 + MNE/SciPy/statsmodels/PyTorch/ONNX locally
-     from resources\python\eeg_worker\uv.lock into an isolated .venv.
-   - Then it launches eeg-research-workstation.exe automatically.
-
-2. Subsequent runs launch immediately without re-downloading dependencies.
+1-Click Start:
+--------------
+Double-click Run-EEG-Workstation.bat
+  - First launch automatically checks Astral 'uv' (installs via winget if absent),
+    provisions the locked Python 3.12 + MNE/SciPy/statsmodels/PyTorch/ONNX
+    runtime inside resources\python\eeg_worker\.venv, and opens the desktop app.
+  - Subsequent launches start immediately.
 
 Research Notice: RESEARCH CLASSIFICATION ONLY - NOT FOR CLINICAL OR MEDICAL DIAGNOSIS.
 "@
@@ -103,10 +109,18 @@ if (Test-Path $PortableZip) {
 }
 Compress-Archive -Path "$StageDir\*" -DestinationPath $PortableZip -CompressionLevel Optimal
 
-$NsisInstaller = Get-ChildItem (Join-Path $BundleDir "nsis\*.exe") -ErrorAction SilentlyContinue | Select-Object -First 1
+$NsisDir = Join-Path $BundleDir "nsis"
+$RawInstaller = Get-ChildItem (Join-Path $NsisDir "*-setup.exe") -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -notlike "EEG-Research-Workstation-v*" } |
+    Select-Object -First 1
+$CleanSetupExe = Join-Path $NsisDir "EEG-Research-Workstation-v$Version-win64-setup.exe"
+if ($RawInstaller) {
+    Copy-Item $RawInstaller.FullName $CleanSetupExe -Force
+}
+
 $ChecksumsPath = Join-Path $BundleDir "SHA256SUMS.txt"
 $Checksums = @()
-foreach ($Artifact in @($PortableZip, $NsisInstaller.FullName)) {
+foreach ($Artifact in @($PortableZip, $CleanSetupExe)) {
     if ($Artifact -and (Test-Path $Artifact)) {
         $Hash = (Get-FileHash -Path $Artifact -Algorithm SHA256).Hash.ToLowerInvariant()
         $Name = Split-Path -Leaf $Artifact
@@ -115,5 +129,6 @@ foreach ($Artifact in @($PortableZip, $NsisInstaller.FullName)) {
 }
 Set-Content -Path $ChecksumsPath -Value $Checksums -Encoding Ascii
 
+Write-Host "Setup installer: $CleanSetupExe"
 Write-Host "Portable bundle: $PortableZip"
 Write-Host "SHA256SUMS:      $ChecksumsPath"

@@ -1,6 +1,6 @@
 [package]
 name = "eeg-research-workstation"
-version = "0.1.0"
+version = "0.2.0"
 description = "Offline EEG Research & Stress Classification Workstation"
 authors = ["EEG Research Workstation"]
 edition = "2024"
