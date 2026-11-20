@@ -169,6 +169,13 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     await waitFor(() => {
       expect(invokeCalls).toContain('read_signal_window');
     });
+    const previewSvg = screen.getByRole('img', { name: /multichannel eeg trace amplitude/i });
+    const tracePaths = Array.from(previewSvg.querySelectorAll('path'));
+    expect(tracePaths.length).toBeGreaterThanOrEqual(4);
+    for (const p of tracePaths) {
+      expect(p).toHaveAttribute('fill', 'none');
+      expect(p.getAttribute('d') || '').not.toMatch(/\bZ$/);
+    }
     expect(screen.getByText(/4 \/ 4/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /03\s*signal explorer/i }));
     fireEvent.change(screen.getByRole('slider', { name: /timeline scrubber/i }), { target: { value: '2' } });
