@@ -1,8 +1,8 @@
-# Sprint 06 verification
+# Sprint 06 Verification (`004-batch-eeg`)
 
-## Real Windows worker runs
+## Real Windows Worker Runs (Recorded in `9334ed8` Local QA)
 
-The QA reviewed BDF when a BDF alternative was present and selected the only source otherwise. No condition or participant alignment was inferred. The research preset used 2 s epochs, 50% overlap, a 1–40 Hz band pass, and amplitude QC. The four batches were independent. The RAR fixture may repeat an acquisition already in a folder/archive batch and must not be added to a subject total.
+The local QA run selected BDF when a BDF alternative was present and the single available source otherwise. No condition or participant alignment was inferred. The research preset used 2 s epochs, 50% overlap, a 1–40 Hz band pass, and amplitude QC. The four batches were independent (note the RAR fixture may repeat an acquisition already in another batch and is not added to a subject total).
 
 | Source type | Processed / selected | Epochs retained | Channel × epoch features | Elapsed worker time |
 | --- | ---: | ---: | ---: | ---: |
@@ -11,15 +11,26 @@ The QA reviewed BDF when a BDF alternative was present and selected the only sou
 | Room B folder | 16 / 16 | 10,298 | 329,536 | 253.94 s |
 | Single-record RAR | 1 / 1 | 637 | 20,384 | 17.72 s |
 
-Workers were started in two separate QA processes. Each batch ran one recording at a time. Peak observed worker working set was 845,455,360 bytes. This measures the worker process, excluding any separate archive extractor. Timings include local disk writes, genuine feature extraction and aggregation and are not throughput targets.
+Workers were started in two separate QA processes running one recording at a time. Peak observed worker working set was `845,455,360` bytes (excluding any separate archive extractor). Timings include local disk writes, genuine feature extraction, and aggregation and are not throughput targets.
 
-## Checks
+## Story & Acceptance Criteria Traceability
 
-- **PASS** Source inventories, approved alternative selection and raw SHA-256. The control ZIP contained 85 file entries and 30 selected acquisitions. The nested archive and vendor companions were inventoried without automatic decoding.
-- **PASS** MNE read-back of continuous and retained FIF, retained epoch counts and original container member SHA-256. First-epoch mean and RMS were independently recalculated for every recording. Participant artifact digests, cohort Parquet rows and epoch-index row counts matched.
-- **PASS** Native Windows RAR scan and review, cancellation, resume and recording reuse through Tauri. Python regression also exercises aggregate reuse, unsafe member rejection, verified cross-participant waveform alignment and the specified-reference mean test.
-- **PASS** Local Windows release build and NSIS/portable packaging. Local suites passed 52 Python, 12 Rust and 8 frontend tests. Production source and packaging exclude EEG inputs and outputs.
-- **BLOCKED on study metadata** Uji beda/ANOVA, synchronized cross-participant waveform correlation and supervised training for these real cohorts. The application computed cohort descriptive statistics and Pearson/Spearman on participant-level feature means. Unverified conditions and sample offsets were left empty.
-- **NOT RUN** Forced hard termination between two completed participants, physical disk exhaustion, and Windows installer execution on a fresh disconnected machine. The first setup may require the locked Python dependencies. BrainVision, EEGLAB and mapped tabular batch adapters are outside the verified EDF/BDF/FIF batch path. The existing single-record import remains available.
+| Story / Check | Status | Verified Evidence |
+| --- | --- | --- |
+| `S6-01` Safe Source Preflight (`batch_sources.py`) | **PASS** | `scan_batch` groups `.EDF`/`.BDF` equivalents with `selected=None`, catalogs EEG32/EEGLAB companions & nested archives without recursive extraction, and rejects traversal (`..`), reserved names (`CON`), and case-insensitive collisions (`tests/test_batch_eeg.py`: `test_archive_scan_groups_alternates_and_ignores_nested`, `test_archive_unsafe_entries_rejected`). |
+| `S6-02` Background Runner & Resume (`batch.py`, `preprocess.py`) | **PASS** | `run_batch` stages in isolated temp dirs under exclusive `.lock`, saves `cleaned_raw.fif`, `cleaned_qc`, `epoch_decisions`, `epochs_index.parquet`, `features.parquet`, isolates failing siblings (`COMPLETED_WITH_ERRORS`), and resumes idempotently (`reused == 1`) with SHA-256 artifact checks (`test_batch_continuous_epochs_features_and_resume`, `test_batch_fault_isolation_and_blocked_statistics`). |
+| `S6-03` Cohort EDA & Inferential Guards (`batch_analysis.py`) | **PASS** | Aggregates participant means without fabricating missing labels or channels; returns `BLOCKED` on unverified study tests/ML/alignment; computes `fdr_bh`-corrected `welch_t` and sample-aligned cross-participant waveform Pearson correlations (`test_batch_verified_labels_fdr_and_aligned_waveform_correlation`, `test_verified_cross_participant_alignment_and_reference_test`). |
+| `S6-04` Desktop IPC & Sidecar Resolution (`lib.rs`, `sidecar.rs`) | **PASS** | Tauri commands (`pick_batch_paths`, `scan_batch_sources`, `start_batch_job`, `open_batch_result`) compile cleanly and `resolve_sidecar_paths_from` resolves bundled `.venv`, ancestor workspace `.venv`, and standalone `resources/python` (`cargo test --workspace`: `12 passed`). |
+| `S6-05` FigCraft & Persistent `BatchScreen` UI | **PASS** | [`BatchScreen.tsx`](../../apps/desktop/src/screens/BatchScreen.tsx) mounted persistently in [`App.tsx`](../../apps/desktop/src/App.tsx) enforces EDF/BDF disambiguation and approval checkbox before enabling `Run approved batch`, displays honest `BLOCKED` statuses, and triggers `open_batch_result` (`app.test.tsx`: `9/9` passed). |
+| Study Tests / Cross-Alignment / Supervised ML | **BLOCKED (By Design Guard)** | Unverified batches leave inferential comparisons, aligned waveform correlations, and `supervised_ml` at `BLOCKED` until researcher-supplied CSV/XLSX mappings & validated splits are provided. Standalone ONNX parity & abstain gates pass (`tests/test_training_onnx_parity.py`, `core_contracts.rs`). |
+| Hard Kill / Disk Full / Fresh Offline Host | **NOT RUN** | Forced process kill mid-recording, physical disk exhaustion, fresh disconnected Windows host installer smoke run, and BrainVision/EEGLAB/CSV batch adapters remain outside this automated verification scope (raw archives/outputs stay excluded from Git). |
 
-The source files and output artifacts stay local under ignored paths. No raw EEG, participant IDs, or private fixture manifests are stored in Git.
+## Post-Edit Automated Suite Results
+
+- `uv lock --project python/eeg_worker --check`: Resolved 114 packages (exit `0`)
+- `.\python\eeg_worker\.venv\Scripts\python.exe -m ruff check python/eeg_worker tests/ --ignore E501`: `All checks passed!` (exit `0`)
+- `.\python\eeg_worker\.venv\Scripts\python.exe -m pytest tests/ -v --tb=short`: **`52 passed`** (`0 failed`, including `8` cases in `tests/test_batch_eeg.py`)
+- `cargo test --workspace`: **`12 passed`** (`0 failed`: `backend_pipeline_e2e` `2`, `core_contracts` `5`, `sprint04_jobs_and_db` `3`, `sprint05_stats_db` `2`)
+- `npm --prefix apps/desktop run typecheck`: `0` errors (`exit 0`)
+- `npm --prefix apps/desktop test`: **`9 passed`** (`0 failed`, `14.53s`)
+- `npm --prefix apps/desktop run build`: `363.87 kB` JS bundle built cleanly (`exit 0`)

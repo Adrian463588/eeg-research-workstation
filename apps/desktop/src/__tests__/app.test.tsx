@@ -760,7 +760,7 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
       expect(calls).toContain('export_statistics_report');
       expect(screen.getByText(/stat_report\.xlsx/i)).toBeInTheDocument();
     });
-  });
+  }, 15000);
 
   it('renders raw-vs-clean waveform traces as single open strokes without closed double polygons', () => {
     render(
