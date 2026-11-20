@@ -1,5 +1,6 @@
 export type RouteId =
   | 'import'
+  | 'batch'
   | 'overview'
   | 'explorer'
   | 'preprocess'

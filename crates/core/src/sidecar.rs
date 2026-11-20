@@ -68,6 +68,13 @@ pub fn resolve_sidecar_paths(repo_root: &Path) -> SidecarConfig {
         .join(".venv")
         .join("Scripts")
         .join("python.exe");
+    let bundled_unix_python = repo_root
+        .join("resources")
+        .join("python")
+        .join("eeg_worker")
+        .join(".venv")
+        .join("bin")
+        .join("python");
     let win_venv = repo_root
         .join("python")
         .join("eeg_worker")
@@ -83,10 +90,14 @@ pub fn resolve_sidecar_paths(repo_root: &Path) -> SidecarConfig {
 
     let (python_exe, python_root) = if bundled_python.exists() {
         (bundled_python, repo_root.join("resources").join("python"))
+    } else if bundled_unix_python.exists() {
+        (bundled_unix_python, repo_root.join("resources").join("python"))
     } else if win_venv.exists() {
         (win_venv, repo_root.join("python"))
     } else if unix_venv.exists() {
         (unix_venv, repo_root.join("python"))
+    } else if repo_root.join("resources").join("python").join("eeg_worker").exists() {
+        (PathBuf::from("python"), repo_root.join("resources").join("python"))
     } else {
         (PathBuf::from("python"), repo_root.join("python"))
     };
@@ -105,13 +116,22 @@ pub fn resolve_sidecar_paths_from(start_dir: &Path) -> SidecarConfig {
             return resolve_sidecar_paths(&p);
         }
     }
-    if start_dir.join("resources").join("python").join("eeg_worker").exists() {
+    if start_dir
+        .join("resources")
+        .join("python")
+        .join("eeg_worker")
+        .join(".venv")
+        .exists()
+    {
         return resolve_sidecar_paths(start_dir);
     }
     for ancestor in start_dir.ancestors() {
         if ancestor.join("python").join("eeg_worker").exists() {
             return resolve_sidecar_paths(ancestor);
         }
+    }
+    if start_dir.join("resources").join("python").join("eeg_worker").exists() {
+        return resolve_sidecar_paths(start_dir);
     }
     resolve_sidecar_paths(start_dir)
 }

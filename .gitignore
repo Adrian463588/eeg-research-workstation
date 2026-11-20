@@ -9,6 +9,7 @@
 /POST KONTROL.zip
 *.rar
 /data/
+/batch-*/
 /database/
 /logs/
 /reports/

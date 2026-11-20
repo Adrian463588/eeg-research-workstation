@@ -64,7 +64,13 @@ $PortableRoot = Join-Path $BundleDir "portable"
 $StageDir = Join-Path $PortableRoot "EEG-Research-Workstation-v$Version-win64"
 
 if (Test-Path $StageDir) {
-    Remove-Item -Recurse -Force $StageDir
+    $ResolvedStage = (Resolve-Path -LiteralPath $StageDir).Path
+    $ResolvedPortable = (Resolve-Path -LiteralPath $PortableRoot).Path
+    if ((Split-Path -Parent $ResolvedStage) -ne $ResolvedPortable -or
+            ((Get-Item -LiteralPath $ResolvedStage).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Portable staging path must be a regular directory under $ResolvedPortable"
+    }
+    Remove-Item -LiteralPath $ResolvedStage -Recurse -Force
 }
 New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "resources\python\eeg_worker") | Out-Null
 
@@ -122,7 +128,10 @@ $ChecksumsPath = Join-Path $BundleDir "SHA256SUMS.txt"
 $Checksums = @()
 foreach ($Artifact in @($PortableZip, $CleanSetupExe)) {
     if ($Artifact -and (Test-Path $Artifact)) {
-        $Hash = (Get-FileHash -Path $Artifact -Algorithm SHA256).Hash.ToLowerInvariant()
+        $Stream = [System.IO.File]::OpenRead($Artifact)
+        $Hasher = [System.Security.Cryptography.SHA256]::Create()
+        try { $Hash = [BitConverter]::ToString($Hasher.ComputeHash($Stream)).Replace('-', '').ToLowerInvariant() }
+        finally { $Hasher.Dispose(); $Stream.Dispose() }
         $Name = Split-Path -Leaf $Artifact
         $Checksums += "$Hash  $Name"
     }

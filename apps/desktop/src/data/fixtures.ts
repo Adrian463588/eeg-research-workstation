@@ -16,6 +16,7 @@ export const CHANNEL_PALETTE = [
 
 export const NAV_ITEMS: NavConfigItem[] = [
   { id: 'import', code: '01', label: '01 Import', group: 'Workspace' },
+  { id: 'batch', code: '', label: 'Batch EEG', group: 'Workspace' },
   { id: 'overview', code: '02', label: '02 Overview', group: 'Workspace' },
   { id: 'explorer', code: '03', label: '03 Signal Explorer', group: 'Workspace' },
   { id: 'preprocess', code: '04', label: '04 Preprocessing', group: 'Workspace' },

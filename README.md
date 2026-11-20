@@ -28,12 +28,12 @@ Aplikasi desktop riset EEG **offline-first** untuk Windows 11 x64 yang mencakup 
 
 ## Install & Rilis Terbaru (1-Klik — Windows 11 x64)
 
-Seluruh binary kompilasi (`target/`) tidak disimpan di riwayat commit Git dan didistribusikan resmi melalui [**GitHub Releases (`v0.2.0` Latest)**](https://github.com/Adrian463588/eeg-research-workstation/releases/latest).
+Seluruh binary kompilasi (`target/`) tidak disimpan di riwayat commit Git dan didistribusikan resmi melalui [**GitHub Releases (`v0.3.0` Latest)**](https://github.com/Adrian463588/eeg-research-workstation/releases/latest).
 
 ### Opsi 1 — Download Langsung Portable App (Paling Mudah, Tanpa Rust / Node.js)
 
-1. Klik langsung link download versi terbaru (**`v0.2.0`**):
-   - [**Download `EEG-Research-Workstation-v0.2.0-win64-portable.zip`**](https://github.com/Adrian463588/eeg-research-workstation/releases/latest/download/EEG-Research-Workstation-v0.2.0-win64-portable.zip)
+1. Klik langsung link download versi terbaru (**`v0.3.0`**):
+   - [**Download `EEG-Research-Workstation-v0.3.0-win64-portable.zip`**](https://github.com/Adrian463588/eeg-research-workstation/releases/latest/download/EEG-Research-Workstation-v0.3.0-win64-portable.zip)
    - [*Checksums (`SHA256SUMS.txt`)*](https://github.com/Adrian463588/eeg-research-workstation/releases/latest/download/SHA256SUMS.txt) · [*Semua Release*](https://github.com/Adrian463588/eeg-research-workstation/releases)
 2. Ekstrak folder ZIP ke lokasi kerja Anda (misalnya `Desktop` atau `Documents`).
 3. Klik ganda **`Run-EEG-Workstation.bat`**:
@@ -42,8 +42,9 @@ Seluruh binary kompilasi (`target/`) tidak disimpan di riwayat commit Git dan di
 
 ### Opsi 2 — Windows Installer (`.exe` Setup)
 
-1. [**Download `EEG-Research-Workstation-v0.2.0-win64-setup.exe`**](https://github.com/Adrian463588/eeg-research-workstation/releases/latest/download/EEG-Research-Workstation-v0.2.0-win64-setup.exe)
+1. [**Download `EEG-Research-Workstation-v0.3.0-win64-setup.exe`**](https://github.com/Adrian463588/eeg-research-workstation/releases/latest/download/EEG-Research-Workstation-v0.3.0-win64-setup.exe)
 2. Klik ganda installer `.exe` dan ikuti wizard (`Next -> Install`). Bundel source sidecar Python ikut terpasang di folder aplikasi (`resources/python/eeg_worker/`).
+3. Jalankan `run-workstation.ps1` dari folder instalasi untuk menyiapkan dependensi Python. Jika dependensi belum tersedia di cache lokal, tahap ini membutuhkan jaringan.
 
 ### Opsi 3 — 1-Baris PowerShell Installer + Shortcut Desktop (`gh` CLI)
 
@@ -137,6 +138,14 @@ flowchart LR
 
 ## Cara Menggunakan Aplikasi (End-to-End)
 
+### Batch EEG (Sprint 06)
+
+Buka **Batch EEG**, pindai satu folder/ZIP/RAR atau beberapa file EDF/BDF/FIF, lalu tinjau pseudonim serta pilihan format untuk tiap rekaman. Pilih direktori hasil yang terpisah dari folder sumber. **Run approved batch** membuat folder per peserta/sesi. **Resume saved batch** memverifikasi dan menggunakan kembali keluaran yang sudah selesai pada folder `batch-*`.
+
+RAR menggunakan UnRAR lokal atau `tar.exe` Windows apabila format arsipnya didukung. Arsip bersarang dan file vendor dicatat di inventaris tanpa dibuka otomatis. Hasil EEG, QC, Parquet, CSV dan HTML tersimpan di komputer pengguna.
+
+Folder `cohort/` menyimpan statistik deskriptif berdasarkan rerata peserta, korelasi fitur kanal, dataset Parquet dan indeks epoch untuk ML. Untuk uji beda/ANOVA, gunakan template pemetaan `participant_id`, `recording_id`, dan `condition` yang telah diverifikasi. Korelasi gelombang antarpartisipan memerlukan `alignment_group` dan `alignment_offset_s`. Offset positif berarti sampel pertama rekaman itu terjadi lebih lambat dalam waktu bersama. Laju sampling harus sama.
+
 1. **Impor Rekaman (`01 Import`)**: Klik **Browse Native File** / pilih folder rekaman untuk memindai `.edf`, `.bdf`, `.vhdr`, `.set`, `.fif`, `.csv`, `.xlsx`, atau arsip `.rar`. Untuk file CSV/XLSX, petakan kolom waktu, unit (`µV`/`mV`/`V`), dan sampling rate lewat **CSV Time-Series Mapping Wizard** lalu klik **Validate & Import**.
 2. **Tinjau Metadata & Sinyal (`02 Overview` & `03 Signal Explorer`)**: Verifikasi durasi, frekuensi sampling (`sfreq`), jumlah channel, preview waveform single-stroke bebas distorsi garis ganda, ubah montage (`As recorded`, `Average Reference`, `Bipolar Longitudinal`), atau tandai channel rusak (*bad*) dan marker anotasi.
 3. **Pembersihan Sinyal (`04 Preprocessing`)**: Atur langkah pipeline (Auto QC, Interpolasi bila posisi sensor valid, Band-pass 1–40 Hz, Notch 50 Hz, CAR, FastICA bila channel EOG valid tersedia, serta Windowing Epoch) dan klik **Run Auto-Cleaning**. Anda juga dapat mengekspor arsip **Clean EEG Package ZIP** jika QC lulus.
@@ -215,7 +224,7 @@ EEGPROJECT/
 │   │   ├── components/             # Komponen SVG waveform, modal & primitif UI
 │   │   ├── data/                   # Konfigurasi navigasi 10 layar & preset pipeline
 │   │   ├── lib/                    # Wrapper Tauri IPC & job progress tracker
-│   │   ├── screens/                # 10 halaman utama aplikasi (Import .. Settings)
+│   │   ├── screens/                # 11 halaman aplikasi (01 Import, Batch EEG, 02..10)
 │   │   ├── types/                  # Kontrak tipe TypeScript EEG/Jobs/Stats/Models
 │   │   └── __tests__/              # Unit & integration test Vitest (React Testing Library)
 │   └── src-tauri/                  # Host Tauri v2, konfigurasi bundle & command IPC Rust
@@ -225,6 +234,7 @@ EEGPROJECT/
 │   └── tests/                      # Tes kontrak Core Rust, E2E SQLite & streaming sidecar
 ├── python/eeg_worker/              # Sidecar ilmiah Python 3.12 (MNE, SciPy, statsmodels, PyTorch, ONNX)
 │   ├── cli.py                      # Dispatcher subcommand JSONL terisolasi
+│   ├── batch_sources.py, batch.py, batch_analysis.py
 │   ├── importer.py & clean_export.py
 │   ├── viewer.py, spectral.py & preprocess.py
 │   ├── features.py & eda_corr.py
@@ -277,7 +287,7 @@ cargo test --workspace
 powershell -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1
 ```
 
-> Menghasilkan `EEG-Research-Workstation-v0.2.0-win64-setup.exe`, `EEG-Research-Workstation-v0.2.0-win64-portable.zip`, dan `SHA256SUMS.txt` di bawah `target\release\bundle\`. Lihat [docs/setup/packaging-offline.md](docs/setup/packaging-offline.md) untuk strategi WebView2 offline.
+> Menghasilkan `EEG-Research-Workstation-v0.3.0-win64-setup.exe`, `EEG-Research-Workstation-v0.3.0-win64-portable.zip`, dan `SHA256SUMS.txt` di bawah `target\release\bundle\`. Lihat [docs/setup/packaging-offline.md](docs/setup/packaging-offline.md) untuk strategi WebView2 offline.
 
 ---
 

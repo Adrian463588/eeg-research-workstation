@@ -80,6 +80,11 @@ def _emit_error(code: str, message: str, remediation: str = "") -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="eeg_worker")
     sub = parser.add_subparsers(dest="command", required=True)
+    batch_scan = sub.add_parser("batch-scan")
+    batch_scan.add_argument("sources", nargs="*")
+    batch_scan.add_argument("--request")
+    batch_run = sub.add_parser("batch-run")
+    batch_run.add_argument("--request", required=True)
 
     p_health = sub.add_parser("health")
     p_health.add_argument("--fast", action="store_true")
@@ -199,6 +204,16 @@ def main(argv: list[str] | None = None) -> int:
     from .importer import ImportValidationError
 
     try:
+        if args.command == "batch-scan":
+            from .batch_sources import scan_batch
+
+            sources = json.loads(Path(args.request).read_text(encoding="utf-8")) if args.request else args.sources
+            return _emit_ok(scan_batch(sources))
+        if args.command == "batch-run":
+            from .batch import run_batch
+
+            request = json.loads(Path(args.request).read_text(encoding="utf-8-sig"))
+            return _emit_ok(run_batch(request, _emit_progress))
         if args.command == "health":
             return _emit_ok(collect_runtime_health(fast=bool(args.fast)))
         if args.command == "probe":
