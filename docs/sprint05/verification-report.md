@@ -60,3 +60,16 @@
 | Research report export | PASS | The Results screen produced CSV, Parquet, and PDF for the synthetic benchmark. PdfCraft rendered and extracted the provenance hash, cohort, CV method, metrics, and prediction from the PDF. |
 | Project checks | PASS | `pytest tests` 34 passed, Ruff clean, `cargo test --workspace --offline` 12 passed, Vitest 7 passed, and Vite/Windows release build passed. |
 | Fresh NSIS installation | NOT RUN | The verified executable was built under `target/verified-build/release` to keep the open executable in `target/release` available. The build uses the local workspace Python sidecar. |
+
+## Ruang A recording verification
+
+| Check | Status | Evidence |
+| --- | --- | --- |
+| Folder discovery | PASS | The Windows UI found 17 EDF and 16 BDF files three directories below the supplied root. The scanner now searches nested folders. |
+| Source compatibility | PASS with one rejected export | MNE read 32 of 33 EEG files. Every readable file had 32 channels at 200 Hz and a duration of 132–876 s. One EDF contained only 256 bytes against 8,448 declared header bytes. Its matching BDF was used. One other EDF/BDF pair differed in duration (664 s vs 214 s). |
+| Processing | PASS | Processed one usable file per recording code (16 EDF and one BDF). The first EDF ran the desktop's default Auto-Cleaning workflow. The remaining recordings ran via Tauri IPC with ICA disabled. All 17 passed pipeline QC and produced 10,772 retained epochs and 344,704 Parquet rows. Mean, SD, variance, RMS, minimum, and maximum for the first epoch/channel of every export matched NumPy. |
+| UI and source integrity | PASS | The scrubber changed the waveform to the 120–130 s window. Time-Domain and Parquet Schema showed actual data. A representative recording produced a 32×32 Pearson heatmap with 496 channel pairs. All 33 source EEG SHA-256 values matched before and after processing. |
+| Real-data LOSO and Models | BLOCKED | There is no verified participant/class mapping or PSS data. The backend rejected the snapshot with zero labeled participants. |
+| Ruang B | NOT RUN | Reserved for user manual testing. |
+
+The local QA workspace is `data/qa-ruang-a/` with the per-case summary in `ringkasan-uji.csv` and a separate BDF imported for format comparison. The full Python suite passed 35 tests. Ruff and `git diff --check` passed.
