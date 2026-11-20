@@ -205,20 +205,29 @@ export function EmptyState(props: { onGoImport: () => void }) {
 }
 
 function traceEnvelopePath(trace: WaveformTrace, width: number, centerY: number, gainUv: number, rowHalfPx: number): string {
-  const n = trace.min_uv.length;
+  const n = Math.min(trace.min_uv.length, trace.max_uv.length);
   if (n === 0) return '';
   const scale = rowHalfPx / Math.max(5, gainUv);
-  const point = (value: number, index: number) => {
-    const x = index * width / Math.max(1, n - 1);
-    const y = centerY - Math.max(-rowHalfPx * 0.95, Math.min(rowHalfPx * 0.95, value * scale));
-    return `${x.toFixed(2)} ${y.toFixed(2)}`;
-  };
-  const upper = trace.max_uv.map(point);
-  if (trace.min_uv.every((value, index) => value === trace.max_uv[index])) {
-    return `M${upper.join(' L')}`;
+  const clampY = (value: number) =>
+    centerY - Math.max(-rowHalfPx * 0.95, Math.min(rowHalfPx * 0.95, value * scale));
+
+  // Interleave min/max vertical excursions along a single open stroke so dense
+  // decimated windows never outline separate upper/lower "double" borders.
+  const cmds: string[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const x = ((i * width) / Math.max(1, n - 1)).toFixed(2);
+    const yLo = clampY(trace.min_uv[i]);
+    const yHi = clampY(trace.max_uv[i]);
+    const cmd = i === 0 ? 'M' : 'L';
+    if (Math.abs(yLo - yHi) < 0.25) {
+      cmds.push(`${cmd}${x} ${((yLo + yHi) / 2).toFixed(2)}`);
+    } else if (i % 2 === 0) {
+      cmds.push(`${cmd}${x} ${yHi.toFixed(2)} L${x} ${yLo.toFixed(2)}`);
+    } else {
+      cmds.push(`${cmd}${x} ${yLo.toFixed(2)} L${x} ${yHi.toFixed(2)}`);
+    }
   }
-  const lower = trace.min_uv.map(point).reverse();
-  return `M${upper.join(' L')} L${lower.join(' L')} Z`;
+  return cmds.join(' ');
 }
 
 export function SignalWaveformSvg(props: {
@@ -316,23 +325,25 @@ export function SignalWaveformSvg(props: {
                 <path
                   d={dCompare}
                   transform="translate(62,0)"
-                  fill="#80848E"
-                  fillOpacity={0.08}
+                  fill="none"
                   stroke="#80848E"
-                  strokeOpacity={0.5}
+                  strokeOpacity={0.45}
                   strokeDasharray="3 2"
-                  strokeWidth={1.2}
+                  strokeWidth={1.15}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
                 />
               )}
               {dMain && (
                 <path
                   d={dMain}
                   transform="translate(62,0)"
-                  fill={tr.is_bad ? '#F36C70' : color}
-                  fillOpacity={0.12}
+                  fill="none"
                   stroke={tr.is_bad ? '#F36C70' : color}
                   strokeOpacity={tr.is_bad ? 0.55 : 0.95}
-                  strokeWidth={1.6}
+                  strokeWidth={1.3}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
                 />
               )}
             </g>
