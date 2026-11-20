@@ -58,6 +58,8 @@ jobs:
           $lines = @(
             "## EEG Research Workstation $tag (Windows 11 x64 Offline)"
             ""
+            "Batch EEG adds folder/ZIP/RAR review, per-recording cleanup, cohort features, and participant-level EDA. Condition tests require verified study metadata."
+            ""
             "### Download & Install Cepat (Pilih Salah Satu)"
             ""
             "| Paket | Cara Pakai (1-Klik) | Rekomendasi |"
@@ -67,6 +69,7 @@ jobs:
             "| **1-Baris PowerShell (``gh`` CLI)** | ``gh repo clone $repo; cd eeg-research-workstation; .\scripts\install-latest.ps1`` | Kolaborator / CLI |"
             ""
             "Verifikasi integritas unduhan melalui ``SHA256SUMS.txt``."
+            "Gunakan launcher portable atau ``run-workstation.ps1`` di folder instalasi untuk menyiapkan dependensi Python saat pertama kali menjalankan aplikasi."
             ""
             "> **Research Notice:** RESEARCH CLASSIFICATION ONLY - NOT FOR CLINICAL OR MEDICAL DIAGNOSIS."
           )

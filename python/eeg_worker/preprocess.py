@@ -154,6 +154,7 @@ def preprocess_recording(
     recording_id: str,
     config: dict[str, Any] | None = None,
     progress_cb: Callable[[dict[str, Any]], None] | None = None,
+    save_cleaned: bool = False,
 ) -> dict[str, Any]:
     """Run deterministic reversible EEG preprocessing and output [epochs, ch, samples]."""
     cfg = {
@@ -289,12 +290,16 @@ def preprocess_recording(
     samples_per_epoch = epoch_data.shape[-1]
     start_samples = epochs.events[:, 0] - raw.first_samp
     keep_mask = np.isfinite(epoch_data).all(axis=(1, 2))
+    nonfinite = ~keep_mask
+    over_limit = np.zeros(len(epochs), dtype=bool)
+    flatline = np.zeros(len(epochs), dtype=bool)
     if raw_limit_violations is not None:
         raw_start = np.rint(start_samples / sfreq * source_sfreq).astype(int)
         raw_stop = np.rint((start_samples + samples_per_epoch) / sfreq * source_sfreq).astype(int)
         limit = len(raw_limit_violations) - 1
-        keep_mask &= raw_limit_violations[raw_start.clip(0, limit)] == raw_limit_violations[raw_stop.clip(0, limit)]
-        keep_mask &= np.ptp(epoch_data, axis=-1).max(axis=1) >= float(cfg["flatline_uv"]) * 2e-6
+        over_limit = raw_limit_violations[raw_start.clip(0, limit)] != raw_limit_violations[raw_stop.clip(0, limit)]
+        flatline = np.ptp(epoch_data, axis=-1).max(axis=1) < float(cfg["flatline_uv"]) * 2e-6
+        keep_mask &= ~(over_limit | flatline)
     retained_indices = np.flatnonzero(keep_mask).tolist()
     if not retained_indices:
         raise ValueError("No usable epochs remain after raw amplitude and signal quality checks.")
@@ -339,6 +344,26 @@ def preprocess_recording(
         "ica_skipped_reason": ica_skipped_reason,
         "ica_excluded_components": ica_excluded_components,
     }
+    if save_cleaned:
+        raw.save(out_dir / "cleaned_raw.fif", verbose=False)
+        manifest["cleaned_qc"] = _scan_channel_qc(raw, float(cfg["clip_uv"]), float(cfg["flatline_uv"]),
+                                                  use_qc=bool(cfg["use_qc"]))
+        candidates = mne.make_fixed_length_events(raw, duration=duration_s, overlap=overlap_s)[:, 0] - raw.first_samp
+        assessed = {original: index for index, original in enumerate(epochs.selection)}
+        retained = {int(epochs.selection[index]): order for order, index in enumerate(retained_indices)}
+        decisions = []
+        for original, sample in enumerate(candidates):
+            index = assessed.get(original)
+            reasons = (list(epochs.drop_log[original]) if index is None else [
+                name for name, mask in (("NONFINITE", nonfinite), ("RAW_AMPLITUDE", over_limit), ("FLATLINE", flatline))
+                if mask[index]
+            ])
+            decisions.append({"candidate_index": original, "epoch_index": retained.get(original),
+                              "window_start_s": float(sample / sfreq),
+                              "window_end_s": float((sample + samples_per_epoch) / sfreq),
+                              "qc_status": "retained" if original in retained else "rejected",
+                              "reason": "|".join(reasons)})
+        manifest["epoch_decisions"] = decisions
     manifest_path = out_dir / "preprocessing_manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 

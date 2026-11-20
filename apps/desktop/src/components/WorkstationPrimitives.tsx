@@ -7,7 +7,7 @@ export function SessionHeader(props: {
   title: string;
   subtitle: string;
   statusBadge?: { label: string; tone: 'success' | 'warning' | 'error' | 'neutral' };
-  primaryAction: { label: string; onClick: () => void; disabled?: boolean };
+  primaryAction?: { label: string; onClick: () => void; disabled?: boolean };
   secondaryActions?: Array<{ label: string; onClick: () => void; disabled?: boolean }>;
 }) {
   const badgeClasses = {
@@ -45,14 +45,16 @@ export function SessionHeader(props: {
             {action.label}
           </button>
         ))}
-        <button
-          type="button"
-          disabled={props.primaryAction.disabled}
-          onClick={props.primaryAction.onClick}
-          className="min-h-10 rounded-lg bg-[#E5484D] px-4 text-[13px] font-semibold text-white transition hover:bg-[#F25F63] disabled:cursor-not-allowed disabled:bg-[#302024] disabled:text-[#80848E]"
-        >
-          {props.primaryAction.label}
-        </button>
+        {props.primaryAction && (
+          <button
+            type="button"
+            disabled={props.primaryAction.disabled}
+            onClick={props.primaryAction.onClick}
+            className="min-h-10 rounded-lg bg-[#E5484D] px-4 text-[13px] font-semibold text-white transition hover:bg-[#F25F63] disabled:cursor-not-allowed disabled:bg-[#302024] disabled:text-[#80848E]"
+          >
+            {props.primaryAction.label}
+          </button>
+        )}
       </div>
     </div>
   );

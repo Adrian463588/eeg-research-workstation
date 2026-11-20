@@ -143,4 +143,10 @@ fn packaged_exe_nested_dir_resolves_sidecar_and_p2_stays_deferred() {
     let p2 = DeferredHardwareAdapter::default();
     assert!(!p2.is_enabled());
     assert!(matches!(p2.probe_stream(), Err(AcquisitionError::HardwareUnconfirmed)));
+
+    let standalone = tempdir().unwrap();
+    fs::create_dir_all(standalone.path().join("resources").join("python").join("eeg_worker")).unwrap();
+    let standalone_cfg = resolve_sidecar_paths_from(standalone.path());
+    assert!(standalone_cfg.python_root.ends_with("python"));
+    assert!(standalone_cfg.python_root.exists());
 }

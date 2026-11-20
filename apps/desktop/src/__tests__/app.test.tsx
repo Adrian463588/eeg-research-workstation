@@ -797,4 +797,98 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     expect(paths[0]).toHaveAttribute('stroke-dasharray', '3 2');
     expect(paths[1]).not.toHaveAttribute('stroke-dasharray');
   });
+
+  it('enforces batch EDF/BDF disambiguation, approval gate, and honest result states on BatchScreen', async () => {
+    const user = userEvent.setup();
+    const calls: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
+
+    installMockTauri(async (cmd, args) => {
+      calls.push({ cmd, args });
+      if (cmd === 'list_recordings' || cmd === 'list_study_subjects' || cmd === 'list_models') return [];
+      if (cmd === 'pick_batch_paths') {
+        if (args?.kind === 'folder') return ['D:/BatchOut'];
+        return [];
+      }
+      if (cmd === 'scan_batch_sources') {
+        return {
+          sources: ['C:/study/cohort.zip'],
+          signature: 'sig-cohort-1',
+          member_count: 3,
+          expanded_bytes: 2 * 1024 * 1024,
+          ignored: { nested_archive: 1 },
+          groups: [
+            {
+              id: 'rec-0001',
+              folder: 'Study/A1',
+              stem: '0001',
+              participant: 'sub-0001',
+              selected: null,
+              alternatives: [
+                { ref: '0:Study/A1/EEG32EDFCase/0001.EDF', path: 'Study/A1/EEG32EDFCase/0001.EDF', bytes: 1024 },
+                { ref: '0:Study/A1/EEG32BDFCase/0001.BDF', path: 'Study/A1/EEG32BDFCase/0001.BDF', bytes: 1024 },
+              ],
+            },
+          ],
+        };
+      }
+      if (cmd === 'start_batch_job') return { job_id: 'job-batch-1', status: 'queued' };
+      if (cmd === 'get_job_status') {
+        return {
+          job_id: 'job-batch-1',
+          kind: 'batch',
+          status: 'completed',
+          progress: { job_id: 'job-batch-1', stage: 'recorded', completed_units: 1, total_units: 1, message: 'rec-0001 · SUCCEEDED' },
+          outcome: {
+            job_id: 'job-batch-1',
+            status: 'completed',
+            artifact_ids: [],
+            checksums: {},
+            error_code: null,
+            diagnostics: null,
+            result: {
+              path: 'D:/BatchOut/batch-1',
+              state: 'COMPLETED',
+              elapsed_s: 1.4,
+              succeeded: 1,
+              failed: 0,
+              skipped: 0,
+              reused: 0,
+              statistics: { status: 'BLOCKED', reason: 'Verified study conditions are required.' },
+              supervised_ml: { status: 'BLOCKED', reason: 'Verified labels and subject-aware split validation are required before training.' },
+              records: [{ recording_id: 'rec-0001', participant_id: 'sub-0001', session_id: 'ses-01', status: 'SUCCEEDED' }],
+            },
+          },
+        };
+      }
+      if (cmd === 'open_batch_result') return null;
+      return null;
+    });
+
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /batch eeg/i }));
+
+    await user.type(screen.getByLabelText(/local source path/i), 'C:/study/cohort.zip');
+    await user.click(screen.getByRole('button', { name: /scan sources/i }));
+
+    await waitFor(() => expect(screen.getByText(/review recording sources/i)).toBeInTheDocument());
+    expect(screen.getByText(/1 nested archive entries skipped/i)).toBeInTheDocument();
+
+    const runBtn = screen.getByRole('button', { name: /run approved batch/i });
+    expect(runBtn).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: /choose bdf for unresolved pairs/i }));
+    await user.click(screen.getByRole('button', { name: /choose output folder/i }));
+    await waitFor(() => expect(screen.getByLabelText(/output folder/i)).toHaveValue('D:/BatchOut'));
+    expect(runBtn).toBeDisabled();
+
+    await user.click(screen.getByLabelText(/approve participant mappings, sources and processing settings/i));
+    expect(runBtn).toBeEnabled();
+
+    await user.click(runBtn);
+    await waitFor(() => expect(screen.getByText(/1 succeeded · 0 failed/i)).toBeInTheDocument());
+    expect(screen.getByText(/supervised ml blocked/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /open batch report/i }));
+    expect(calls.some((c) => c.cmd === 'open_batch_result' && c.args?.report === true)).toBe(true);
+  }, 15000);
 });

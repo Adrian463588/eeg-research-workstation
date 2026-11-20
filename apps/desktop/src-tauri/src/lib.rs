@@ -243,6 +243,75 @@ async fn cancel_job(state: tauri::State<'_, AppState>, job_id: String) -> Result
 }
 
 #[tauri::command]
+async fn pick_batch_paths(kind: String) -> Result<Vec<String>, String> {
+    let dialog = rfd::AsyncFileDialog::new();
+    let files = match kind.as_str() {
+        "folder" => dialog.pick_folder().await.into_iter().collect(),
+        "labels" => dialog.add_filter("Verified labels", &["csv", "xlsx"]).pick_file().await.into_iter().collect(),
+        "sources" => dialog.add_filter("EEG recordings and archives", &["edf", "bdf", "fif", "zip", "rar"])
+            .pick_files().await.unwrap_or_default(),
+        _ => return Err("Unknown batch picker type.".into()),
+    };
+    Ok(files.into_iter().map(|item| item.path().to_string_lossy().into_owned()).collect())
+}
+
+fn batch_request_file(root: &Path, kind: &str, request: &Value) -> Result<PathBuf, String> {
+    let directory = root.join("data").join("batch-requests");
+    fs::create_dir_all(&directory).map_err(|err| err.to_string())?;
+    let path = directory.join(format!("{kind}-{}-{}.json", std::process::id(), unix_ms()));
+    let payload = serde_json::to_vec(request).map_err(|err| err.to_string())?;
+    fs::write(&path, payload).map_err(|err| err.to_string())?;
+    Ok(path)
+}
+
+#[tauri::command]
+async fn scan_batch_sources(sources: Vec<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = workspace_root();
+        let request = batch_request_file(&root, "scan", &json!(sources))?;
+        let result = make_runner(&root).run_subcommand(&["batch-scan", "--request", &request.to_string_lossy()]);
+        let _ = fs::remove_file(request);
+        result.map_err(|err| err.to_string())
+    }).await.map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+async fn start_batch_job(app: tauri::AppHandle, state: tauri::State<'_, AppState>, request: Value) -> Result<JobAccepted, String> {
+    let root = workspace_root();
+    Ok(spawn_background_job(app, Arc::clone(&state.jobs), "batch", move |id, cancel, emit| {
+        let request_file = batch_request_file(&root, id, &request).map_err(|err| ("BATCH_IO".into(), err))?;
+        let result = make_runner(&root).run_subcommand_with_events(
+            &["batch-run", "--request", &request_file.to_string_lossy()], Duration::from_secs(14_400), cancel,
+            &mut |event| emit(event["stage"].as_str().unwrap_or("batch"),
+                event["completed"].as_u64().unwrap_or(0), event["total"].as_u64().unwrap_or(1),
+                event["message"].as_str().unwrap_or("Processing batch")),
+        );
+        let _ = fs::remove_file(request_file);
+        result.map(|value| (value, vec![], json!({}))).map_err(map_sidecar_err)
+    }))
+}
+
+#[tauri::command]
+async fn open_batch_result(folder: String, report: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = PathBuf::from(folder).canonicalize().map_err(|err| err.to_string())?;
+        if !root.join("batch_manifest.json").is_file() {
+            return Err("Choose a batch result folder.".into());
+        }
+        let target = if report { root.join("batch_report.html") } else { root };
+        if !target.exists() {
+            return Err("The batch report is unavailable.".into());
+        }
+        #[cfg(windows)]
+        let program = "explorer.exe";
+        #[cfg(not(windows))]
+        let program = "xdg-open";
+        Command::new(program).arg(target).spawn().map_err(|err| err.to_string())?;
+        Ok(())
+    }).await.map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
 async fn pick_eeg_file() -> Result<Option<String>, String> {
     let picked = rfd::AsyncFileDialog::new()
         .add_filter(
@@ -1755,6 +1824,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_job_status,
             cancel_job,
+            pick_batch_paths,
+            scan_batch_sources,
+            start_batch_job,
+            open_batch_result,
             pick_eeg_file,
             workspace_diagnostics,
             sidecar_health,

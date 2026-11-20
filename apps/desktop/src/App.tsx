@@ -23,6 +23,7 @@ import {
   setChannelBad,
 } from './lib/ipc';
 import { FeatureExplorerScreen, DatasetsLabelsScreen } from './screens/FeatureDatasetScreens';
+import { BatchScreen } from './screens/BatchScreen';
 import {
   buildSessionFromBackendPayload,
   ImportScreen,
@@ -49,6 +50,7 @@ import type {
 
 const ROUTE_ICONS = {
   import: FileUp,
+  batch: FolderKanban,
   overview: FolderKanban,
   explorer: Activity,
   preprocess: SlidersHorizontal,
@@ -199,7 +201,7 @@ export default function App() {
           </span>
           <div className="min-w-0">
             <p className="truncate text-[13px] font-semibold text-[#F5F5F6]">EEG Workstation</p>
-            <p className="text-[11px] text-[#80848E]">Offline Research v0.1</p>
+            <p className="text-[11px] text-[#80848E]">Offline Research</p>
           </div>
         </div>
 
@@ -254,6 +256,7 @@ export default function App() {
         </header>
 
         <main className="mx-auto w-full max-w-[1280px] flex-1 p-5 lg:p-6">
+          <div hidden={activeRoute !== 'batch'}><BatchScreen /></div>
           {activeRoute === 'import' && (
             <ImportScreen
               session={session}
