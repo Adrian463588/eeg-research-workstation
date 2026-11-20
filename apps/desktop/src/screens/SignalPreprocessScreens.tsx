@@ -10,6 +10,7 @@ import {
 } from '../components/WorkstationPrimitives';
 import {
   cancelJob,
+  exportCleanEeg,
   isTauriRuntime,
   readSignalWindow,
   startPreprocessingJob,
@@ -33,7 +34,7 @@ export function SignalExplorerScreen(props: {
 }) {
   const [offsetS, setOffsetS] = useState(0);
   const [gainUv, setGainUv] = useState(50);
-  const [montage, setMontage] = useState('10-20 Standard');
+  const [montage, setMontage] = useState('As recorded');
   const [annModalOpen, setAnnModalOpen] = useState(false);
   const [annSavedNotice, setAnnSavedNotice] = useState('');
   const [windowData, setWindowData] = useState<WaveformWindowPayload | null>(null);
@@ -85,8 +86,8 @@ export function SignalExplorerScreen(props: {
     <div className="space-y-4">
       <SessionHeader
         title="Signal Explorer · Multichannel Viewer (µV)"
-        subtitle="Decimated mmap-backed continuous trace browser (< 1 MB IPC per pan/zoom step)."
-        statusBadge={{ label: `${montage} · ${props.session.sfreqHz} Hz`, tone: 'neutral' }}
+        subtitle={`${props.session.fileName} · Raw EEG · Min–max envelope`}
+        statusBadge={{ label: `${windowData?.montage ?? montage} · ${props.session.sfreqHz} Hz`, tone: 'neutral' }}
         secondaryActions={[
           { label: 'Add Annotation', onClick: () => setAnnModalOpen(true) },
           { label: 'Spectral Peek', onClick: () => props.onNavigate('features') },
@@ -156,7 +157,7 @@ export function SignalExplorerScreen(props: {
               onChange={(e) => setMontage(e.target.value)}
               className="h-9 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 text-[#F5F5F6]"
             >
-              <option>10-20 Standard</option>
+              <option>As recorded</option>
               <option>Average Reference</option>
               <option>Bipolar Longitudinal</option>
             </select>
@@ -224,7 +225,7 @@ export function SignalExplorerScreen(props: {
                         ch.isBad ? 'bg-[#351B1E] text-[#F36C70]' : 'bg-[#182B26] text-[#45B692]'
                       }`}
                     >
-                      {ch.isBad ? 'Bad' : 'Good'}
+                      {ch.isBad ? 'Flagged' : 'Unmarked'}
                     </button>
                   </div>
                 );
@@ -247,12 +248,16 @@ export function PreprocessingScreen(props: {
   onNavigate: (route: RouteId) => void;
 }) {
   const [preset, setPreset] = useState('Auto-Clean Research Default');
+  const [starting, setStarting] = useState(false);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [cancelRequested, setCancelRequested] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
   const [activeStepMsg, setActiveStepMsg] = useState('');
   const [jobCanceled, setJobCanceled] = useState(false);
   const [prepError, setPrepError] = useState('');
-  const [prepResultMsg, setPrepResultMsg] = useState('');
+  const [savingClean, setSavingClean] = useState(false);
+  const [saveNotice, setSaveNotice] = useState('');
+  const [saveError, setSaveError] = useState('');
 
   if (!props.session) {
     return <EmptyState onGoImport={() => props.onNavigate('import')} />;
@@ -260,24 +265,27 @@ export function PreprocessingScreen(props: {
 
   const channels = props.session.channels;
   const badChannels = channels.filter((c) => c.isBad).map((c) => c.name);
-  const goodChannelCount = channels.length - badChannels.length;
-  const montageInadequate = channels.length > 0 && goodChannelCount < 3;
   const stepOn = (id: string) => Boolean(props.steps.find((s) => s.id === id)?.enabled);
+  const isStrict = preset === 'Strict Stress QC';
+  const clipUv = isStrict ? 250 : 500;
+  const flatlineUv = isStrict ? 0.5 : 0.1;
+  const running = starting || Boolean(activeJobId);
 
   async function handleRunPreprocessing() {
-    if (!props.session || activeJobId) return;
+    if (!props.session || running || savingClean) return;
     if (!props.session.canonicalRawPath) {
       setPrepError('Active recording lacks canonical_raw.fif on disk.');
       return;
     }
 
+    setStarting(true);
     setJobCanceled(false);
     setPrepError('');
-    setPrepResultMsg('');
+    setSaveNotice('');
+    setSaveError('');
     setProgressPct(2);
     setActiveStepMsg('Queuing background MNE worker...');
 
-    const isStrict = preset === 'Strict Stress QC';
     const config = {
       l_freq: 1.0,
       h_freq: 40.0,
@@ -290,8 +298,8 @@ export function PreprocessingScreen(props: {
       use_ica: stepOn('ica'),
       use_epoch: stepOn('epoch'),
       bad_channels: badChannels,
-      clip_uv: isStrict ? 250.0 : 500.0,
-      flatline_uv: isStrict ? 0.5 : 0.1,
+      clip_uv: clipUv,
+      flatline_uv: flatlineUv,
       epoch_duration_s: 2.0,
       epoch_overlap: 0.5,
     };
@@ -303,6 +311,7 @@ export function PreprocessingScreen(props: {
         configJson: JSON.stringify(config),
       });
       setActiveJobId(accepted.job_id);
+      setStarting(false);
       const tracker = trackJobProgress(accepted.job_id, (pct, msg) => {
         setProgressPct(pct);
         setActiveStepMsg(msg);
@@ -310,35 +319,54 @@ export function PreprocessingScreen(props: {
       const outcome = await tracker.promise;
       const result = outcome.result as unknown as PreprocessingOutcome;
       props.onPreprocessComplete(result);
-      setActiveJobId(null);
-      setProgressPct(100);
-      setPrepResultMsg(
-        `Saved ${result.n_retained_epochs} clean epochs ([${result.epochs_shape.join(', ')}]) to ${result.epochs_fif_path}.`,
-      );
+      setPrepError('');
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      setActiveJobId(null);
       if (/cancel/i.test(msg)) {
         setJobCanceled(true);
       } else {
         setPrepError(msg);
       }
+    } finally {
+      setStarting(false);
+      setActiveJobId(null);
+      setCancelRequested(false);
     }
   }
 
   async function handleCancel() {
-    if (!activeJobId) return;
-    const id = activeJobId;
-    setActiveJobId(null);
-    setJobCanceled(true);
+    if (!activeJobId || cancelRequested) return;
+    setCancelRequested(true);
     try {
-      await cancelJob(id);
+      if (!(await cancelJob(activeJobId))) throw new Error('Could not request cancellation. Waiting for the worker status.');
     } catch (err) {
+      setCancelRequested(false);
       setPrepError(err instanceof Error ? err.message : String(err));
     }
   }
 
   const out = props.prepOutcome;
+  const prep = out?.manifest;
+  const canSaveClean = Boolean(props.session.processingRunId && out?.qc_summary.qc_passed && prep?.config?.use_qc);
+  async function handleSaveClean() {
+    const session = props.session;
+    if (!session?.processingRunId || !canSaveClean || savingClean || running) return;
+    setSavingClean(true);
+    setSaveError('');
+    setSaveNotice('');
+    try {
+      const result = await exportCleanEeg(session.recordingId, session.processingRunId);
+      if (result) setSaveNotice(`Saved ${result.epochs} epochs × ${result.channels} EEG channels to ${result.path}.`);
+    } catch (err) {
+      setSaveError(String(err));
+    } finally {
+      setSavingClean(false);
+    }
+  }
+  const scalePeak = Math.max(0, ...[out?.before_window, out?.after_window].flatMap((frame) =>
+    frame?.traces.flatMap((trace) => [...trace.min_uv, ...trace.max_uv].map(Math.abs)) ?? [],
+  ));
+  const gainUv = Math.max(50, Math.ceil(scalePeak / (0.95 * 25)) * 25);
 
   return (
     <div className="space-y-4">
@@ -346,39 +374,45 @@ export function PreprocessingScreen(props: {
         title="Automated Cleaning & Time-Series Pipeline"
         subtitle="Asynchronous MNE-Python preprocessing converting continuous EEG into clean [epochs, channels, samples] tensors."
         statusBadge={{
-          label: out ? (out.ica_applied ? 'Cleaned · FastICA Applied' : 'Cleaned · ICA Skipped/Off') : preset,
-          tone: out ? 'success' : 'neutral',
+          label: running ? 'Cleaning in Progress' : out ? 'Saved Preprocessing Result' : preset,
+          tone: !running && out ? 'success' : 'neutral',
         }}
         secondaryActions={[
-          { label: 'Reset Defaults', onClick: props.onResetDefaults, disabled: Boolean(activeJobId) },
-          { label: 'Inspect EDA Features', onClick: () => props.onNavigate('features'), disabled: !props.session.epochsFifPath },
+          { label: 'Reset Defaults', onClick: () => { props.onResetDefaults(); setPreset('Auto-Clean Research Default'); }, disabled: running },
+          { label: 'Inspect EDA Features', onClick: () => props.onNavigate('features'), disabled: !props.session.epochsFifPath || running },
         ]}
         primaryAction={{
-          label: activeJobId ? 'Running...' : 'Run Auto-Cleaning',
+          label: running ? 'Running...' : 'Run Auto-Cleaning',
           onClick: () => { void handleRunPreprocessing(); },
-          disabled: Boolean(activeJobId),
+          disabled: running || savingClean,
         }}
       />
 
       {prepError && <QCNotice tone="error" title="Preprocessing Error" detail={prepError} />}
-      {prepResultMsg && <QCNotice tone="success" title="MNE Auto-Cleaning Completed" detail={prepResultMsg} />}
-      {out && !out.ica_applied && out.ica_skipped_reason && (
-        <QCNotice tone="warning" title="ICA Stage Notice" detail={out.ica_skipped_reason} />
+      {!running && out && (
+        <QCNotice
+          tone="success"
+          title={prepError || jobCanceled ? 'Last Saved Preprocessing Result' : 'MNE Auto-Cleaning Completed'}
+          detail={`Saved ${out.n_retained_epochs} of ${out.n_total_epochs} epochs. ${out.ica_applied ? 'ICA applied.' : out.ica_skipped_reason ?? 'ICA not applied.'}`}
+        />
       )}
-      {montageInadequate && (
+      {saveError && <QCNotice tone="error" title="Clean EEG Export Failed" detail={saveError} />}
+      {saveNotice && <QCNotice tone="success" title="Clean EEG Package Saved" detail={saveNotice} />}
+      {!running && prep?.reference_reason && (
         <QCNotice
           tone="warning"
-          title="FastICA / CAR adequacy warning"
-          detail={`FastICA and Common Average Reference require >= 3 good EEG channels; current good count is ${goodChannelCount}. Step 6 will skip safely.`}
+          title="EEG Reference"
+          detail={prep.reference_reason}
         />
       )}
 
-      {activeJobId && (
+      {running && (
         <JobProgress
-          title={`Running MNE Auto-Clean Pipeline (${activeJobId})`}
-          activeStep={activeStepMsg || 'Initializing Python MNE worker'}
+          title="Running MNE Auto-Clean Pipeline"
+          activeStep={cancelRequested ? 'Waiting for the worker to cancel…' : activeStepMsg}
           progressPct={progressPct}
           onCancel={() => { void handleCancel(); }}
+          cancelDisabled={!activeJobId || cancelRequested}
         />
       )}
 
@@ -386,7 +420,7 @@ export function PreprocessingScreen(props: {
         <QCNotice
           tone="warning"
           title="Pipeline job canceled"
-          detail="Sidecar child process tree terminated cleanly; raw recording and previous derived artifacts remain untouched."
+          detail="The worker confirmed cancellation. You can run Auto-Cleaning again."
         />
       )}
 
@@ -395,8 +429,8 @@ export function PreprocessingScreen(props: {
           <button
             key={p}
             type="button"
-            disabled={Boolean(activeJobId)}
-            onClick={() => setPreset(p)}
+            disabled={running}
+            onClick={() => { setPreset(p); if (p !== 'Custom') props.onResetDefaults(); }}
             className={`min-h-9 rounded-lg border px-3 font-medium ${
               preset === p
                 ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
@@ -421,7 +455,7 @@ export function PreprocessingScreen(props: {
                     <input
                       type="checkbox"
                       checked={step.enabled}
-                      disabled={Boolean(activeJobId)}
+                      disabled={running}
                       onChange={() => {
                         setPreset('Custom');
                         props.onToggleStep(step.id);
@@ -430,7 +464,9 @@ export function PreprocessingScreen(props: {
                     />
                     <div>
                       <p className="font-semibold text-[#F5F5F6]">{step.title}</p>
-                      <p className="text-[#80848E]">{step.summary}</p>
+                      <p className="text-[#80848E]">{step.id === 'qc'
+                        ? `Flatline < ${flatlineUv} µV · Raw amplitude limit ±${clipUv} µV`
+                        : step.summary}</p>
                     </div>
                   </label>
                   <span className="shrink-0 rounded-md border border-[#30333C] bg-[#17191E] px-2 py-0.5 text-[11px] text-[#A5A8B1]">
@@ -445,13 +481,13 @@ export function PreprocessingScreen(props: {
         <div className="space-y-4 lg:col-span-7">
           <PanelCard
             title="Visual Before vs After Cleaning Verification (µV)"
-            subtitle="Dashed muted = Pre-filter raw window · Solid trace = Cleaned continuous output"
+            subtitle="Min–max envelope · Dashed recorded EEG · Solid processed EEG"
           >
             <SignalWaveformSvg
               channels={props.session.channels.slice(0, 4)}
               traces={out?.after_window?.traces}
               compareTraces={out?.before_window?.traces}
-              gainUv={50}
+              gainUv={gainUv}
               offsetS={0}
               windowDurationS={out?.after_window?.end_s ?? 10}
               mode="raw-vs-clean"
@@ -460,7 +496,17 @@ export function PreprocessingScreen(props: {
             />
           </PanelCard>
 
-          <PanelCard title="Epoch Retention & Time-Series Manifest" subtitle="Measured outputs persisted to MNE .fif + .npy + SQLite">
+          <PanelCard
+            title="Epoch Retention & Time-Series Manifest"
+            subtitle="Export a ZIP with QC-retained EEG epochs, NumPy data, and the run manifest."
+            rightSlot={
+              <button type="button" onClick={() => { void handleSaveClean(); }}
+                disabled={!canSaveClean || running || savingClean}
+                className="min-h-11 rounded-lg border border-[#434754] bg-[#202229] px-3 text-[12px] font-medium text-[#F5F5F6] hover:bg-[#272A34] disabled:opacity-50">
+                {savingClean ? 'Saving…' : 'Save Clean EEG Package'}
+              </button>
+            }
+          >
             {out ? (
               <div className="grid grid-cols-1 gap-3 text-[12px] sm:grid-cols-3">
                 <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
@@ -476,17 +522,30 @@ export function PreprocessingScreen(props: {
                   </p>
                 </div>
                 <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
-                  <span className="text-[#80848E]">50 Hz Notch Attenuation</span>
+                  <span className="text-[#80848E]">Notch-only Power Change</span>
                   <p className="tnum mt-1 text-[16px] font-semibold text-[#F5F5F6]">
-                    {out.notch_attenuation_db.toFixed(1)} dB
+                    {out.notch_attenuation_db === null ? 'Unavailable' : `${out.notch_attenuation_db.toFixed(1)} dB`}
                   </p>
                 </div>
               </div>
             ) : (
               <p className="text-[12px] text-[#80848E]">
-                No preprocessing run has been executed for {props.session.recordingId} yet.
+                {props.session.epochsFifPath
+                  ? 'Saved epochs are available. Run Auto-Cleaning to refresh the preview and measured settings.'
+                  : 'Run Auto-Cleaning to create the epoch tensor.'}
               </p>
             )}
+            {prep && (
+              <p className="mt-3 text-[12px] text-[#A5A8B1]">
+                Nominal passband {prep.effective_passband_hz.join('–')} Hz · {prep.reference_applied === 'average' ? 'Average reference' : 'Recorded reference'}
+                {prep.interp_reason && ` · ${prep.interp_reason}`}
+              </p>
+            )}
+            <p className="mt-3 text-[12px] text-[#A5A8B1]">
+              {canSaveClean
+                ? 'The export omits flagged and non-EEG channels. Residual artifacts can remain.'
+                : 'Run Auto-Cleaning with Auto QC enabled to save the package.'}
+            </p>
           </PanelCard>
         </div>
       </div>

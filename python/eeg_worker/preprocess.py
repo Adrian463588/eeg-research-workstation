@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -11,6 +13,7 @@ from typing import Any
 import mne
 import numpy as np
 from scipy.signal import welch
+from sklearn.exceptions import ConvergenceWarning
 
 from .constants import PIPELINE_VERSION
 from .viewer import _decimate_traces
@@ -21,6 +24,7 @@ def _scan_channel_qc(
     clip_uv: float = 500.0,
     flatline_uv: float = 0.1,
     user_bad_channels: list[str] | None = None,
+    use_qc: bool = True,
 ) -> dict[str, Any]:
     data_uv = raw.get_data() * 1e6
     flatline_channels: list[str] = []
@@ -35,8 +39,8 @@ def _scan_channel_qc(
         std_uv = float(np.std(finite_vec))
         ptp_uv = float(np.ptp(finite_vec))
         clip_frac = float(np.mean(np.abs(finite_vec) > clip_uv))
-        is_flat = std_uv < flatline_uv or ptp_uv < (flatline_uv * 2.0)
-        is_clip = clip_frac > 0.05
+        is_flat = use_qc and (std_uv < flatline_uv or ptp_uv < (flatline_uv * 2.0))
+        is_clip = use_qc and clip_frac > 0.05
 
         if has_nan:
             nan_channels.append(ch_name)
@@ -58,7 +62,8 @@ def _scan_channel_qc(
         )
 
     bad_channels = sorted(
-        set(flatline_channels) | set(nan_channels) | set(raw.info.get("bads", [])) | set(user_bad_channels or [])
+        set(flatline_channels) | set(nan_channels) | set(clipped_channels)
+        | set(raw.info.get("bads", [])) | set(user_bad_channels or []).intersection(raw.ch_names)
     )
     return {
         "flatline_channels": flatline_channels,
@@ -86,15 +91,61 @@ def _extract_preview_window(raw: mne.io.BaseRaw, bad_channels: list[str], max_ch
 
 
 def _notch_band_power_uv2(raw: mne.io.BaseRaw, notch_hz: float, good_channels: list[str]) -> float:
-    picks = good_channels or list(raw.ch_names)
     sample_cap = min(raw.n_times, int(float(raw.info["sfreq"]) * 30.0))
-    data_uv = np.nan_to_num(raw.get_data(picks=picks, start=0, stop=sample_cap) * 1e6, nan=0.0)
+    data_uv = raw.get_data(picks=good_channels, start=0, stop=sample_cap) * 1e6
     nperseg = min(data_uv.shape[1], 512)
     freqs, psd = welch(data_uv, fs=float(raw.info["sfreq"]), nperseg=nperseg, axis=-1)
     mask = (freqs >= max(0.5, notch_hz - 1.5)) & (freqs <= notch_hz + 1.5)
     if not np.any(mask):
         return 0.0
-    return float(np.mean(psd[:, mask]))
+    return float(np.mean(psd[:, mask]) * mask.sum() * (freqs[1] - freqs[0]))
+
+
+def _interpolate_if_positioned(raw: mne.io.BaseRaw, good_eeg: list[str]) -> tuple[bool, str]:
+    if not raw.info["bads"]:
+        return False, "No bad channels marked."
+    montage = raw.get_montage()
+    positions = montage.get_positions()["ch_pos"] if montage else {}
+    required = good_eeg + list(raw.info["bads"])
+    if len(good_eeg) < 4 or any(
+        name not in positions or not np.isfinite(positions[name]).all() or not np.linalg.norm(positions[name])
+        for name in required
+    ):
+        return False, "Interpolation skipped. Valid measured sensor positions are required."
+    try:
+        raw.interpolate_bads(reset_bads=False, on_bad_position="raise", verbose=False)
+    except (ValueError, RuntimeError) as exc:
+        return False, f"Interpolation skipped: {exc}"
+    return True, ""
+
+
+def _remove_eog_components(raw: mne.io.BaseRaw, good_eeg: list[str]) -> tuple[list[int], str]:
+    eog = [name for name, kind in zip(raw.ch_names, raw.get_channel_types(), strict=True)
+           if kind == "eog" and name not in raw.info["bads"]]
+    if not eog:
+        return [], "ICA skipped. No usable recorded EOG channel."
+    if len(good_eeg) < 3 or raw.n_times < 2 * raw.info["sfreq"]:
+        return [], "ICA skipped. Requires at least three good EEG channels and two seconds of data."
+    try:
+        fit_raw = raw if raw.info["highpass"] >= 1 else raw.copy().filter(1.0, None, verbose=False)
+        data = fit_raw.get_data(picks=good_eeg, stop=min(raw.n_times, int(raw.info["sfreq"] * 60)))
+        rank = np.linalg.matrix_rank(data - data.mean(axis=1, keepdims=True))
+        if rank < 2:
+            return [], "ICA skipped. EEG rank is below two."
+        ica = mne.preprocessing.ICA(n_components=int(rank), method="fastica", random_state=42, max_iter=150)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", ConvergenceWarning)
+            ica.fit(fit_raw, picks=good_eeg, verbose=False)
+        if any(issubclass(w.category, ConvergenceWarning) for w in caught):
+            return [], "ICA skipped. FastICA did not converge."
+        indices, _ = ica.find_bads_eog(raw, ch_name=eog, verbose=False)
+        excluded = [int(index) for index in indices]
+        if not excluded:
+            return [], "ICA fitted. No EOG-associated components were excluded."
+        ica.apply(raw, exclude=excluded, verbose=False)
+        return excluded, ""
+    except (RuntimeError, ValueError) as exc:
+        return [], f"ICA skipped: {exc}"
 
 
 def preprocess_recording(
@@ -142,88 +193,72 @@ def preprocess_recording(
         clip_uv=float(cfg["clip_uv"]),
         flatline_uv=float(cfg["flatline_uv"]),
         user_bad_channels=user_bads,
+        use_qc=bool(cfg["use_qc"]),
     )
-    if len(qc_summary["nan_channels"]) == len(raw.ch_names):
-        raise ValueError("All EEG channels contain NaN/Inf samples; preprocessing halted.")
+    if qc_summary["nan_channels"]:
+        raise ValueError("NaN/Inf samples in the recording. Re-import a finite signal before filtering.")
 
     raw.info["bads"] = list(qc_summary["bad_channels"])
     before_window = _extract_preview_window(raw, qc_summary["bad_channels"])
-    good_channels = [c for c in raw.ch_names if c not in qc_summary["bad_channels"]]
+    good_channels = [
+        name for name, kind in zip(raw.ch_names, raw.get_channel_types(), strict=True)
+        if kind == "eeg" and name not in raw.info["bads"]
+    ]
+    if not good_channels:
+        raise ValueError("No usable EEG channels remain after QC.")
+    source_sfreq = float(raw.info["sfreq"])
+    raw_limit_violations = None
+    if cfg["use_qc"]:
+        over_limit = np.any(np.abs(raw.get_data(picks=good_channels)) > float(cfg["clip_uv"]) * 1e-6, axis=0)
+        raw_limit_violations = np.concatenate(([0], np.cumsum(over_limit)))
 
-    nyquist = float(raw.info["sfreq"]) / 2.0
-    notch_hz = cfg.get("notch_hz")
-    notch_active = bool(cfg.get("notch_enabled", True)) and notch_hz is not None and float(notch_hz) < nyquist
-    pre_notch_power = _notch_band_power_uv2(raw, float(notch_hz), good_channels) if notch_active else 0.0
+    nyquist = source_sfreq / 2.0
 
     emit(2, "interpolate", "Step 2 · Evaluating bad-channel spline interpolation")
-    interp_applied = False
-    if cfg.get("use_interp", True) and qc_summary["bad_channels"] and len(good_channels) >= 2:
-        try:
-            raw.set_montage("standard_1020", on_missing="ignore", verbose=False)
-            raw.interpolate_bads(reset_bads=False, verbose=False)
-            interp_applied = True
-        except (ValueError, RuntimeError):
-            interp_applied = False
+    interp_applied, interp_reason = (
+        _interpolate_if_positioned(raw, good_channels)
+        if cfg["use_interp"] else (False, "Interpolation disabled.")
+    )
 
-    emit(3, "bandpass", "Step 3 · Applying zero-phase FIR band-pass filter")
+    emit(3, "notch", "Step 3 · Measuring mains notch attenuation")
+    notch_hz = float(cfg["notch_hz"]) if cfg["notch_hz"] is not None else None
+    notch_active = bool(cfg["notch_enabled"] and notch_hz is not None and 1.5 < notch_hz < nyquist - 1.5)
+    notch_attenuation_db = None
+    if notch_active and notch_hz is not None:
+        pre_notch_power = _notch_band_power_uv2(raw, notch_hz, good_channels)
+        raw.notch_filter(freqs=[notch_hz], method="fir", verbose=False)
+        post_notch_power = _notch_band_power_uv2(raw, notch_hz, good_channels)
+        if pre_notch_power > 0 and post_notch_power > 0:
+            notch_attenuation_db = round(10.0 * float(np.log10(post_notch_power / pre_notch_power)), 2)
+
+    emit(4, "bandpass", "Step 4 · Applying zero-phase FIR band-pass filter")
     l_freq = cfg.get("l_freq")
     h_freq = cfg.get("h_freq")
     if cfg.get("bandpass_enabled", True) and (l_freq is not None or h_freq is not None):
         if h_freq is not None and float(h_freq) >= nyquist:
-            h_freq = round(nyquist - 1.0, 2)
+            h_freq = nyquist * 0.9
         raw.filter(l_freq=l_freq, h_freq=h_freq, method="fir", phase="zero", verbose=False)
 
-    emit(4, "notch", "Step 4 · Applying 50/60 Hz mains notch attenuation")
-    notch_attenuation_db = 0.0
-    if notch_active and notch_hz is not None:
-        raw.notch_filter(freqs=[float(notch_hz)], method="fir", verbose=False)
-        post_notch_power = _notch_band_power_uv2(raw, float(notch_hz), good_channels)
-        if pre_notch_power > 1e-18:
-            notch_attenuation_db = round(10.0 * float(np.log10(max(post_notch_power, 1e-18) / pre_notch_power)), 2)
-
-    emit(5, "reref", "Step 5 · Applying Common Average Reference")
-    if cfg.get("reref") == "average" and len(good_channels) >= 2:
-        raw.set_eeg_reference("average", projection=False, verbose=False)
+    emit(5, "reref", "Step 5 · Checking the recorded EEG reference")
+    reference_applied = "recorded"
+    reference_reason = "Recorded reference retained."
+    if cfg.get("reref") == "average":
+        references = {match.group(1).upper() for name in raw.ch_names
+                      if (match := re.search(r"-(A[12]|M[12]|LE|RE)$", name.strip(), re.IGNORECASE))}
+        if len(references) > 1:
+            reference_reason = "CAR skipped. Channel labels indicate mixed recorded references."
+        elif len(good_channels) < 2:
+            reference_reason = "CAR skipped. At least two good EEG channels are required."
+        else:
+            raw.set_eeg_reference("average", projection=False, verbose=False)
+            reference_applied = "average"
+            reference_reason = ""
 
     emit(6, "ica", "Step 6 · Checking FastICA / EOG artifact rejection suitability")
-    ica_applied = False
-    ica_skipped_reason = ""
-    ica_excluded_components: list[int] = []
-    if cfg.get("use_ica"):
-        active_good = [
-            c
-            for c in good_channels
-            if float(np.std(raw.get_data(picks=[c], start=0, stop=min(raw.n_times, int(raw.info["sfreq"] * 10))) * 1e6)) >= 0.05
-        ]
-        duration_total_s = float(raw.n_times / raw.info["sfreq"])
-        if len(active_good) < 3:
-            ica_skipped_reason = f"FastICA skipped: requires >= 3 active good channels (found {len(active_good)})."
-        elif duration_total_s < 2.0:
-            ica_skipped_reason = f"FastICA skipped: recording shorter than 2.0s ({duration_total_s:.2f}s)."
-        else:
-            sample_cap = min(raw.n_times, int(float(raw.info["sfreq"]) * 60.0))
-            sub_data = raw.get_data(picks=active_good, start=0, stop=sample_cap) * 1e6
-            # Guard against strictly degenerate rank-1 inputs
-            rank = int(np.linalg.matrix_rank(sub_data - np.mean(sub_data, axis=1, keepdims=True)))
-            if rank < 2:
-                ica_skipped_reason = f"FastICA skipped: insufficient channel rank ({rank} < 2)."
-            else:
-                n_comp = min(rank, len(active_good), max(2, len(active_good) - 1))
-                ica = mne.preprocessing.ICA(n_components=n_comp, method="fastica", random_state=42, max_iter=150, verbose=False)
-                ica.fit(raw, picks=active_good, verbose=False)
-                eog_ch = next((c for c in ("Fp1", "Fp2") if c in active_good), None)
-                if eog_ch is not None:
-                    try:
-                        eog_inds, _ = ica.find_bads_eog(raw, ch_name=eog_ch, threshold=3.0, verbose=False)
-                        ica.exclude = [int(i) for i in eog_inds[:1]]
-                        ica_excluded_components = list(ica.exclude)
-                    except (ValueError, RuntimeError):
-                        ica.exclude = []
-                if ica.exclude:
-                    ica.apply(raw, verbose=False)
-                ica_applied = True
-    else:
-        ica_skipped_reason = "ICA step disabled by pipeline configuration."
+    ica_excluded_components, ica_skipped_reason = (
+        _remove_eog_components(raw, good_channels) if cfg["use_ica"] else ([], "ICA disabled.")
+    )
+    ica_applied = bool(ica_excluded_components)
 
     resample_hz = cfg.get("resample_hz")
     if resample_hz is not None and float(resample_hz) > 0:
@@ -246,24 +281,23 @@ def preprocess_recording(
         preload=True,
         verbose=False,
     )
-    raw_ep_uv = epochs.get_data(copy=True) * 1e6
-    good_idx = [idx for idx, name in enumerate(epochs.ch_names) if name not in qc_summary["bad_channels"]]
-    if not good_idx:
-        good_idx = list(range(len(epochs.ch_names)))
-
-    keep_mask: list[bool] = []
-    clip_lim = float(cfg["clip_uv"]) * 1.5
-    for ep_i in range(raw_ep_uv.shape[0]):
-        ep_slice = raw_ep_uv[ep_i, good_idx, :]
-        ok = bool(np.all(np.isfinite(ep_slice)) and np.max(np.abs(ep_slice)) <= clip_lim and np.max(np.ptp(ep_slice, axis=1)) >= 0.05)
-        keep_mask.append(ok)
-
-    n_total_epochs = int(raw_ep_uv.shape[0])
-    retained_indices = [i for i, keep in enumerate(keep_mask) if keep]
+    n_total_epochs = len(epochs.drop_log)
+    if not len(epochs):
+        raise ValueError("No usable epochs remain after rejecting annotated intervals.")
+    epoch_data = epochs.get_data(picks=good_channels, copy=True)
+    sfreq = float(epochs.info["sfreq"])
+    samples_per_epoch = epoch_data.shape[-1]
+    start_samples = epochs.events[:, 0] - raw.first_samp
+    keep_mask = np.isfinite(epoch_data).all(axis=(1, 2))
+    if raw_limit_violations is not None:
+        raw_start = np.rint(start_samples / sfreq * source_sfreq).astype(int)
+        raw_stop = np.rint((start_samples + samples_per_epoch) / sfreq * source_sfreq).astype(int)
+        limit = len(raw_limit_violations) - 1
+        keep_mask &= raw_limit_violations[raw_start.clip(0, limit)] == raw_limit_violations[raw_stop.clip(0, limit)]
+        keep_mask &= np.ptp(epoch_data, axis=-1).max(axis=1) >= float(cfg["flatline_uv"]) * 2e-6
+    retained_indices = np.flatnonzero(keep_mask).tolist()
     if not retained_indices:
-        # Guard against rejecting entire synthetic clipped tests unnecessarily while tracking failure explicitly
-        retained_indices = list(range(n_total_epochs))
-        qc_summary["qc_passed"] = False
+        raise ValueError("No usable epochs remain after raw amplitude and signal quality checks.")
 
     clean_epochs = epochs[retained_indices]
     epochs_fif_path = out_dir / "epochs_clean-epo.fif"
@@ -275,10 +309,8 @@ def preprocess_recording(
 
     n_retained_epochs = int(data_uv.shape[0])
     retention_pct = round(100.0 * n_retained_epochs / max(1, n_total_epochs), 1)
-    sfreq = float(clean_epochs.info["sfreq"])
-    step_s = duration_s - overlap_s
     time_intervals = [
-        [round(idx * step_s, 4), round(idx * step_s + duration_s, 4)]
+        [float(start_samples[idx] / sfreq), float((start_samples[idx] + samples_per_epoch) / sfreq)]
         for idx in retained_indices
     ]
 
@@ -288,6 +320,8 @@ def preprocess_recording(
         "channel_names": list(clean_epochs.ch_names),
         "units": "uV",
         "sfreq_hz": sfreq,
+        "mne_version": mne.__version__,
+        "effective_passband_hz": [float(raw.info["highpass"]), float(raw.info["lowpass"])],
         "epochs_shape": list(data_uv.shape),
         "time_intervals_s": time_intervals,
         "config": cfg,
@@ -296,7 +330,11 @@ def preprocess_recording(
         "n_retained_epochs": n_retained_epochs,
         "retention_pct": retention_pct,
         "notch_attenuation_db": notch_attenuation_db,
+        "notch_applied_hz": notch_hz if notch_active else None,
         "interp_applied": interp_applied,
+        "interp_reason": interp_reason,
+        "reference_applied": reference_applied,
+        "reference_reason": reference_reason,
         "ica_applied": ica_applied,
         "ica_skipped_reason": ica_skipped_reason,
         "ica_excluded_components": ica_excluded_components,
@@ -305,7 +343,7 @@ def preprocess_recording(
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
     npy_sha256 = hashlib.sha256(epochs_npy_path.read_bytes()).hexdigest()
-    return {
+    result = {
         "recording_id": recording_id,
         "epochs_fif_path": str(epochs_fif_path),
         "epochs_npy_path": str(epochs_npy_path),
@@ -324,3 +362,5 @@ def preprocess_recording(
         "qc_summary": qc_summary,
         "manifest": manifest,
     }
+    (out_dir / "preprocessing_result.json").write_text(json.dumps(result), encoding="utf-8")
+    return result

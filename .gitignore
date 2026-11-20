@@ -5,6 +5,8 @@
 # Sensitive EEG recordings, participant metadata, derived caches
 /A1/
 /POST EKSPERIMEN_RUANG *
+/POST KONTROL/
+/POST KONTROL.zip
 *.rar
 /data/
 /database/

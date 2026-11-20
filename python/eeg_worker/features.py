@@ -12,9 +12,17 @@ import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
-from scipy.signal import coherence, welch
+from scipy.signal import coherence
 
 from .constants import CANONICAL_BANDS, FORBIDDEN_NON_EEG_COLS, PIPELINE_VERSION
+from .importer import compute_sha256
+from .spectral import (
+    eeg_picks,
+    measured_bands,
+    spectrum_interval,
+    spectrum_limits,
+    welch_density,
+)
 
 
 def _hjorth_params(x: np.ndarray) -> tuple[float, float, float]:
@@ -42,25 +50,6 @@ def _spectral_entropy(psd_vals: np.ndarray) -> float:
     ent = float(-np.sum(probs * np.log2(probs)))
     max_ent = math.log2(len(psd_vals)) if len(psd_vals) > 1 else 1.0
     return ent / max_ent if max_ent > 0.0 else 0.0
-
-
-def _band_powers(signal_uv: np.ndarray, sfreq: float) -> tuple[dict[str, float], float, float]:
-    nyquist = sfreq / 2.0
-    nperseg = min(len(signal_uv), 256)
-    freqs, psd = welch(signal_uv, fs=sfreq, nperseg=nperseg)
-    df = float(freqs[1] - freqs[0]) if len(freqs) > 1 else 1.0
-    total_power = float(np.sum(psd) * df)
-
-    abs_powers: dict[str, float] = {}
-    for band_name, (low, high) in CANONICAL_BANDS.items():
-        clamped_high = min(high, nyquist)
-        if low >= clamped_high:
-            abs_powers[band_name] = 0.0
-            continue
-        mask = (freqs >= low) & (freqs < clamped_high)
-        abs_powers[band_name] = float(np.sum(psd[mask]) * df) if np.any(mask) else 0.0
-
-    return abs_powers, total_power, _spectral_entropy(psd)
 
 
 def resolve_electrode_name(ch_names: list[str], target_base: str) -> str | None:
@@ -108,7 +97,7 @@ def _build_summary_rows(df: pd.DataFrame) -> list[dict[str, Any]]:
         ("Hjorth Activity", "hjorth_activity", "µV²", "Time-Domain"),
         ("Hjorth Mobility", "hjorth_mobility", "ratio", "Time-Domain"),
         ("Hjorth Complexity", "hjorth_complexity", "ratio", "Time-Domain"),
-        ("Alpha Power (8–13 Hz)", "alpha_abs_uv2", "µV²", "Spectral"),
+        ("Alpha Power", "alpha_abs_uv2", "µV²", "Spectral"),
         ("Theta / Beta Ratio", "theta_beta_ratio", "ratio", "Spectral"),
         ("Frontal Alpha Asymmetry (ln F4 - ln F3)", "faa_f4_f3", "log-ratio", "Cross-Channel"),
     ]
@@ -162,20 +151,31 @@ def extract_features_to_parquet(
     label: int | None = None,
     protocol_stage: str = "unlabeled",
     export_csv: bool = False,
+    processing_run_id: str | None = None,
 ) -> dict[str, Any]:
     """Extract per-epoch/per-channel valid EEG features to Parquet with schema provenance."""
     epochs = mne.read_epochs(Path(epochs_npz_or_fif), preload=True, verbose=False)
     sfreq = float(epochs.info["sfreq"])
-    ch_names = list(epochs.ch_names)
-    data_uv = epochs.get_data(copy=True) * 1e6
+    picks = eeg_picks(epochs.info)
+    ch_names = [epochs.ch_names[idx] for idx in picks]
+    data_uv = epochs.get_data(picks=picks, copy=True) * 1e6
+    if not data_uv.size or not np.isfinite(data_uv).all():
+        raise ValueError("Feature extraction needs retained, finite EEG samples.")
+    freqs, density = welch_density(data_uv, sfreq)
+    limits = spectrum_limits(epochs.info, freqs)
+    band_ranges, band_powers = measured_bands(freqs, density, limits)
+    selected_freqs, selected_density = spectrum_interval(freqs, density, *limits)
+    total_power = np.trapezoid(selected_density, x=selected_freqs, axis=-1)
 
     f3_name = resolve_electrode_name(ch_names, "F3")
     f4_name = resolve_electrode_name(ch_names, "F4")
     fp1_name = resolve_electrode_name(ch_names, "Fp1")
     fp2_name = resolve_electrode_name(ch_names, "Fp2")
-    has_f3_f4 = f3_name is not None and f4_name is not None
-    has_fp1_fp2 = fp1_name is not None and fp2_name is not None
-    faa_status = "computed" if (has_f3_f4 or has_fp1_fp2) else "unavailable_channel_pair"
+    has_f3_f4 = "alpha" in band_ranges and f3_name is not None and f4_name is not None
+    has_fp1_fp2 = "alpha" in band_ranges and fp1_name is not None and fp2_name is not None
+    faa_status = "computed" if (has_f3_f4 or has_fp1_fp2) else (
+        "unavailable_channel_pair" if "alpha" in band_ranges else "unavailable_alpha_band"
+    )
 
     rows: list[dict[str, Any]] = []
     for epoch_idx in range(data_uv.shape[0]):
@@ -184,15 +184,20 @@ def extract_features_to_parquet(
         epoch_rows: list[dict[str, Any]] = []
 
         for ch_idx, ch_name in enumerate(ch_names):
-            sig = np.nan_to_num(epoch_arr[ch_idx], nan=0.0, posinf=0.0, neginf=0.0)
-            abs_bands, total_pow, spec_ent = _band_powers(sig, sfreq)
+            sig = epoch_arr[ch_idx]
+            abs_bands = {
+                band: float(band_powers[band][epoch_idx, ch_idx]) if band in band_powers else float("nan")
+                for band in CANONICAL_BANDS
+            }
+            total_pow = float(total_power[epoch_idx, ch_idx])
+            spec_ent = _spectral_entropy(selected_density[epoch_idx, ch_idx])
             alpha_by_ch[ch_name] = abs_bands["alpha"]
-            denom_pow = max(1e-12, total_pow)
+            denom_pow = total_pow if total_pow > 0 else float("nan")
             var_uv2, mobility, complexity = _hjorth_params(sig)
             centered = sig - np.mean(sig)
             sign_changes = float(np.sum(np.diff(np.signbit(centered)).astype(np.int32))) / max(1, len(sig) - 1)
-            beta_denom = max(1e-12, abs_bands["beta"])
-            theta_denom = max(1e-12, abs_bands["theta"])
+            beta = abs_bands["beta"]
+            theta = abs_bands["theta"]
 
             row: dict[str, Any] = {
                 "participant_id": participant_id,
@@ -224,8 +229,8 @@ def extract_features_to_parquet(
                 "alpha_rel": abs_bands["alpha"] / denom_pow,
                 "beta_rel": abs_bands["beta"] / denom_pow,
                 "gamma_rel": abs_bands["gamma"] / denom_pow,
-                "theta_beta_ratio": abs_bands["theta"] / beta_denom,
-                "alpha_theta_ratio": abs_bands["alpha"] / theta_denom,
+                "theta_beta_ratio": theta / beta if beta > 0 else float("nan"),
+                "alpha_theta_ratio": abs_bands["alpha"] / theta if theta > 0 else float("nan"),
             }
             epoch_rows.append(row)
 
@@ -239,7 +244,7 @@ def extract_features_to_parquet(
             if has_fp1_fp2 and fp1_name and fp2_name
             else float("nan")
         )
-        coh_alpha = _pair_alpha_coherence(epoch_arr, ch_names, sfreq, "F3", "F4")
+        coh_alpha = _pair_alpha_coherence(epoch_arr, ch_names, sfreq, "F3", "F4") if has_f3_f4 else float("nan")
         for row in epoch_rows:
             row["faa_f4_f3"] = faa_f4_f3
             row["faa_fp2_fp1"] = faa_fp2_fp1
@@ -255,7 +260,13 @@ def extract_features_to_parquet(
         "units": "uV",
         "sfreq_hz": sfreq,
         "channel_names": ch_names,
+        "excluded_channels": [name for name in epochs.ch_names if name not in ch_names],
+        "signal_source": "retained_epochs",
+        "spectral_band_ranges_hz": band_ranges,
         "source_recording_id": recording_id,
+        "processing_run_id": processing_run_id,
+        "epochs_fif_sha256": compute_sha256(Path(epochs_npz_or_fif)),
+        "n_epochs": len(epochs),
         "pipeline_version": PIPELINE_VERSION,
         "hrv_status": "omitted_no_ecg_rr",
         "faa_status": faa_status,
@@ -274,9 +285,7 @@ def extract_features_to_parquet(
         df.to_csv(csv_file, index=False)
         csv_path = str(csv_file)
 
-    import hashlib
-
-    parquet_sha256 = hashlib.sha256(out_path.read_bytes()).hexdigest()
+    parquet_sha256 = compute_sha256(out_path)
     summary_rows = _build_summary_rows(df)
 
     return {

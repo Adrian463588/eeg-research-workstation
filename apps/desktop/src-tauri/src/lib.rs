@@ -492,7 +492,7 @@ async fn import_recording(
         let data_dir = root.join("data");
         let rec_id = format!("rec-{}", unix_ms());
         let consent = consent_ref.unwrap_or_default();
-        let protocol = protocol_name.unwrap_or_else(|| "Cognitive Stress Protocol".into());
+        let protocol = protocol_name.unwrap_or_else(|| "Unspecified protocol".into());
 
         let mut args = vec![
             "import-recording".to_string(),
@@ -566,12 +566,25 @@ async fn load_recording_session(recording_id: String) -> Result<Value, String> {
         match bundle {
             Some(b) => {
                 let canon = canonical_fif_for(&root, &b.summary.recording_id);
+                let preprocessing = b.latest_run.as_ref().and_then(|run| {
+                    let path = Path::new(&run.output_path).with_file_name("preprocessing_result.json");
+                    let bytes = fs::read(path).ok()?;
+                    let mut result: Value = serde_json::from_slice(&bytes).ok()?;
+                    if result["recording_id"].as_str() != Some(b.summary.recording_id.as_str())
+                        || result["epochs_fif_path"].as_str() != Some(run.output_path.as_str())
+                    {
+                        return None;
+                    }
+                    result["processing_run_id"] = json!(run.id);
+                    Some(result)
+                });
                 Ok(json!({
                     "summary": b.summary,
                     "channels": b.channels,
                     "events": b.events,
                     "latest_run": b.latest_run,
                     "latest_feature": b.latest_feature,
+                    "preprocessing": preprocessing,
                     "canonical_raw_path": canon,
                 }))
             }
@@ -732,7 +745,7 @@ async fn start_preprocessing_job(
             qc_summary_json: val["qc_summary"].to_string(),
             qc_passed: val["qc_summary"]["qc_passed"].as_bool().unwrap_or(true),
             pipeline_version: val["manifest"]["pipeline_version"].as_str().unwrap_or("1.0.0").into(),
-            lib_versions_json: json!({ "mne": "1.13.2" }).to_string(),
+            lib_versions_json: json!({ "mne": val["manifest"]["mne_version"] }).to_string(),
             output_path: ep_fif.clone(),
             epoch_intervals: time_intervals,
             created_at: utc_timestamp_iso(),
@@ -749,6 +762,45 @@ async fn start_preprocessing_job(
 }
 
 #[tauri::command]
+async fn export_clean_eeg(
+    recording_id: String,
+    processing_run_id: String,
+) -> Result<Option<Value>, String> {
+    let root = workspace_root();
+    let lookup_root = root.clone();
+    let (recording_id, processing_run_id, epochs_path, source_sha256) = tauri::async_runtime::spawn_blocking(move || {
+        let db = open_db(&lookup_root)?;
+        let bundle = db.load_recording_session(&recording_id).map_err(|e| e.to_string())?
+            .ok_or_else(|| "Recording not found in the workspace.".to_string())?;
+        let run = bundle.latest_run
+            .filter(|run| run.id == processing_run_id && run.qc_passed)
+            .ok_or_else(|| "Select a recording with a current, QC-passing preprocessing run.".to_string())?;
+        Ok::<_, String>((bundle.summary.recording_id, run.id, run.output_path, bundle.summary.sha256))
+    }).await.map_err(|e| e.to_string())??;
+
+    let picked = rfd::AsyncFileDialog::new()
+        .set_title("Save Clean EEG Package")
+        .set_file_name("clean-eeg.zip")
+        .add_filter("EEG ZIP package", &["zip"])
+        .save_file()
+        .await;
+    let Some(file) = picked else {
+        return Ok(None);
+    };
+    let mut destination = file.path().to_path_buf();
+    if destination.extension().is_none() {
+        destination.set_extension("zip");
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        make_runner(&root).run_subcommand(&[
+            "export-clean-eeg", "--epochs-fif", &epochs_path, "--output",
+            &destination.to_string_lossy(), "--recording-id", &recording_id,
+            "--run-id", &processing_run_id, "--source-sha256", &source_sha256,
+        ]).map(Some).map_err(|e| e.to_string())
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn start_feature_extraction_job(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
@@ -761,6 +813,12 @@ async fn start_feature_extraction_job(
 ) -> Result<JobAccepted, String> {
     let accepted = spawn_background_job(app, Arc::clone(&state.jobs), "features", move |_, cancel_flag, emit| {
         let root = workspace_root();
+        let db = open_db(&root).map_err(|e| ("SQLITE_ERROR".into(), e))?;
+        let run = db.load_recording_session(&recording_id)
+            .map_err(|e| ("SQLITE_ERROR".into(), e.to_string()))?
+            .and_then(|bundle| bundle.latest_run)
+            .filter(|run| run.id == processing_run_id && run.output_path == epochs_fif)
+            .ok_or_else(|| ("FEATURE_SOURCE_MISMATCH".into(), "Reopen Feature Explorer to use the current preprocessing run.".into()))?;
         let feat_id = format!("feat-{recording_id}-{}", unix_ms());
         let pq_path = root.join("data").join("features").join(format!("{feat_id}.parquet"));
         let pq_str = pq_path.to_string_lossy().to_string();
@@ -768,11 +826,13 @@ async fn start_feature_extraction_job(
         let mut args = vec![
             "extract-features".to_string(),
             "--epochs-fif".into(),
-            epochs_fif,
+            run.output_path,
             "--output-parquet".into(),
             pq_str.clone(),
             "--recording-id".into(),
             recording_id.clone(),
+            "--processing-run-id".into(),
+            processing_run_id.clone(),
             "--participant".into(),
             participant_id,
             "--stage".into(),
@@ -800,7 +860,6 @@ async fn start_feature_extraction_job(
             .map(|s| s.to_string())
             .unwrap_or_else(|| sha256_file(&pq_path).unwrap_or_default());
 
-        let db = open_db(&root).map_err(|e| ("SQLITE_ERROR".into(), e))?;
         db.record_feature_set(&FeatureSetInput {
             id: feat_id.clone(),
             processing_run_id,
@@ -817,17 +876,40 @@ async fn start_feature_extraction_job(
 }
 
 #[tauri::command]
-async fn inspect_feature_parquet(recording_id: String) -> Result<Value, String> {
+async fn inspect_feature_parquet(recording_id: String, processing_run_id: Option<String>) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let root = workspace_root();
         let bundle = open_db(&root)?
             .load_recording_session(&recording_id)
-            .map_err(|e| e.to_string())?;
-        let feature = bundle.and_then(|b| b.latest_feature)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "Recording not found.".to_string())?;
+        let run = bundle.latest_run
+            .filter(|run| processing_run_id.as_ref().is_none_or(|id| id == &run.id))
+            .ok_or_else(|| "Reopen Feature Explorer to use the current preprocessing run.".to_string())?;
+        let feature = bundle.latest_feature.filter(|feature| feature.processing_run_id == run.id)
             .ok_or_else(|| "No Parquet exported for this processing run.".to_string())?;
-        make_runner(&root)
+        let digest = sha256_file(Path::new(&feature.parquet_path))
+            .map_err(|e| format!("Could not read the saved Parquet. Export features again. {e}"))?;
+        if digest != feature.sha256 {
+            return Err("Saved Parquet checksum changed. Export features again.".into());
+        }
+        let result = make_runner(&root)
             .run_subcommand(&["inspect-features", "--parquet", &feature.parquet_path])
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        let metadata = &result["schema_metadata"];
+        if metadata["source_recording_id"].as_str().is_some_and(|id| id != recording_id)
+            || metadata["processing_run_id"].as_str().is_some_and(|id| id != run.id)
+        {
+            return Err("Saved Parquet belongs to a different source. Export features again.".into());
+        }
+        if let Some(expected) = metadata["epochs_fif_sha256"].as_str() {
+            let actual = sha256_file(Path::new(&run.output_path))
+                .map_err(|e| format!("Could not read the cleaned epochs. Run Auto-Cleaning again. {e}"))?;
+            if expected != actual {
+                return Err("Cleaned epoch checksum changed. Export features again.".into());
+            }
+        }
+        Ok(result)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -909,19 +991,25 @@ async fn start_synthetic_study_job(
                 register_python_import_in_db(&mut db, &root, rec, &ts).map_err(|e| ("SQLITE_ERROR".into(), e))?;
                 let rec_id = rec["recording_id"].as_str().unwrap_or_default();
                 let run_id = format!("run-{rec_id}");
-                let ep_count = rec["n_epochs"].as_i64().unwrap_or(0);
+                let manifest = &rec["preprocessing_manifest"];
                 let n_samp = rec["epochs_shape"][2].as_i64().unwrap_or(512);
-                let intervals: Vec<(i64, f64, f64, i64, bool)> = (0..ep_count)
-                    .map(|i| (i, i as f64 * 1.0, i as f64 * 1.0 + 2.0, n_samp, true))
-                    .collect();
+                let intervals = manifest["time_intervals_s"].as_array()
+                    .ok_or_else(|| ("WORKER_ERROR".into(), "Missing retained epoch intervals.".into()))?
+                    .iter()
+                    .enumerate()
+                    .map(|(i, interval)| {
+                        Some((i as i64, interval[0].as_f64()?, interval[1].as_f64()?, n_samp, true))
+                    })
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(|| ("WORKER_ERROR".into(), "Invalid retained epoch intervals.".into()))?;
                 db.record_processing_run(&ProcessingRunInput {
                     id: run_id.clone(),
                     recording_id: rec_id.into(),
-                    params_json: json!({ "demo": true }).to_string(),
-                    qc_summary_json: json!({ "qc_passed": true }).to_string(),
-                    qc_passed: true,
-                    pipeline_version: "1.0.0".into(),
-                    lib_versions_json: json!({ "mne": "1.13.2" }).to_string(),
+                    params_json: json!({ "demo": true, "config": manifest["config"] }).to_string(),
+                    qc_summary_json: manifest["qc_summary"].to_string(),
+                    qc_passed: manifest["qc_summary"]["qc_passed"].as_bool().unwrap_or(false),
+                    pipeline_version: manifest["pipeline_version"].as_str().unwrap_or_default().into(),
+                    lib_versions_json: json!({ "mne": manifest["mne_version"] }).to_string(),
                     output_path: rec["epochs_fif_path"].as_str().unwrap_or_default().into(),
                     epoch_intervals: intervals,
                     created_at: ts.clone(),
@@ -1682,6 +1770,7 @@ pub fn run() {
             set_channel_bad,
             add_event_annotation,
             start_preprocessing_job,
+            export_clean_eeg,
             start_feature_extraction_job,
             list_study_subjects,
             upsert_subject_label,

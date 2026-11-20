@@ -64,6 +64,14 @@ export async function loadRecordingSession(recordingId: string): Promise<Record<
   return invokeBackend<Record<string, unknown>>('load_recording_session', { recordingId });
 }
 
+export async function exportCleanEeg(recordingId: string, processingRunId: string): Promise<{
+  path: string;
+  epochs: number;
+  channels: number;
+} | null> {
+  return invokeBackend('export_clean_eeg', { recordingId, processingRunId });
+}
+
 export async function readSignalWindow(params: {
   fifPath: string;
   startS: number;
@@ -137,8 +145,8 @@ export async function loadLatestDatasetSnapshot(): Promise<DatasetSnapshotOutcom
   return invokeBackend('load_latest_dataset_snapshot');
 }
 
-export async function inspectFeatureParquet(recordingId: string): Promise<FeatureExtractionOutcome> {
-  return invokeBackend('inspect_feature_parquet', { recordingId });
+export async function inspectFeatureParquet(recordingId: string, processingRunId: string): Promise<FeatureExtractionOutcome> {
+  return invokeBackend('inspect_feature_parquet', { recordingId, processingRunId });
 }
 
 export async function listModels(): Promise<PersistedModelRow[]> {

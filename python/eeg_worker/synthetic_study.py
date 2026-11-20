@@ -99,6 +99,7 @@ def create_synthetic_study(workspace_dir: Path, n_subjects: int = 6) -> list[dic
                 "epochs_npy_path": prep["epochs_npy_path"],
                 "npy_sha256": prep["npy_sha256"],
                 "manifest_path": prep["manifest_path"],
+                "preprocessing_manifest": prep["manifest"],
                 "epochs_shape": prep["epochs_shape"],
                 "parquet_path": feat["parquet_path"],
                 "parquet_sha256": feat["parquet_sha256"],

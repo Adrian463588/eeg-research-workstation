@@ -16,6 +16,7 @@ import type {
   ChannelState,
   CsvMappingDraft,
   EventMarkerItem,
+  PreprocessingOutcome,
   ProbeResult,
   RarExtractResult,
   RecordingListRow,
@@ -32,6 +33,10 @@ function eventColorFor(desc: string): string {
   return '#45B692';
 }
 
+function fileNameFromPath(path: string) {
+  return path.split(/[\\/]/).pop() || path;
+}
+
 export function buildSessionFromBackendPayload(raw: Record<string, unknown>, readOnlyLocked = true): RecordingSession {
   const rawSummary = (raw.summary as Record<string, unknown> | undefined) ?? raw;
   const recId = String(rawSummary.recording_id ?? raw.recording_id ?? '');
@@ -41,19 +46,12 @@ export function buildSessionFromBackendPayload(raw: Record<string, unknown>, rea
   const latestFeat = raw.latest_feature as Record<string, unknown> | null | undefined;
 
   const rawPath = String(rawSummary.raw_rel_path ?? raw.raw_copy_path ?? recId);
-  const parts = rawPath.split(/[\\/]/);
-  const fileName = parts[parts.length - 1] || `${recId}.${String(rawSummary.format ?? 'edf')}`;
+  const fileName = fileNameFromPath(rawPath);
 
   const channels: ChannelState[] = rawChannels.map((c, idx) => ({
     index: Number(c.ch_index ?? c.index ?? idx),
     name: String(c.name ?? `CH${idx + 1}`),
-    type: String(c.ch_type ?? 'eeg').toUpperCase() === 'EOG' ? 'EOG' : 'EEG',
-    unit: 'µV',
-    montage: String(c.montage ?? '10-20'),
-    qualityPct: c.is_bad ? 0 : 100,
-    rmsUv: 0,
-    flatline: false,
-    clipping: false,
+    type: String(c.ch_type ?? 'unknown').toUpperCase(),
     isBad: Boolean(c.is_bad),
     visible: true,
     color: CHANNEL_PALETTE[idx % CHANNEL_PALETTE.length],
@@ -89,7 +87,9 @@ export function buildSessionFromBackendPayload(raw: Record<string, unknown>, rea
     events,
     processingRunId: latestRun ? String(latestRun.id) : undefined,
     epochsFifPath: latestRun ? String(latestRun.output_path) : undefined,
-    parquetPath: latestFeat ? String(latestFeat.parquet_path) : undefined,
+    preprocessingOutcome: (raw.preprocessing as PreprocessingOutcome | null | undefined) ?? undefined,
+    parquetPath: latestFeat && latestRun && latestFeat.processing_run_id === latestRun.id
+      ? String(latestFeat.parquet_path) : undefined,
   };
 }
 
@@ -120,7 +120,6 @@ export function ImportScreen(props: {
     headerRows: '1',
     participantId: 'sub-001',
     consentRef: '',
-    protocolStage: 'Cognitive Stress Protocol',
   });
 
   async function inspectLocalPath(targetPath: string, keepFileList = false) {
@@ -239,7 +238,6 @@ export function ImportScreen(props: {
         sourcePath: sourcePath.trim(),
         participantId: csvDraft.participantId.trim() || 'sub-001',
         consentRef: csvDraft.consentRef.trim(),
-        protocolName: csvDraft.protocolStage.trim() || 'Cognitive Stress Protocol',
         mappingJson: mapping,
       });
 
@@ -436,8 +434,8 @@ export function ImportScreen(props: {
 
         <div className="lg:col-span-5">
           <PanelCard
-            title="Metadata & CSV Time-Series Mapping"
-            subtitle="Assign participant pseudonym, consent ref, and tabular column units when importing CSV/XLSX."
+            title={isTabular ? 'Metadata & Tabular Mapping' : 'Recording Metadata'}
+            subtitle={isTabular ? 'Assign a participant pseudonym, consent reference, and tabular column units.' : 'Assign a participant pseudonym and consent reference.'}
             rightSlot={<FileSpreadsheet className="h-4 w-4 text-[#A5A8B1]" aria-hidden="true" />}
           >
             <div className="space-y-3 text-[12px]">
@@ -466,111 +464,115 @@ export function ImportScreen(props: {
                 </div>
               </div>
 
-              <div>
-                <label htmlFor="csv-time-col" className="block font-medium text-[#A5A8B1]">
-                  Timestamp / Sample Index Column (Tabular)
-                </label>
-                <input
-                  id="csv-time-col"
-                  value={csvDraft.timeColumn}
-                  onChange={(e) => setCsvDraft((p) => ({ ...p, timeColumn: e.target.value }))}
-                  className="font-mono-tech mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
-                />
-              </div>
+              {isTabular && (
+                <div className="space-y-3">
+                  <div>
+                    <label htmlFor="csv-time-col" className="block font-medium text-[#A5A8B1]">
+                      Timestamp / Sample Index Column (Tabular)
+                    </label>
+                    <input
+                      id="csv-time-col"
+                      value={csvDraft.timeColumn}
+                      onChange={(e) => setCsvDraft((p) => ({ ...p, timeColumn: e.target.value }))}
+                      className="font-mono-tech mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                    />
+                  </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="csv-sfreq" className="block font-medium text-[#A5A8B1]">
-                    Sampling Rate (Hz)
-                  </label>
-                  <input
-                    id="csv-sfreq"
-                    type="number"
-                    min={1}
-                    value={csvDraft.sfreqHz}
-                    onChange={(e) => setCsvDraft((p) => ({ ...p, sfreqHz: e.target.value }))}
-                    className="tnum mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="csv-unit" className="block font-medium text-[#A5A8B1]">
-                    Amplitude Unit
-                  </label>
-                  <select
-                    id="csv-unit"
-                    value={csvDraft.unit}
-                    onChange={(e) => setCsvDraft((p) => ({ ...p, unit: e.target.value as CsvMappingDraft['unit'] }))}
-                    className="mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
-                  >
-                    <option value="">-- Select Unit --</option>
-                    <option value="uV">µV (microvolts)</option>
-                    <option value="mV">mV (millivolts)</option>
-                    <option value="V">V (volts SI)</option>
-                  </select>
-                </div>
-              </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="csv-sfreq" className="block font-medium text-[#A5A8B1]">
+                        Sampling Rate (Hz)
+                      </label>
+                      <input
+                        id="csv-sfreq"
+                        type="number"
+                        min={1}
+                        value={csvDraft.sfreqHz}
+                        onChange={(e) => setCsvDraft((p) => ({ ...p, sfreqHz: e.target.value }))}
+                        className="tnum mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="csv-unit" className="block font-medium text-[#A5A8B1]">
+                        Amplitude Unit
+                      </label>
+                      <select
+                        id="csv-unit"
+                        value={csvDraft.unit}
+                        onChange={(e) => setCsvDraft((p) => ({ ...p, unit: e.target.value as CsvMappingDraft['unit'] }))}
+                        className="mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                      >
+                        <option value="">-- Select Unit --</option>
+                        <option value="uV">µV (microvolts)</option>
+                        <option value="mV">mV (millivolts)</option>
+                        <option value="V">V (volts SI)</option>
+                      </select>
+                    </div>
+                  </div>
 
-              <div>
-                <label htmlFor="csv-channels" className="block font-medium text-[#A5A8B1]">
-                  EEG Channel Columns (comma-separated)
-                </label>
-                <input
-                  id="csv-channels"
-                  value={csvDraft.channelColumns.join(', ')}
-                  onChange={(e) =>
-                    setCsvDraft((p) => ({
-                      ...p,
-                      channelColumns: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
-                    }))
-                  }
-                  className="font-mono-tech mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
-                />
-              </div>
+                  <div>
+                    <label htmlFor="csv-channels" className="block font-medium text-[#A5A8B1]">
+                      EEG Channel Columns (comma-separated)
+                    </label>
+                    <input
+                      id="csv-channels"
+                      value={csvDraft.channelColumns.join(', ')}
+                      onChange={(e) =>
+                        setCsvDraft((p) => ({
+                          ...p,
+                          channelColumns: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
+                        }))
+                      }
+                      className="font-mono-tech mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                    />
+                  </div>
 
-              <div className="flex flex-wrap gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={previewRows.length === 0}
-                  onClick={() => setShowPreview((v) => !v)}
-                  className="min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] font-medium text-[#F5F5F6] hover:bg-[#272A34] disabled:opacity-50"
-                >
-                  Preview First 50 Rows ({previewRows.length})
-                </button>
-                <button
-                  type="button"
-                  disabled={previewCols.length === 0}
-                  onClick={() => {
-                    const tCol = previewCols.find((c) => /time|sample/i.test(c)) ?? previewCols[0] ?? 'time_s';
-                    const chs = previewCols.filter((c) => c !== tCol && !/trigger|marker|label/i.test(c));
-                    setCsvDraft((p) => ({ ...p, timeColumn: tCol, channelColumns: chs, unit: 'uV' }));
-                  }}
-                  className="min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] font-medium text-[#A5A8B1] hover:bg-[#272A34] disabled:opacity-50"
-                >
-                  Auto-Map CSV Columns
-                </button>
-              </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={previewRows.length === 0}
+                      onClick={() => setShowPreview((v) => !v)}
+                      className="min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] font-medium text-[#F5F5F6] hover:bg-[#272A34] disabled:opacity-50"
+                    >
+                      Preview First 50 Rows ({previewRows.length})
+                    </button>
+                    <button
+                      type="button"
+                      disabled={previewCols.length === 0}
+                      onClick={() => {
+                        const tCol = previewCols.find((c) => /time|sample/i.test(c)) ?? previewCols[0] ?? 'time_s';
+                        const chs = previewCols.filter((c) => c !== tCol && !/trigger|marker|label/i.test(c));
+                        setCsvDraft((p) => ({ ...p, timeColumn: tCol, channelColumns: chs, unit: 'uV' }));
+                      }}
+                      className="min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] font-medium text-[#A5A8B1] hover:bg-[#272A34] disabled:opacity-50"
+                    >
+                      Auto-Map CSV Columns
+                    </button>
+                  </div>
 
-              {showPreview && previewRows.length > 0 && (
-                <div className="max-h-44 overflow-auto rounded-lg border border-[#30333C] bg-[#0B0C0F] p-2.5 text-[11px]">
-                  <p className="mb-1.5 font-semibold text-[#A5A8B1]">Tabular File Preview ({previewRows.length} rows)</p>
-                  <table className="font-mono-tech w-full border-collapse text-left text-[#F5F5F6]">
-                    <thead>
-                      <tr className="border-b border-[#30333C] text-[#80848E]">
-                        {previewCols.slice(0, 6).map((c) => (
-                          <th key={c} className="px-2 py-1">{c}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {previewRows.slice(0, 15).map((r, rIdx) => (
-                        <tr key={rIdx} className="border-b border-[#1C1F26]">
-                          {previewCols.slice(0, 6).map((c) => (
-                            <td key={c} className="px-2 py-1">{String(r[c] ?? '')}</td>
+                  {showPreview && previewRows.length > 0 && (
+                    <div className="max-h-44 overflow-auto rounded-lg border border-[#30333C] bg-[#0B0C0F] p-2.5 text-[11px]">
+                      <p className="mb-1.5 font-semibold text-[#A5A8B1]">Tabular File Preview ({previewRows.length} rows)</p>
+                      <table className="font-mono-tech w-full border-collapse text-left text-[#F5F5F6]">
+                        <thead>
+                          <tr className="border-b border-[#30333C] text-[#80848E]">
+                            {previewCols.slice(0, 6).map((c) => (
+                              <th key={c} className="px-2 py-1">{c}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {previewRows.slice(0, 15).map((r, rIdx) => (
+                            <tr key={rIdx} className="border-b border-[#1C1F26]">
+                              {previewCols.slice(0, 6).map((c) => (
+                                <td key={c} className="px-2 py-1">{String(r[c] ?? '')}</td>
+                              ))}
+                            </tr>
                           ))}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -584,8 +586,8 @@ export function ImportScreen(props: {
 export function OverviewScreen(props: {
   session: RecordingSession | null;
   recordingsList: RecordingListRow[];
-  hasDatasetSnapshot: boolean;
-  hasVerifiedModel: boolean;
+  openingRecording: boolean;
+  recordingError: string;
   onSelectRecording: (recordingId: string) => void;
   onClearSession: () => void;
   onNavigate: (route: RouteId) => void;
@@ -606,7 +608,7 @@ export function OverviewScreen(props: {
       fifPath: canon,
       startS: 0,
       durationS: Math.min(10, Math.max(1, props.session?.durationS || 10)),
-      montage: '10-20 Standard',
+      montage: 'As recorded',
       badChannels: props.session?.channels.filter((c) => c.isBad).map((c) => c.name) ?? [],
     })
       .then((res) => {
@@ -623,6 +625,7 @@ export function OverviewScreen(props: {
   if (!props.session) {
     return (
       <div className="space-y-4">
+        {props.recordingError && <QCNotice tone="error" title="Cannot Open Recording" detail={props.recordingError} />}
         {props.recordingsList.length > 0 && (
           <PanelCard title="Saved SQLite Recordings" subtitle="Reopen an existing offline workspace recording">
             <div className="flex flex-wrap gap-2">
@@ -630,10 +633,11 @@ export function OverviewScreen(props: {
                 <button
                   key={r.recording_id}
                   type="button"
+                  disabled={props.openingRecording}
                   onClick={() => props.onSelectRecording(r.recording_id)}
                   className="min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] text-[#F5F5F6] hover:border-[#E5484D]"
                 >
-                  {r.participant_id} · {r.format.toUpperCase()} ({r.duration_s.toFixed(1)}s)
+                  {fileNameFromPath(r.raw_rel_path)} · {r.participant_id}
                 </button>
               ))}
             </div>
@@ -644,25 +648,23 @@ export function OverviewScreen(props: {
     );
   }
 
-  const goodCount = props.session.channels.filter((c) => !c.isBad).length;
-  const durationMins = Math.floor(props.session.durationS / 60);
-  const durationRem = Math.round(props.session.durationS % 60);
+  const eegChannels = props.session.channels.filter((c) => c.type === 'EEG');
+  const unflaggedCount = eegChannels.filter((c) => !c.isBad).length;
+  const wholeSeconds = Math.round(props.session.durationS);
+  const durationMins = Math.floor(wholeSeconds / 60);
+  const durationRem = wholeSeconds % 60;
 
   const stageReady = [
     Boolean(props.session),
-    Boolean(previewWindow || props.session.canonicalRawPath),
+    Boolean(previewWindow),
     Boolean(props.session.epochsFifPath),
     Boolean(props.session.parquetPath),
-    props.hasDatasetSnapshot,
-    props.hasVerifiedModel,
   ];
   const stageLabels = [
     '1. Raw Ingested',
-    '2. Time-Series Cached',
-    '3. Auto-Clean Ready',
+    '2. Signal Read',
+    '3. Epochs Saved',
     '4. EDA Features',
-    '5. Dataset Snapshot',
-    '6. Model & ONNX',
   ];
 
   return (
@@ -685,20 +687,23 @@ export function OverviewScreen(props: {
       />
 
       {props.recordingsList.length > 1 && (
-        <div className="flex items-center gap-3 text-[12px]">
-          <span className="text-[#80848E]">Workspace Recordings ({props.recordingsList.length}):</span>
+        <div className="flex flex-wrap items-center gap-3 text-[12px]">
+          <label htmlFor="saved-recording" className="text-[#A5A8B1]">Saved recordings ({props.recordingsList.length})</label>
           <select
+            id="saved-recording"
             aria-label="Switch saved recording"
             value={props.session.recordingId}
             onChange={(e) => props.onSelectRecording(e.target.value)}
-            className="h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+            disabled={props.openingRecording}
+            className="min-h-11 max-w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
           >
             {props.recordingsList.map((r) => (
               <option key={r.recording_id} value={r.recording_id}>
-                {r.participant_id} · {r.recording_id} ({r.format})
+                {fileNameFromPath(r.raw_rel_path)} · {r.participant_id} · {r.duration_s.toFixed(1)} s
               </option>
             ))}
           </select>
+          {props.openingRecording && <span role="status">Opening selected recording…</span>}
         </div>
       )}
 
@@ -715,8 +720,9 @@ export function OverviewScreen(props: {
       />
 
       {previewError && <QCNotice tone="error" title="Signal Preview Error" detail={previewError} />}
+      {props.recordingError && <QCNotice tone="error" title="Cannot Open Recording" detail={props.recordingError} />}
 
-      <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#30333C] bg-[#17191E] p-3 text-[11px] sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#30333C] bg-[#17191E] p-3 text-[11px] md:grid-cols-4">
         {stageLabels.map((step, idx) => (
           <div
             key={step}
@@ -745,9 +751,9 @@ export function OverviewScreen(props: {
         />
         <MetricCard
           label="EEG channels"
-          value={`${goodCount} / ${props.session.channels.length}`}
-          unit="active"
-          sublabel={props.session.channels[0]?.montage ?? '10-20 Standard'}
+          value={`${unflaggedCount} / ${eegChannels.length}`}
+          unit="unflagged"
+          sublabel="Recorded channel labels"
           accent="success"
         />
         <MetricCard
@@ -762,7 +768,7 @@ export function OverviewScreen(props: {
         <div className="lg:col-span-8">
           <PanelCard
             title="Multichannel EEG Preview (µV)"
-            subtitle="Real decimated envelope from canonical_raw.fif"
+            subtitle="Recorded signal · Min–max envelope"
             rightSlot={
               <button
                 type="button"
@@ -778,19 +784,20 @@ export function OverviewScreen(props: {
               traces={previewWindow?.traces.slice(0, 4)}
               events={props.session.events}
               gainUv={50}
-              offsetS={0}
-              windowDurationS={Math.min(10, Math.max(1, props.session.durationS))}
+              offsetS={previewWindow?.start_s ?? 0}
+              windowDurationS={previewWindow ? previewWindow.end_s - previewWindow.start_s : 10}
               height={260}
+              emptyMessage={previewError ? 'Signal preview unavailable.' : 'Reading the selected recording…'}
             />
           </PanelCard>
         </div>
 
         <div className="space-y-4 lg:col-span-4">
-          <PanelCard title="Channel Inventory" subtitle="Live RMS (µV) from mmap trace">
+          <PanelCard title="Channel Inventory" subtitle="RMS (µV) in the displayed raw window">
             <div className="space-y-2">
               {props.session.channels.slice(0, 6).map((ch) => {
                 const liveTrace = previewWindow?.traces.find((t) => t.channel === ch.name);
-                const rms = liveTrace ? `${liveTrace.rms_uv.toFixed(1)} µV` : ch.isBad ? 'Bad' : 'Ready';
+                const rms = liveTrace ? `${liveTrace.rms_uv.toFixed(1)} µV` : '—';
                 return (
                   <div key={ch.name} className="flex items-center justify-between rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2 text-[12px]">
                     <span className="font-mono-tech text-[#F5F5F6]">{ch.name}</span>
