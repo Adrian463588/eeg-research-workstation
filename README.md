@@ -1,25 +1,53 @@
 # EEG Research Workstation (Windows Offline)
 
-Offline-first desktop workstation for EEG signal ingestion, multichannel time-series inspection, reversible preprocessing, exploratory feature extraction, subject-disjoint stress classification, and verified ONNX inference on Windows 11 x64.
+[![DevSecOps Guard & CI Verification](https://github.com/Adrian463588/eeg-research-workstation/actions/workflows/devsecops.yml/badge.svg)](https://github.com/Adrian463588/eeg-research-workstation/actions/workflows/devsecops.yml)
+[![Build & Publish Windows Release](https://github.com/Adrian463588/eeg-research-workstation/actions/workflows/release.yml/badge.svg)](https://github.com/Adrian463588/eeg-research-workstation/actions/workflows/release.yml)
+[![Latest Release](https://img.shields.io/github/v/release/Adrian463588/eeg-research-workstation?label=Release)](https://github.com/Adrian463588/eeg-research-workstation/releases/latest)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2011%20x64-0B0C0F)](#install--rilis-terbaru-1-klik--windows-11-x64)
 
-> **Research Notice:** **RESEARCH CLASSIFICATION ONLY — NOT FOR CLINICAL OR MEDICAL DIAGNOSIS.** Predictions require validated experimental protocols and human research oversight.
+Aplikasi desktop riset EEG **offline-first** untuk Windows 11 x64 yang mencakup ingesti rekaman EEG multi-format (1–32+ channel), inspeksi sinyal multichannel real-time, preprocessing MNE deterministik, ekstraksi fitur Apache Parquet, analisis EDA & korelasi `32×32`, uji hipotesis / ANOVA bebas pseudoreplikasi, pelatihan model ML & Deep Learning (*subject-disjoint* LOSO), hingga inferensi **ONNX Runtime** lokal tanpa layanan cloud.
+
+> **Peringatan Scope Riset:** **RESEARCH CLASSIFICATION ONLY — NOT FOR CLINICAL OR MEDICAL DIAGNOSIS.** Hasil klasifikasi, korelasi sensor-space, dan uji statistik tidak dimaksudkan untuk diagnosis medis maupun penggunaan komersial klinis.
 
 ---
 
-## Install & Jalankan Versi Terbaru (1-Klik — Windows 11 x64)
+## Daftar Isi
 
-### Opsi A — Download & Jalankan 1-Klik Portable App (Paling Mudah)
+1. [Install & Rilis Terbaru (1-Klik — Windows 11 x64)](#install--rilis-terbaru-1-klik--windows-11-x64)
+2. [Tentang Project](#tentang-project)
+3. [Alur Pengguna (User Flow Diagram)](#alur-pengguna-user-flow-diagram)
+4. [Arsitektur Sistem](#arsitektur-sistem)
+5. [Cara Menggunakan Aplikasi (End-to-End)](#cara-menggunakan-aplikasi-end-to-end)
+6. [Fitur Lengkap & Screenshot](#fitur-lengkap--screenshot)
+7. [Struktur Repositori](#struktur-repositori)
+8. [Pengembangan & Pengujian Lokal](#pengembangan--pengujian-lokal)
+9. [Lisensi & Ketentuan Penggunaan](#lisensi--ketentuan-penggunaan)
+
+---
+
+## Install & Rilis Terbaru (1-Klik — Windows 11 x64)
+
+Seluruh binary kompilasi (`target/`) tidak disimpan di riwayat commit Git dan didistribusikan resmi melalui [**GitHub Releases (`v0.2.0` Latest)**](https://github.com/Adrian463588/eeg-research-workstation/releases/latest).
+
+### Opsi 1 — Download Langsung Portable App (Paling Mudah, Tanpa Rust / Node.js)
 
 1. Klik langsung link download versi terbaru (**`v0.2.0`**):
-   - [**Download `EEG-Research-Workstation-v0.2.0-win64-portable.zip`**](https://github.com/Adrian463588/eeg-research-workstation/releases/latest/download/EEG-Research-Workstation-v0.2.0-win64-portable.zip) *(atau buka halaman [Releases Latest](https://github.com/Adrian463588/eeg-research-workstation/releases/latest))*
-2. Ekstrak file ZIP ke folder pilihan (mis. `Desktop` atau `Documents`).
-3. Klik ganda **`Run-EEG-Workstation.bat`** — **1 kali klik** otomatis memasang environment Python `3.12` + `MNE` / `SciPy` / `PyTorch` / `ONNX` (via Astral `uv`) lalu langsung membuka aplikasi desktop `eeg-research-workstation.exe`.
+   - [**Download `EEG-Research-Workstation-v0.2.0-win64-portable.zip`**](https://github.com/Adrian463588/eeg-research-workstation/releases/latest/download/EEG-Research-Workstation-v0.2.0-win64-portable.zip)
+   - [*Checksums (`SHA256SUMS.txt`)*](https://github.com/Adrian463588/eeg-research-workstation/releases/latest/download/SHA256SUMS.txt) · [*Semua Release*](https://github.com/Adrian463588/eeg-research-workstation/releases)
+2. Ekstrak folder ZIP ke lokasi kerja Anda (misalnya `Desktop` atau `Documents`).
+3. Klik ganda **`Run-EEG-Workstation.bat`**:
+   - Pada peluncuran pertama, skrip otomatis memeriksa/memasang Astral `uv`, menyiapkan runtime Python `3.12` + `MNE` + `SciPy` + `statsmodels` + `PyTorch` + `ONNX Runtime` sesuai `uv.lock`, lalu membuka `eeg-research-workstation.exe`.
+   - Pada pemakaian berikutnya, aplikasi langsung terbuka secara offline tanpa instalasi ulang.
 
-### Opsi B — Windows Installer (`.exe` Setup)
+### Opsi 2 — Windows Installer (`.exe` Setup)
 
-- [**Download `EEG-Research-Workstation-v0.2.0-win64-setup.exe`**](https://github.com/Adrian463588/eeg-research-workstation/releases/latest/download/EEG-Research-Workstation-v0.2.0-win64-setup.exe) -> klik ganda -> `Next -> Install` (bundel sumber Python sidecar ikut terpasang di folder aplikasi).
+1. [**Download `EEG-Research-Workstation-v0.2.0-win64-setup.exe`**](https://github.com/Adrian463588/eeg-research-workstation/releases/latest/download/EEG-Research-Workstation-v0.2.0-win64-setup.exe)
+2. Klik ganda installer `.exe` dan ikuti wizard (`Next -> Install`). Bundel source sidecar Python ikut terpasang di folder aplikasi (`resources/python/eeg_worker/`).
 
-### Opsi C — 1-Baris PowerShell Installer + Shortcut Desktop (`gh` CLI)
+### Opsi 3 — 1-Baris PowerShell Installer + Shortcut Desktop (`gh` CLI)
+
+Untuk kolaborator yang telah memiliki akses ke repositori private melalui `gh` CLI:
 
 ```powershell
 gh repo clone Adrian463588/eeg-research-workstation
@@ -27,81 +55,208 @@ cd eeg-research-workstation
 powershell -ExecutionPolicy Bypass -File .\scripts\install-latest.ps1
 ```
 
-*(Script `install-latest.ps1` otomatis mengunduh release terbaru, memverifikasi `SHA256SUMS.txt`, membuat shortcut Desktop **`EEG Research Workstation`**, menyiapkan sidecar Python, dan langsung membuka aplikasi. Untuk menjalankan langsung dari source clone, gunakan `.\scripts\run-workstation.ps1`.)*
+Skrip `install-latest.ps1` otomatis mengunduh release terbaru, memverifikasi integritas `SHA256SUMS.txt`, mengekstrak ke `%LOCALAPPDATA%\EEG-Research-Workstation`, membuat shortcut Desktop **`EEG Research Workstation`**, menyiapkan sidecar Python, dan langsung membuka aplikasi. *(Untuk menjalankan dari source lokal secara langsung, gunakan `.\scripts\run-workstation.ps1`.)*
 
 ---
 
-## Architecture Overview
+## Tentang Project
 
-Built as a **local-first modular monolith** following Spec Kit + BMAD Spec-Driven Development (`specs/`, `openspec/specs/`, `design.md`):
+**EEG Research Workstation** dirancang sebagai platform analisis EEG riset end-to-end berbasis arsitektur **modular monolith** offline dengan prinsip **Spec-Driven Development** (Spec Kit + BMAD) serta jaminan ilmiah dan keamanan data:
 
-- **Desktop Shell (`apps/desktop/`)**: Tauri v2 + Rust host + React 19 + TypeScript + Tailwind CSS v4 (1,440×900 / 1,280×720 obsidian/crimson clinical layout designed in FigCraft).
-- **Application Core (`crates/core/`)**:
-  - 12-table SQLite WAL provenance database (`crates/core/migrations/001_init.sql`)
-  - Canonical workspace path sandbox (rejects `..`, UNC, and drive-escape paths) & SHA-256 verification
-  - Sidecar supervisor (`EEG_WORKSPACE_ROOT` / `resources/python/` / ancestor discovery)
-  - ONNX parity (`<= 1e-5`) and QC / channel-order `ABSTAIN` guardrails
-  - Deferred optional P2 hardware trait (`crates/core/src/acquisition.rs`)
-- **Scientific Sidecar (`python/eeg_worker/`)**: Isolated Python 3.12 environment (`uv`) powering:
-  - Multi-format EEG ingestion (`.edf`, `.bdf`, `.vhdr`, `.set`, `.fif`, guided `.csv`/`.tsv`/`.xlsx`) into immutable read-only storage + SI-Volt `canonical_raw.fif`
-  - Decimated min/max waveform envelope windowing (`< 1 MB`) and Welch PSD (Nyquist clamped)
-  - Deterministic MNE preprocessing (QC scan, zero-phase FIR band-pass, notch, CAR, optional FastICA, epoching `[epochs, channels, samples]`)
-  - Scientifically valid EEG feature extraction to Apache Parquet (`mean`, `sd`, `var`, `rms`, `ptp`, `line_length`, `zcr`, Hjorth Activity/Mobility/Complexity, spectral entropy, band power/ratios, and `faa_f4_f3`; HRV/SDNN cleanly omitted when ECG/RR data is absent)
-  - Subject-disjoint dataset builder (`LeaveOneGroupOut` / `GroupKFold` grouped strictly by `participant_id` **before** overlapping windows — `INV-04`)
-  - Dual-track CPU baseline training (`scikit-learn` Classical ML + PyTorch `CleanEEGNet`)
-  - ONNX export (`skl2onnx` / `torch.onnx.export(..., dynamo=True, opset_version=18)`), parity gate (`<= 1e-5`), `ABSTAIN` verification, searchable PDF 1.4 / CSV / Parquet report export, and opt-in P2 `BrainFlow SyntheticBoard` adapter (`acquisition_p2.py`)
+- **Integritas Data Mentah (`INV-01`)**: File rekaman asli (`.edf`, `.bdf`, `.vhdr`, `.set`, `.fif`, `.csv`, `.xlsx`, atau arsip `.rar` terkontrol) disalin dengan izin baca-saja (*read-only*) dan dicatat digest **SHA-256** pada database SQLite sebelum pemrosesan apa pun.
+- **Pemisahan Asinkron UI & Komputasi Berat**: Pemrosesan sinyal MNE, ICA, pelatihan PyTorch/scikit-learn, dan analisis statistik berjalan di proses pekerja terpisah di latar belakang via `JobManager` Rust + event progress streaming agar jendela Windows tidak mengalami *Not Responding*.
+- **Pencegahan Pseudoreplikasi & Kebocoran Data (`INV-04`)**:
+  - Split pelatihan (`LeaveOneGroupOut` / `GroupKFold`) dikelompokkan ketat berdasarkan `participant_id` **sebelum** pembuatan jendela waktu (*overlapping epochs*).
+  - Uji inferensi statistik dan ANOVA diagregasi di tingkat `participant_id`; rekaman tunggal tak berlabel otomatis berstatus **`NOT_ESTIMABLE`** daripada mensintesis label fiktif.
+- **Kepatuhan Unit Fisik & Paritas ONNX (`INV-05`)**: Seluruh sinyal internal dinormalisasi ke SI Volts (`µV` pada tampilan), rasio asimetri frontal menangani derivasi *linked-ear* (`F3-A1` / `F4-A2`), dan ekspor ONNX wajib lolos uji paritas `max_abs_diff <= 1e-5` serta mendukung guardrail **`ABSTAIN`** bila QC gagal atau urutan channel tidak cocok.
 
 ---
 
-## Workspace Screens (FigCraft Baseline)
+## Alur Pengguna (User Flow Diagram)
 
-1. `01 Import` — Multi-format ingestion, SHA-256 read-only lock, tabular CSV/XLSX mapping wizard + row preview
-2. `02 Overview` — Pipeline stepper, recording KPIs, 4-channel `µV` preview, channel quality bars, annotations
-3. `03 Signal Explorer` — Multichannel trace canvas (`µV`), gain/montage controls, bad-channel inspector, `AnnotationModal`
-4. `04 Preprocessing` — Reversible MNE cleaning stack, `< 3` good-channel ICA adequacy warning, live `JobProgress` + `Cancel Job`
-5. `05 Feature Explorer` — Welch PSD chart, Condition EDA comparison, feature matrix, and `Parquet Schema` view
-6. `06 Statistics & EDA` — Multichannel Exploratory Data Analysis, `N×N` (`32×32`) Pearson/Spearman correlation heatmap, participant-level hypothesis tests & ANOVA (`t`-tests, ANOVA/RM-ANOVA, MixedLM, FDR/Holm), CSV/XLSX/PDF/HTML export
-7. `07 Datasets & Labels` — Protocol/PSS threshold modal (`VasPssModal`) + locked subject-disjoint split verifier (`INV-04`)
-8. `08 Models` — Track A (`SVM-RBF`, `Random Forest`, `LDA`) & Track B (`EEGNet-v4`), training loss/F1 curve, leaderboard
-9. `09 Results` — Persistent non-diagnostic banner (`INV-07`), LOSO metrics, confusion matrix, ONNX parity & `ABSTAIN` sandbox, `ReportExportModal`
-10. `10 Settings` — Sandboxed workspace paths, sidecar diagnostics, SQLite backup (`VACUUM INTO`), P2 hardware status
-
----
-
-> Compiled binaries under `target/release/` are excluded from Git commit history via `.gitignore` and DevSecOps policy. Ready-to-run Windows x64 builds are distributed via **GitHub Releases** ([`releases/latest`](https://github.com/Adrian463588/eeg-research-workstation/releases/latest)) and can be installed using the **Install & Jalankan Versi Terbaru (1-Klik)** guide at the top of this page.
-
----
-
-## Repository Structure
-
-```text
-EEGPROJECT/
-├── AGENTS.md                  # Agent & project operating contract
-├── design.md                  # Canonical UI/UX & FigCraft specification
-├── Cargo.toml                 # Rust workspace root (crates/core, apps/desktop/src-tauri)
-├── apps/desktop/              # React 19 + TS + Tailwind v4 frontend & Tauri v2 host
-├── crates/core/               # Rust SQLite provenance, path sandbox, sidecar & ONNX guards
-├── python/eeg_worker/         # Python 3.12 MNE/SciPy/PyTorch/ONNX scientific worker
-├── design/                    # Editable .figcraft file, design tokens & exported PNGs
-├── specs/ & openspec/specs/   # Spec Kit + BMAD architectural & gate contracts
-├── docs/setup/                # Toolchain audit, reference audit, offline packaging notes
-├── scripts/                   # Windows release packaging helper (package-windows.ps1)
-├── reference/MANIFEST.md      # Pinned metadata for 15 read-only external references
-└── tests/                     # Pytest scientific invariant & ONNX parity test suites
+```mermaid
+flowchart TD
+    A["Launch App (.exe / Run-EEG-Workstation.bat)"] --> B["01 Import: Pilih EDF, BDF, FIF, CSV, XLSX, Folder, atau RAR"]
+    B --> C["Validasi Header, Preview 50 Baris, Copy Read-Only + SHA-256"]
+    C --> D["02 Overview: Ringkasan KPI, Pipeline Stepper & Preview Waveform"]
+    D --> E["03 Signal Explorer: Inspeksi Multichannel, Ganti Montage, Tandai Bad Channel & Event"]
+    E --> F["04 Preprocessing: Auto QC, Band-Pass 1-40Hz, Notch 50Hz, CAR, ICA Gated, Epoching"]
+    F -->|"Opsional"| G["Export Clean EEG ZIP (FIF + uV Tensor + Manifest)"]
+    F --> H["05 Feature Explorer: Welch PSD, Time-Domain, Band Power & Export Parquet/CSV"]
+    H --> I["06 Statistics & EDA: Matriks Korelasi 32x32, EDA Deskriptif, Uji Hipotesis / ANOVA & PDF/XLSX"]
+    H --> J["07 Datasets & Labels: Label Tahap/PSS & Kunci Snapshot LOSO Anti-Leakage"]
+    J --> K["08 Models: Latih Track A (SVM, RF, LDA) & Track B (CleanEEGNet)"]
+    K --> L["09 Results: Evaluasi LOSO, Verifikasi Paritas ONNX (<= 1e-5), Uji ABSTAIN & Laporan PDF"]
+    D --> M["10 Settings: Sandbox Path, Diagnostik Sidecar & Backup SQLite (VACUUM INTO)"]
 ```
 
 ---
 
-## Verification Commands
+## Arsitektur Sistem
 
-### Python Scientific Worker & Lint
+Aplikasi dibagi ke dalam tiga lapisan terisolasi dengan batas kontrak yang ketat:
+
+```mermaid
+flowchart LR
+    subgraph Desktop["Desktop Host (Windows 11 x64)"]
+        UI["React 19 + TypeScript + Tailwind CSS v4 (10 Workspace Screens)"]
+        IPC["Tauri v2 IPC + JobProgress Events"]
+    end
+
+    subgraph RustCore["Rust Control Plane (crates/core & src-tauri)"]
+        JM["Async JobManager + Watchdog & Cancel Tree"]
+        SB["Canonical Path Sandbox + SHA-256 Lock"]
+        DB["SQLite WAL Provenance (19 Tabel: 001 + 002)"]
+        SC["SidecarRunner (JSONL < 64KB, Zero Shell Interpolation)"]
+    end
+
+    subgraph PyWorker["Isolated Python 3.12 Worker (python/eeg_worker)"]
+        MNE["MNE-Python + edfio (Ingest, Decimated Window, Clean Export, Preprocess)"]
+        SCI["SciPy + statsmodels + openpyxl (Welch PSD, EDA, 32x32 Corr, ANOVA, XLSX/PDF)"]
+        ML["scikit-learn + PyTorch + skl2onnx + ONNX Runtime (LOSO, Train, Parity <= 1e-5)"]
+    end
+
+    UI <--> IPC
+    IPC <--> JM
+    JM <--> SC
+    IPC <--> SB
+    SB <--> DB
+    SC <--> MNE
+    SC <--> SCI
+    SC <--> ML
+```
+
+| Komponen | Teknologi & Peran |
+| --- | --- |
+| **Desktop Shell** | `Tauri v2`, `React 19`, `TypeScript 5.8`, `Tailwind CSS v4`, `Lucide Icons` (tema gelap `#0B0C0F` / `#17191E` / `#E5484D`) |
+| **Rust Core** | `rusqlite` (SQLite WAL `001_init.sql` 12 tabel + `002_statistics_eda.sql` 7 tabel), path canonicalization guard, process-tree cancellation (`taskkill /T /F`), hash SHA-256 |
+| **Python Sidecar** | `uv` locked Python 3.12 (`mne`, `edfio`, `scipy`, `statsmodels`, `pandas`, `pyarrow`, `openpyxl`, `scikit-learn`, `torch`, `braindecode`, `onnx`, `onnxruntime`, `skl2onnx`) |
+| **CI & Packaging** | GitHub Actions (`devsecops.yml` + `release.yml`), Tauri NSIS x64 bundler + portable ZIP & `SHA256SUMS.txt` |
+
+---
+
+## Cara Menggunakan Aplikasi (End-to-End)
+
+1. **Impor Rekaman (`01 Import`)**: Klik **Browse Native File** / pilih folder rekaman untuk memindai `.edf`, `.bdf`, `.vhdr`, `.set`, `.fif`, `.csv`, `.xlsx`, atau arsip `.rar`. Untuk file CSV/XLSX, petakan kolom waktu, unit (`µV`/`mV`/`V`), dan sampling rate lewat **CSV Time-Series Mapping Wizard** lalu klik **Validate & Import**.
+2. **Tinjau Metadata & Sinyal (`02 Overview` & `03 Signal Explorer`)**: Verifikasi durasi, frekuensi sampling (`sfreq`), jumlah channel, preview waveform single-stroke bebas distorsi garis ganda, ubah montage (`As recorded`, `Average Reference`, `Bipolar Longitudinal`), atau tandai channel rusak (*bad*) dan marker anotasi.
+3. **Pembersihan Sinyal (`04 Preprocessing`)**: Atur langkah pipeline (Auto QC, Interpolasi bila posisi sensor valid, Band-pass 1–40 Hz, Notch 50 Hz, CAR, FastICA bila channel EOG valid tersedia, serta Windowing Epoch) dan klik **Run Auto-Cleaning**. Anda juga dapat mengekspor arsip **Clean EEG Package ZIP** jika QC lulus.
+4. **Analisis Spektral & Fitur (`05 Feature Explorer`)**: Tinjau Welch PSD terkalibrasi (`µV²/Hz` atau `%/Hz`), periksa tabel deskriptif fitur per domain, dan klik **Export Features (Parquet / CSV)**.
+5. **Statistik Deskriptif, Korelasi `32×32` & Uji Hipotesis (`06 Statistics & EDA`)**: Tinjau histogram/boxplot kuartil per channel, inspeksi pasangan channel pada heatmap korelasi Pearson/Spearman (`496` pasangan untuk 32 channel), jalankan uji statistik tingkat partisipan / ANOVA (dengan guard `NOT_ESTIMABLE` bila label belum tersedia), serta ekspor laporan ke **CSV, XLSX, PDF, dan HTML**.
+6. **Susun Dataset & Pelatihan Model (`07 Datasets & Labels` & `08 Models`)**: Tetapkan label kondisi/skor PSS (atau generate studi sintetis multi-subjek), verifikasi split LOSO bebas kebocoran (`0 shared subjects`), lalu latih Classical ML (`SVM-RBF`, `Random Forest`, `LDA`) atau Deep Learning (`CleanEEGNet`).
+7. **Verifikasi ONNX & Ekspor Laporan (`09 Results` & `10 Settings`)**: Validasi paritas model Python vs ONNX (`<= 1e-5`), uji penolakan otomatis (`ABSTAIN`) saat channel atau QC menyimpang, ekspor laporan riset PDF/CSV, atau buat cadangan database SQLite via **Backup SQLite DB**.
+
+---
+
+## Fitur Lengkap & Screenshot
+
+> Catatan: Tangkapan layar di bawah berasal dari arsitektur desain antarmuka [FigCraft](design/EEG-Research-Workstation.figcraft) pada [`design/exports/`](design/exports/). Urutan sidebar pada aplikasi rilis menempatkan **`06 Statistics & EDA`** setelah `05 Feature Explorer`, diikuti `07 Datasets & Labels` hingga `10 Settings`.
+
+### 01 · Multi-Format Ingestion & SHA-256 Lock (`01 Import`)
+Validasi file native & tabular (`.edf`, `.bdf`, `.vhdr`, `.set`, `.fif`, `.csv`, `.xlsx`, arsip `.rar` & pemindaian folder rekursif), deteksi tanda tangan container, preview 50 baris awal CSV, serta penyalinan read-only berhash SHA-256.
+
+![01 Import](design/exports/01-import.png)
+
+### 02 · Session Overview & Pipeline Stepper (`02 Overview`)
+Pelacak progres alur kerja (`Raw Ingested` -> `Signal Read` -> `Epochs Saved` -> `EDA Features`), kartu KPI rekaman, pratinjau sinyal 4 channel (`µV`) bebas garis ganda, inventaris RMS channel, dan linimasa anotasi.
+
+![02 Overview](design/exports/02-overview.png)
+
+### 03 · Multichannel Signal Explorer (`03 Signal Explorer`)
+Browser trace multichannel berbasis *decimated min-max* (`< 1 MB` per jendela pan/zoom), pengatur gain (`µV/div`), switch montage (*As recorded*, *Average Reference*, *Bipolar Longitudinal*), scrubber linimasa, inspector bad-channel, dan modal penandaan event SQLite.
+
+![03 Signal Explorer](design/exports/03-signal-explorer.png)
+
+### 04 · Reversible Auto-Cleaning & Clean EEG Export (`04 Preprocessing`)
+Tumpukan pembersihan MNE yang dapat dibalik per tahap (`Auto QC`, `Interpolation`, `Band-pass`, `Notch`, `CAR`, `FastICA` tergating EOG, `Epoching`), pratinjau *Before vs After* (dashed baseline vs solid cleaned trace), progres job asinkron dengan tombol **Cancel Job**, serta **Clean EEG Package ZIP**.
+
+![04 Preprocessing](design/exports/04-preprocessing.png)
+
+### 05 · Welch PSD & Feature Explorer (`05 Feature Explorer`)
+Kurva kepadatan spektral daya Welch (`µV²/Hz` / `%/Hz`, batas Nyquist terkalibrasi), ringkasan pita frekuensi (`delta`–`gamma`), fitur time-domain (*mean*, *SD*, *variance*, *RMS*, *PTP*, *line length*, *ZCR*, Hjorth *Activity/Mobility/Complexity*, entropi spektral, dan asimetri frontal `faa_f4_f3`), serta ekspor Apache Parquet & CSV.
+
+![05 Feature Explorer](design/exports/05-feature-explorer.png)
+
+### 06 · Statistics, Correlation `32×32` & EDA (`06 Statistics & EDA`)
+Statistik deskriptif per channel (dengan histogram & kuartil Q1/Median/Q3), heatmap korelasi `N×N` Pearson/Spearman (`496` pasangan unik pada EEG 32-channel dengan flag *zero-variance* dan caveat non-kausal), uji hipotesis & ANOVA berbasis `participant_id` (`t`-test, Mann-Whitney, Wilcoxon, 1-Way/Welch/RM-ANOVA, MixedLM, Tukey HSD, koreksi FDR-BH/Holm/Bonferroni), serta ekspor multi-format **CSV, XLSX, PDF, dan HTML**.
+
+![06 Statistics and EDA](design/exports/10-statistics-eda.png)
+
+### 07 · Datasets, Stress Labels & Leakage Guard (`07 Datasets & Labels`)
+Registrasi pseudonim partisipan, penetapan tahap protokol & ambang PSS, generator studi sintetis multi-subjek, serta pembangun snapshot dataset dengan audit wajib **0 shared subjects** sebelum windowing.
+
+![07 Datasets and Labels](design/exports/06-datasets-labels.png)
+
+### 08 · Models Workbench — Classical ML & Deep Learning (`08 Models`)
+Pelatihan dual-track **CPU Baseline** offline: Track A (*SVM-RBF*, *Random Forest*, *Shrinkage LDA*) dan Track B (*CleanEEGNet* PyTorch) lengkap dengan seed deterministik, kurva loss/F1 per fold, dan leaderboard metrik LOSO.
+
+![08 Models](design/exports/07-models.png)
+
+### 09 · Results Dashboard, ONNX Parity & Safeguards (`09 Results`)
+Banner persisten non-diagnostik (`INV-07`), matriks konfusi bebas kebocoran subjek, metrik *Macro F1*, *Balanced Accuracy*, *ECE*, pemeriksaan paritas PyTorch/sklearn vs ONNX (`<= 1e-5`), simulasi `ABSTAIN` saat QC gagal atau urutan channel bergeser, serta ekspor laporan PDF/CSV/Parquet.
+
+![09 Results](design/exports/08-results-onnx.png)
+
+### 10 · Workspace Settings, Privacy & Diagnostics (`10 Settings`)
+Pengaturan sandbox direktori lokal, inspeksi versi & kesehatan sidecar Python/MNE/ORT, status *deferred* akuisisi hardware P2, diagnostik JSON, dan **Backup SQLite DB** (`VACUUM INTO`).
+
+![10 Settings](design/exports/09-settings.png)
+
+---
+
+## Struktur Repositori
+
+```text
+EEGPROJECT/
+├── .github/workflows/
+│   ├── devsecops.yml               # CI DevSecOps guard (git hygiene, secrets, Ruff/Pytest/Rust/React)
+│   └── release.yml                 # Build & publish Windows x64 NSIS + Portable ZIP pada tag v*
+├── apps/desktop/
+│   ├── src/
+│   │   ├── components/             # Komponen SVG waveform, modal & primitif UI
+│   │   ├── data/                   # Konfigurasi navigasi 10 layar & preset pipeline
+│   │   ├── lib/                    # Wrapper Tauri IPC & job progress tracker
+│   │   ├── screens/                # 10 halaman utama aplikasi (Import .. Settings)
+│   │   ├── types/                  # Kontrak tipe TypeScript EEG/Jobs/Stats/Models
+│   │   └── __tests__/              # Unit & integration test Vitest (React Testing Library)
+│   └── src-tauri/                  # Host Tauri v2, konfigurasi bundle & command IPC Rust
+├── crates/core/
+│   ├── migrations/                 # Skema SQLite (001_init.sql & 002_statistics_eda.sql)
+│   ├── src/                        # Modul Rust: storage, sidecar, jobs, inference, acquisition
+│   └── tests/                      # Tes kontrak Core Rust, E2E SQLite & streaming sidecar
+├── python/eeg_worker/              # Sidecar ilmiah Python 3.12 (MNE, SciPy, statsmodels, PyTorch, ONNX)
+│   ├── cli.py                      # Dispatcher subcommand JSONL terisolasi
+│   ├── importer.py & clean_export.py
+│   ├── viewer.py, spectral.py & preprocess.py
+│   ├── features.py & eda_corr.py
+│   ├── statistics.py & reports_stats.py
+│   ├── dataset.py, trainer.py, onnx_export.py, infer.py, reports.py
+│   └── pyproject.toml & uv.lock
+├── design/                         # File master FigCraft (.figcraft), tokens & PNG export
+├── docs/                           # Audit toolchain, packaging offline, laporan Sprint 04–05
+├── specs/ & openspec/specs/        # Artefak Spec-Driven Development (Spec Kit & BMAD)
+├── scripts/
+│   ├── install-latest.ps1          # Installer 1-baris dari GitHub Release + shortcut Desktop
+│   ├── package-windows.ps1         # Pembentuk NSIS setup.exe, portable ZIP & SHA256SUMS.txt
+│   └── run-workstation.ps1         # Bootstrap & launcher universal (repo / portable)
+├── tests/                          # Suite pengujian Pytest (paritas DSP/SciPy, anti-leakage, ONNX)
+├── AGENTS.md                       # Kontrak rekayasa & aturan verifikasi proyek
+├── Cargo.toml                      # Root workspace Rust
+├── LICENSE                         # Teks resmi GNU General Public License v3.0
+└── SECURITY.md                     # Kebijakan keamanan & privasi data riset EEG
+```
+
+---
+
+## Pengembangan & Pengujian Lokal
+
+### 1. Python Scientific Worker & Lint
 
 ```powershell
 .\python\eeg_worker\.venv\Scripts\python.exe -m ruff check python/eeg_worker tests/ --ignore E501
 .\python\eeg_worker\.venv\Scripts\python.exe -m pytest tests/ -v
 ```
 
-### Frontend (`apps/desktop`)
+### 2. Frontend (`apps/desktop`)
 
 ```powershell
 cd apps\desktop
@@ -110,16 +265,31 @@ npm run typecheck
 npm run build
 ```
 
-### Rust Core & Tauri Workspace
+### 3. Rust Core & Tauri Workspace
 
 ```powershell
 cargo test --workspace
 ```
 
-### Windows Release & NSIS Packaging (`T015`)
+### 4. Build Release Windows & Portable Bundle
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1
 ```
 
-> Outputs compile to `target/release/eeg-research-workstation.exe` and `target/release/bundle/nsis/EEG Research Workstation_0.1.0_x64-setup.exe`. See [`docs/setup/packaging-offline.md`](docs/setup/packaging-offline.md) for sidecar `.venv` staging and clean air-gapped Windows 11 VM verification steps.
+> Menghasilkan `EEG-Research-Workstation-v0.2.0-win64-setup.exe`, `EEG-Research-Workstation-v0.2.0-win64-portable.zip`, dan `SHA256SUMS.txt` di bawah `target\release\bundle\`. Lihat [docs/setup/packaging-offline.md](docs/setup/packaging-offline.md) untuk strategi WebView2 offline.
+
+---
+
+## Lisensi & Ketentuan Penggunaan
+
+Repositori ini menggunakan lisensi **GNU General Public License v3.0 (`GPL-3.0-only`)** — lihat berkas lengkap di [`LICENSE`](LICENSE).
+
+- **Terbuka & Copyleft**: Siapa pun bebas menggunakan, mempelajari, memodifikasi, dan mendistribusikan ulang kode ini dengan syarat karya turunan tetap dirilis secara terbuka di bawah **GPL v3.0** (tidak diperbolehkan dijadikan perangkat lunak tertutup/proprietary).
+- **Ketentuan Scope Penggunaan (Individu & Riset Non-Komersial)**: Penulis menerbitkan dan memelihara aplikasi ini **khusus untuk penggunaan individu, edukasi, serta riset akademik non-komersial dan non-diagnostik**. Penggunaan komersial maupun pemanfaatan sebagai alat diagnosis medis klinis **tidak didukung maupun diotorisasi**. *Catatan hukum: Teks standar FSF GPLv3 sendiri secara teknis tidak memberlakukan pembatasan hukum terhadap penggunaan komersial selama source code dibuka; untuk kerja sama atau lisensi komersial/institusional terpisah, silakan hubungi pemilik repositori.*
+
+---
+
+<p align="center">
+  Dibuat oleh <strong>Adrian Syah Abidin</strong> (<a href="https://github.com/Adrian463588">@Adrian463588</a>)
+</p>
