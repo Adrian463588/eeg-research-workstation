@@ -8,7 +8,7 @@
 | Gate | Scope | Pass Criteria | Current Status |
 | --- | --- | --- | --- |
 | **Gate 0** | Inventory & Risks | `Reference1.md`, `Reference_Github.md`, `AGENTS.md` read/reconciled; system audit logged in `docs/setup/toolchain-audit.md`; hardware/format unknowns explicitly documented. | Complete (documented in `docs/setup/`) |
-| **Gate 1** | Bootstrap & References | Required non-admin tools updated/installed & verified; isolated `.venv` smoke tests pass (MNE, SciPy, PyTorch, Braindecode, BrainFlow, ONNX/ORT, skl2onnx); Kiri daemon verified; all 15 repos cloned into `reference/` and audited in `reference/MANIFEST.md` & `docs/setup/reference-audit.md`. | **PASS** (tracked in `docs/setup/bootstrap-report.md`) |
+| **Gate 1** | Bootstrap & References | Required non-admin tools updated/installed & verified; isolated `.venv` smoke tests pass (MNE, SciPy, PyTorch, Braindecode, BrainFlow, ONNX/ORT, skl2onnx); Kiri daemon verified; all 15 repos cloned into `reference/` and audited in `docs/setup/reference-manifest.md` & `docs/setup/reference-audit.md`. | **PASS** (tracked in `docs/setup/bootstrap-report.md`) |
 | **Gate 2** | SDD Specifications | `constitution.md`, `requirements.md`, `plan.md`, `tasks.md`, `verification.md`, `design.md`, and FigCraft Gate `G1` complete and approved. | **PASS** |
 | **Gate 3** | Controlled Implementation | Approved product tasks (`T001`–`T016`) executed via RED-GREEN-KEEP TDD; Python (`19` tests incl. P2 synthetic board), Rust core (`5` tests), React UI (`11` tests), and `cargo tauri build --bundles nsis` (`2.62 MiB` setup `.exe` + release `.exe`) verified; clean-machine offline VM installer smoke test pending target VM pass (`T015` / `PRD NFR-008`). | **PASS (`T001`–`T016` code/build) / PENDING (Clean VM QA)** |
 

@@ -1,6 +1,6 @@
-# External read-only reference clones (never commit nested repos)
-/reference/*
-!/reference/MANIFEST.md
+# External read-only reference clones & manifests (never commit to Git)
+reference/
+/reference/
 
 # Sensitive EEG recordings, participant metadata, derived caches
 /A1/

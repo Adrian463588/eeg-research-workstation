@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$staged" ] && exit 0
+
+if echo "$staged" | grep -E -q '(^|/)reference(/|$)'; then
+  echo "ERROR [DevSecOps]: Staging files under reference/ is forbidden (excluded by .gitignore)."
+  echo "$staged" | grep -E '(^|/)reference(/|$)'
+  exit 1
+fi
+
+if echo "$staged" | grep -E -q '^(data|database|models|logs|reports|target)/|node_modules/|\.venv/|\.(edf|bdf|fif|vhdr|eeg|vmrk|set|fdt|parquet|sqlite|sqlite3|db|pt|pth|onnx|pkl|joblib|env|pem|key|pfx|p12|exe|msi|rar|zip)$|tsbuildinfo'; then
+  echo "ERROR [DevSecOps]: Forbidden raw EEG, database, archive, secret, or build artifact staged."
+  echo "$staged" | grep -E '^(data|database|models|logs|reports|target)/|node_modules/|\.venv/|\.(edf|bdf|fif|vhdr|eeg|vmrk|set|fdt|parquet|sqlite|sqlite3|db|pt|pth|onnx|pkl|joblib|env|pem|key|pfx|p12|exe|msi|rar|zip)$|tsbuildinfo'
+  exit 1
+fi
+
+exit 0

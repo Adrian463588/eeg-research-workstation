@@ -11,7 +11,7 @@
 
 ## BMAD Role Gates
 
-1. **Analyst (`AGENTS.md` Gate 0/1)**: Environment audit (`docs/setup/toolchain-audit.md`), 15 reference repo integrity & license audit (`reference/MANIFEST.md`, `docs/setup/reference-audit.md`), device/format unknowns log.
+1. **Analyst (`AGENTS.md` Gate 0/1)**: Environment audit (`docs/setup/toolchain-audit.md`), 15 reference repo integrity & license audit (`docs/setup/reference-manifest.md`, `docs/setup/reference-audit.md`), device/format unknowns log.
 2. **Architect (`AGENTS.md` Gate 2)**: Modular monolith boundaries, IPC file/mmap protocol, SQLite schema, ONNX bundle contract, offline packaging & WebView2 strategy (`specs/plan.md`).
 3. **Developer (`AGENTS.md` Gate 3 — Blocked Until Approval)**: Minimal-diff RED-GREEN-KEEP TDD execution of `specs/tasks.md` (`T001`–`T016`).
 4. **QA / Safety Officer (`AGENTS.md` §6)**: Invariant enforcement (`INV-01`..`INV-08`), subject-grouped split leakage prevention, ONNX numerical parity (`<= 1e-5`), non-diagnostic framing, offline CPU verification.

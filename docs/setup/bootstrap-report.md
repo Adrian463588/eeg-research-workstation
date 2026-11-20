@@ -15,7 +15,7 @@
 | **Kiri Daemon (`libracoder/kiri v0.2.1`)** | **PASS (`D:\Kiri`)** | Previous `C:` installation removed via user UAC & Bitdefender allowed; `Kiri-0.2.1-x86_64.msi` SHA-256 verified and extracted to `D:\Kiri` with Junction `%LOCALAPPDATA%\Kiri -> D:\Kiri`; WSL2 `kiri` VHDX at `D:\Kiri\wsl\kiri\ext4.vhdx`; `setup-tools.ps1` (`TASK 0`–`TASK 4`) passed; `D:\Kiri\kiri-win.exe` running (PID `44708`, Engine `27.5.1`); `docker --context kiri run --rm alpine:latest echo "kiri_d_drive_ok"` returned `kiri_d_drive_ok`. |
 | **Isolated Python `.venv` (`python/eeg_worker`)** | **PASS** | `cpython-3.12.13` + 86 pinned packages in `python/eeg_worker/uv.lock` (`mne 1.13.2`, `torch 2.15.0`, `braindecode 2.0.0`, `onnx 1.23.2`, `onnxscript 0.7.2`, `onnxruntime 1.32.0`, `skl2onnx 1.20.0`, `brainflow 5.24.0`, `eegprep 0.5.0`). |
 | **Python Scientific + ONNX Smoke Suite (`tests/smoke_bootstrap.py`)** | **PASS** | `ruff check` (`All checks passed!`) and `pytest -v` (**5 passed in 16.36s**, 0 errors, 0 warnings) verified after final edit (`task-247`). |
-| **All 15 GitHub Reference Clones (`reference/`)** | **PASS** | `15 / 15` cloned via `git clone --filter=blob:none --depth 1`, all `status=clean`, excluded from tracking via `.gitignore`, audited in `reference/MANIFEST.md` & `docs/setup/reference-audit.md`. |
+| **All 15 GitHub Reference Clones (`reference/`)** | **PASS** | `15 / 15` cloned via `git clone --filter=blob:none --depth 1`, all `status=clean`, excluded from tracking via `.gitignore`, audited in `docs/setup/reference-manifest.md` & `docs/setup/reference-audit.md`. |
 | **Spec Kit & BMAD-OpenSpec SDD Artifacts** | **PASS** | `specify init --here --script ps --integration agy --force` (`.specify/`, `.agents/skills/speckit-*`), `openspec/specs/01-eeg-workstation-sdd.md`, and `specs/{constitution,requirements,plan,tasks,verification}.md`. |
 | **Gate 3 — Product Code Implementation** | **NOT RUN (Blocked by Design)** | Per `AGENTS.md`, product code awaits Gate 2 spec approval and `Reference1.md` §12 confirmation (EEG device, export format, primary mode). |
 
@@ -33,10 +33,10 @@
 - [x] Scientific Python environment isolated (`python/eeg_worker/.venv`) and dependency compatibility pinned (`python/eeg_worker/pyproject.toml`, `python/eeg_worker/uv.lock`).
 
 ### Reference repos
-- [x] `reference/` folder exists and is excluded from normal product source tracking (`.gitignore` excludes `/reference/*` except `!/reference/MANIFEST.md`).
+- [x] `reference/` folder exists locally and is completely excluded from Git & commit history (`.gitignore` excludes `reference/` and `/reference/`, enforced by `.githooks/pre-commit` and DevSecOps CI).
 - [x] All 15 URLs validated (`15 / 15` `OK` via `gh repo view`).
 - [x] All 15 repositories cloned cleanly (`15 / 15` `status=clean`).
-- [x] Each cloned repository's upstream, commit SHA, license and dirty state recorded (`reference/MANIFEST.md`).
+- [x] Each cloned repository's upstream, commit SHA, license and dirty state recorded (`docs/setup/reference-manifest.md`).
 - [x] No unreviewed third-party install scripts or binaries executed.
 - [x] Repository audit distinguishes usable library, architecture inspiration and unverified/restricted research claims (`docs/setup/reference-audit.md`).
 

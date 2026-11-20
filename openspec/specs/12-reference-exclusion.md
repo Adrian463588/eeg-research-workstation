@@ -1,0 +1,6 @@
+# OpenSpec 12 — Complete Exclusion & History Purge of `reference/` (`005-gitignore-reference-purge`)
+
+- **Specification**: [`specs/005-gitignore-reference-purge/spec.md`](../../specs/005-gitignore-reference-purge/spec.md)
+- **Plan & Tasks**: [`plan.md`](../../specs/005-gitignore-reference-purge/plan.md) · [`tasks.md`](../../specs/005-gitignore-reference-purge/tasks.md)
+- **Verification**: [`tests.md`](../../specs/005-gitignore-reference-purge/tests.md) · [`verification.md`](../../specs/005-gitignore-reference-purge/verification.md)
+- **Summary**: Excludes the entire `reference/` directory (`reference/` and `/reference/`) unconditionally in [`.gitignore`](../../.gitignore), moves tracked reference SHA metadata to [`docs/setup/reference-manifest.md`](../../docs/setup/reference-manifest.md), purges all historical `reference/` commits via `git filter-repo` while preserving local clones on disk, and enforces zero `reference/` tracking via [`.githooks/pre-commit`](../../.githooks/pre-commit) and [`.github/workflows/devsecops.yml`](../../.github/workflows/devsecops.yml).

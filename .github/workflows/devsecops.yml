@@ -15,12 +15,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify reference/ contains only MANIFEST.md
+        with:
+          fetch-depth: 0
+      - name: Verify reference/ is completely excluded from Git & history
         run: |
           tracked_refs=$(git ls-files reference/)
-          echo "$tracked_refs"
-          if [ "$tracked_refs" != "reference/MANIFEST.md" ]; then
-            echo "ERROR: Unexpected tracked files under reference/"
+          if [ -n "$tracked_refs" ]; then
+            echo "ERROR: Tracked files found under reference/:"
+            echo "$tracked_refs"
+            exit 1
+          fi
+          hist_refs=$(git log HEAD --format="%H" -- reference/)
+          if [ -n "$hist_refs" ]; then
+            echo "ERROR: Historical commits in branch history contain reference/:"
+            echo "$hist_refs"
             exit 1
           fi
       - name: Verify no raw EEG, database, weights, or key files committed

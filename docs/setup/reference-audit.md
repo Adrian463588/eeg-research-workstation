@@ -48,4 +48,4 @@ All 15 entries in `Reference_Github.md` match `AGENTS.md` §4 (`R01`–`R15`) 1-
 
 ## 3. Security & Cleanliness Confirmation
 - No `npm install`, `pip install`, `cargo build`, `git submodule update`, or GitHub workflows were run inside `reference/`.
-- All 15 clones have `git status --short` = clean and are excluded from main repository tracking via `.gitignore` (`/reference/*` with `!/reference/MANIFEST.md`).
+- All 15 clones have `git status --short` = clean and are completely excluded from main repository tracking and Git history via `.gitignore` (`reference/` and `/reference/`), with pinned SHAs documented in `docs/setup/reference-manifest.md`.

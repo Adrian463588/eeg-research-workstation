@@ -7,7 +7,7 @@
 
 1. **Private Visibility**: Repository created under `Adrian463588/eeg-research-workstation` with `private` visibility (`--private`).
 2. **Git Hygiene (`AGENTS.md` §3)**:
-   - `/reference/*` clones remain untracked (only `reference/MANIFEST.md` committed).
+   - `/reference/` clones and local manifests remain completely excluded from Git & commit history (`docs/setup/reference-manifest.md` tracks SHAs).
    - Sensitive `/data/`, `/database/`, raw `.edf`/`.fif`/`.parquet`/`.sqlite*`, model binaries (`.onnx`, `.pt`, `.pkl`), `.venv/`, `node_modules/`, `target/`, `dist/`, and `*.tsbuildinfo` remain excluded via `.gitignore`.
 3. **DevSecOps Controls & Metadata**:
    - Concise technical `README.md` matching verified codebase paths, test suites, architecture boundaries, and non-diagnostic research scope.
