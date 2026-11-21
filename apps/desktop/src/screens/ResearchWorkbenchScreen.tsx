@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { PanelCard, SessionHeader } from '../components/WorkstationPrimitives';
 import { cancelJob, invokeBackend, isTauriRuntime, trackJobProgress } from '../lib/ipc';
-import type { JobAccepted, WaveformWindowPayload, WelchPsdPayload } from '../types/eeg';
+import type { DatasetSnapshotOutcome, JobAccepted, WaveformWindowPayload, WelchPsdPayload } from '../types/eeg';
 import { TimelineWorkbench } from './TimelineWorkbench';
 
 type Row = Record<string, unknown>;
@@ -10,6 +10,7 @@ type Recording = {
   retained_epochs: number; rejected_epochs: number; retained_s: number; bad_channels: string[];
   qc_passed: boolean; review: string; alternate_count: number;
   timeline_review?: number | null;
+  study_group?: string | null; visit?: string | null; approved_intervals?: number;
 };
 type Workspace = {
   workspace: string; batch_id: string; counts: Record<string, number>; recordings: Recording[];
@@ -102,15 +103,22 @@ function History({ reviews }: { reviews: Review[] }) {
     rows={[...reviews].reverse().map((r) => ({ ...r.payload, reviewer: r.reviewer, recorded_at: r.recorded_at }))} />;
 }
 
-export function ResearchWorkbenchScreen() {
+export function ResearchWorkbenchScreen({ seed, openModels }: {
+  seed?: { batch: string; sources: string[] };
+  openModels?: (snapshot: DatasetSnapshotOutcome) => void;
+}) {
   const [tab, setTab] = useState<typeof tabs[number]>('Overview');
+  const [comparisonAxis, setComparisonAxis] = useState('condition');
+  const [comparisonVisit, setComparisonVisit] = useState('pre');
   const [workspace, setWorkspace] = useState<Workspace>();
-  const [batch, setBatch] = useState('');
+  const [batch, setBatch] = useState(seed?.batch ?? '');
   const [destination, setDestination] = useState('');
   const [open, setOpen] = useState('');
   const [actor, setActor] = useState('');
   const [reason, setReason] = useState('');
   const [metadataFile, setMetadataFile] = useState('');
+  const [clinical, setClinical] = useState<Record<string, string>>({});
+  const [clinicalResult, setClinicalResult] = useState<{ recording_id: string; entry: Row | null }>();
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [metadata, setMetadata] = useState<Metadata>();
   const [mappingEdited, setMappingEdited] = useState(false);
@@ -138,6 +146,15 @@ export function ResearchWorkbenchScreen() {
   const [figure, setFigure] = useState<{ id: string; image: string }>();
   const [table, setTable] = useState<Table>();
   const [exportPath, setExportPath] = useState('');
+  const [segmentPath, setSegmentPath] = useState('');
+  const [segmentCsv, setSegmentCsv] = useState(false);
+  const [segmentExport, setSegmentExport] = useState<{ path: string; segment_count: number; published_segments: number;
+    paired_participants: number; published_recordings: number; scope: 'intervals' | 'recordings' }>();
+  const [modelFolder, setModelFolder] = useState('');
+  const [validationFolder, setValidationFolder] = useState('');
+  const [predictionFolder, setPredictionFolder] = useState('');
+  const [predictions, setPredictions] = useState<{ path: string; predicted: number; abstained: number }>();
+  const [phaseLabels, setPhaseLabels] = useState<[string, string]>(['', '']);
   const [exported, setExported] = useState('');
   const [datasetFolder, setDatasetFolder] = useState('');
   const [datasetExport, setDatasetExport] = useState<{ path: string; recordings: number }>();
@@ -174,6 +191,9 @@ export function ResearchWorkbenchScreen() {
     setTimelineOnly(false); setWaveformScope(undefined);
     setTrajectory(undefined); setResult(undefined); setFigure(undefined); setTable(undefined); setExported('');
     setDatasetExport(undefined);
+    setSegmentExport(undefined);
+    setPredictions(undefined);
+    setPhaseLabels(['', '']);
   }
   function loadResult(value: Result) {
     setResult(value); setFigure(undefined); setTable(undefined); setExported('');
@@ -194,6 +214,7 @@ export function ResearchWorkbenchScreen() {
   const reviewFields = <div className={controls}>{input('Reviewer', actor, setActor)}{input('Review reason', reason, setReason)}</div>;
   const recordingField = selected && select('Recording', selected.recording_id, (value) => {
     setRecording(value); setQc(undefined); setTrajectory(undefined); setQcChannel(''); setChannel('');
+    setClinical({}); setClinicalResult(undefined);
   }, workspace?.recordings.map((r) => <option key={r.recording_id} value={r.recording_id}>{r.participant_id} · {r.session_id} · {r.recording_id}</option>));
   const unshareable = !actor.trim() || !reason.trim();
 
@@ -235,7 +256,7 @@ export function ResearchWorkbenchScreen() {
       }).catch((cause) => setError(String(cause)))}>Cancel job</button>}</div>}
     <div hidden={tab !== 'Timeline'}>
       <TimelineWorkbench key={workspace?.workspace ?? 'project'} recordings={workspace?.recordings ?? []}
-        command={command} background={background} task={task} disabled={disabled}
+        command={command} background={background} task={task} disabled={disabled} sources={seed?.sources}
         refresh={async () => { setWorkspace(await command<Workspace>('overview')); setLevels([]); }}
         useCorrelation={(scope) => { setWaveformScope(scope); setTab('Statistics'); }} />
     </div>
@@ -263,10 +284,63 @@ export function ResearchWorkbenchScreen() {
         {datasetExport && <p className="mt-3 break-all" role="status">
           Exported {datasetExport.recordings} recordings to {datasetExport.path}
         </p>}
+        {openModels && <details className="mt-3 border-t border-[#30333C] pt-3">
+          <summary className="cursor-pointer text-sm font-medium">Train a binary experimental-phase model</summary>
+          <div className="mt-3 grid gap-3">
+            <p className="text-sm">Choose two approved phases as the prediction target. All recordings and epochs from each participant stay in the same fold.</p>
+            <div className={controls}>{phaseLabels.map((label, index) => <div key={index}>
+              {select('Phase ' + (index + 1), label, (value) => setPhaseLabels((previous) => index === 0 ? [value, previous[1]] : [previous[0], value]),
+                <><option value="">Choose approved phase</option>{options(workspace.conditions)}</>)}
+            </div>)}</div>
+            <div>{act('Build phase dataset and open Models', () => void task(
+              () => background<DatasetSnapshotOutcome>('experiment_training_dataset', { phases: phaseLabels }),
+              openModels), new Set(phaseLabels).size !== 2 || phaseLabels.some((label) => !workspace.conditions.includes(label)))}</div>
+          </div>
+        </details>}
+        <details className="mt-3 border-t border-[#30333C] pt-3">
+          <summary className="cursor-pointer text-sm font-medium">Apply existing ONNX model</summary>
+          <div className="mt-3 grid gap-3">
+            <p className="text-sm">Use a verified model bundle and a QC-reviewed unlabeled export from the evaluation experiment. Results contain predictions and abstentions.</p>
+            {pathField('ONNX bundle folder', modelFolder, setModelFolder)}
+            {pathField('Evaluation dataset folder', validationFolder, setValidationFolder)}
+            {pathField('Predictions destination folder', predictionFolder, setPredictionFolder)}
+            <div>{act('Apply model to external experiment', () => void task(
+              () => background<NonNullable<typeof predictions>>('external_predict', {
+                model_folder: cleanPath(modelFolder), dataset_folder: cleanPath(validationFolder), destination: cleanPath(predictionFolder),
+              }), setPredictions), [modelFolder, validationFolder, predictionFolder].some((value) => !value.trim()))}</div>
+            {predictions && <p className="break-all text-sm" role="status">
+              {predictions.predicted} predicted epochs · {predictions.abstained} abstentions · {predictions.path}
+            </p>}
+          </div>
+        </details>
+      </PanelCard>}
+      {workspace && <PanelCard title="Export cleaned experiment EEG">
+        <div className="grid gap-3">
+          <p className="text-sm">Include recordings in QC Review and approve their Excel intervals in Timeline. Each interval keeps its remark, sample bounds, QC exclusions, and measured features.</p>
+          {pathField('Experiment output folder', segmentPath, setSegmentPath)}
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input type="checkbox" checked={segmentCsv} onChange={(event) => setSegmentCsv(event.target.checked)} /> Also export cleaned CSV
+          </label>
+          <div className={controls}>{act('Export cleaned intervals', () => void task(
+            () => background<NonNullable<typeof segmentExport>>('experiment_export', { destination: cleanPath(segmentPath), csv: segmentCsv }),
+            setSegmentExport), !segmentPath.trim() || !workspace.recordings.some((row) => row.timeline_review && row.qc_passed && row.review === 'include'))}
+            {act('Export QC-reviewed recordings without phase labels', () => void task(
+              () => background<NonNullable<typeof segmentExport>>('experiment_export', {
+                destination: cleanPath(segmentPath), csv: segmentCsv, scope: 'recordings',
+              }), setSegmentExport), !segmentPath.trim() || !workspace.counts.included)}
+          </div>
+          {segmentExport && <p className="break-all text-sm" role="status">
+            {segmentExport.scope === 'recordings'
+              ? segmentExport.published_recordings + ' recordings exported without phase labels'
+              : segmentExport.published_segments + ' / ' + segmentExport.segment_count + ' reviewed intervals exported · ' +
+                segmentExport.paired_participants + ' pre/post participants'}
+            <br />{segmentExport.path}
+          </p>}
+        </div>
       </PanelCard>}
       {workspace && <PanelCard title="Cohort inventory" subtitle={`${workspace.mapped_recordings} mapped recordings · ${workspace.channels.length} measured channels`}>
         <p className="mb-3 text-sm">{Object.entries(workspace.counts).map(([key, count]) => `${display(key)} ${count}`).join(' · ')}</p>
-        <DataTable label="Recording inventory" columns={['participant_id', 'session_id', 'recording_id', 'retained_epochs', 'retained_s',
+        <DataTable label="Recording inventory" columns={['participant_id', 'study_group', 'visit', 'session_id', 'recording_id', 'approved_intervals', 'retained_epochs', 'retained_s',
           'rejected_epochs', 'bad_channels', 'review', 'alternate_count']} rows={workspace.recordings} />
         {!!workspace.failed_or_skipped.length && <p className="mt-3 text-sm">Failed or skipped recordings · {workspace.failed_or_skipped.join(', ')}</p>}
         <details className="mt-3"><summary>Measured channels and optional analyses</summary>
@@ -297,6 +371,27 @@ export function ResearchWorkbenchScreen() {
             !!metadata.error_count || !!metadata.missing_columns.length)}</div>
         </>}
         <p>Approved conditions · {workspace?.conditions.join(', ') || 'None recorded'}</p>
+        <div className="grid gap-3 border-t border-[#30333C] pt-3">
+          <h3 className="font-semibold">Record a collected score</h3>
+          <p className="text-sm">Use a pseudonym and visit. Record the instrument and its scale for the selected recording.</p>
+          {recordingField}
+          <div className={controls}>{Object.entries({ score: 'Collected score', score_unit: 'Unit',
+            score_scale: 'Instrument and scale', scale_direction: 'Scale direction', source: 'Evidence reference' }).map(([key, label]) =>
+            <div key={key}>{input(label, clinical[key] ?? '', (value) => setClinical((current) => ({ ...current, [key]: value })))}</div>)}
+            {input('Score reviewer', actor, setActor)}
+          </div>
+          <div className={controls}>
+            {act('Load recorded score', () => void task(() => command<{ entry: Row | null }>('clinical_score', { recording_id: selected?.recording_id }),
+              ({ entry }) => selected && setClinicalResult({ recording_id: selected.recording_id, entry })), !selected)}
+            {act('Save reviewed score', () => void task(() => command<{ entry: Row }>('clinical_score',
+              { ...clinical, actor, recording_id: selected?.recording_id }),
+              ({ entry }) => selected && setClinicalResult({ recording_id: selected.recording_id, entry })), !selected || !actor.trim() ||
+                ['score', 'score_unit', 'score_scale', 'scale_direction', 'source'].some((key) => !clinical[key]?.trim()))}
+          </div>
+          {clinicalResult && clinicalResult.recording_id === selected?.recording_id && <p role="status">{clinicalResult.entry
+            ? 'Recorded score · ' + text(clinicalResult.entry.score) + ' ' + text(clinicalResult.entry.score_unit) + ' · ' + text(clinicalResult.entry.score_scale)
+            : 'No reviewed score recorded for this recording.'}</p>}
+        </div>
       </div>
     </PanelCard>}
     {tab === 'QC Review' && <PanelCard title="Recording QC and review" subtitle="Compare measured QC evidence and record an inclusion or exclusion decision.">
@@ -359,6 +454,10 @@ export function ResearchWorkbenchScreen() {
           {act('Remove recording correlation', () => setWaveformScope(undefined))}
         </div>}
         <div className={controls}>
+          {select('Compare by', comparisonAxis, setComparisonAxis, <><option value="condition">Experimental phase</option>
+            <option value="visit">Paired pre/post in one phase</option><option value="group">Study groups at one visit</option>
+            <option value="group_time">Study groups on post − pre change</option></>)}
+          {comparisonAxis === 'group' && select('Comparison visit', comparisonVisit, setComparisonVisit, options(['pre', 'post']))}
           {select('Design', design, setDesign, Object.entries(designs).map(([key, value]) => <option key={key} value={key}>{value}</option>))}
           {select('Dependent feature', defaultFeature, (value) => { setFeature(value); setTrajectory(undefined); }, options(workspace.features))}
           {select('Channel family', statChannel, setStatChannel, options([channelsAll, ...workspace.channels]))}
@@ -383,7 +482,7 @@ export function ResearchWorkbenchScreen() {
           const value = await background<Result>('run', { design, feature: defaultFeature, channels: statChannel === channelsAll ? [] : [statChannel],
             conditions: design === 'one_sample_t' ? [] : levels, reference_mean: design === 'one_sample_t' ? Number(reference) : null,
             alpha: Number(alpha), dpi: Number(dpi), hypothesis, intent, correction, missing, correlation,
-            timeline_only: timelineOnly, waveform: waveformScope });
+            timeline_only: timelineOnly, waveform: waveformScope, comparison_axis: comparisonAxis, comparison_visit: comparisonVisit });
           setWorkspace(await command<Workspace>('overview'));
           return value;
         }, loadResult), !workspace.counts.included || (design !== 'descriptive' && !hypothesis.trim()) ||

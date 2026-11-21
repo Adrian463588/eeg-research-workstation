@@ -12,6 +12,8 @@ interface ReviewRow {
   selected: string | null;
   alternatives: { ref: string; path: string; bytes: number }[];
   excluded?: boolean;
+  study_group?: string;
+  visit?: 'pre' | 'post' | '';
 }
 
 interface BatchReview {
@@ -39,11 +41,27 @@ interface BatchResult {
 
 const field = 'min-h-11 w-full rounded-lg border border-[#434754] bg-[#202229] px-3 text-sm text-[#F5F5F6]';
 const button = 'min-h-11 rounded-lg border border-[#434754] bg-[#202229] px-3 text-sm font-medium hover:bg-[#272A34] disabled:opacity-50';
+const folderKey = (row: ReviewRow) => [row.source_name, row.folder.split('/')[0]].filter(Boolean).join(' / ');
 
-export function BatchScreen() {
+interface StudyOverview {
+  signature: string;
+  validated_recordings: number;
+  duration_s: number;
+  channels: string[];
+  source_folders: Record<string, number>;
+  recordings: { recording_id: string; verified: boolean; duration_s?: number; sfreq_hz?: number; channels?: string[]; reason?: string }[];
+  workbooks: { name: string; worksheets: number; interval_rows: number; unique_candidates: number; ambiguous: number;
+    unmatched: number; phases: string[]; reason?: string }[];
+}
+
+export function BatchScreen({ openResearch }: { openResearch?: (batch: string, sources: string[]) => void }) {
   const [source, setSource] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const [review, setReview] = useState<BatchReview | null>(null);
+  const [study, setStudy] = useState<StudyOverview | null>(null);
+  const [scopeFolder, setScopeFolder] = useState('');
+  const [scopeGroup, setScopeGroup] = useState('');
+  const [scopeVisit, setScopeVisit] = useState<ReviewRow['visit']>('');
   const [output, setOutput] = useState('');
   const [preset, setPreset] = useState('research');
   const [seconds, setSeconds] = useState('2');
@@ -63,7 +81,7 @@ export function BatchScreen() {
   const desktop = isTauriRuntime();
   const busy = scanning || working;
 
-  const invalidateReview = () => { setReview(null); setApproved(false); setResult(null); };
+  const invalidateReview = () => { setReview(null); setStudy(null); setApproved(false); setResult(null); };
   const pick = (kind: 'folder' | 'sources' | 'labels') => invokeBackend<string[]>('pick_batch_paths', { kind });
   const showError = (err: unknown) => setError(err instanceof Error ? err.message : String(err));
 
@@ -84,7 +102,9 @@ export function BatchScreen() {
     invalidateReview();
     try {
       const sources = picked.length ? picked : [source.trim().replace(/^['"]|['"]$/g, '')];
-      setReview(await invokeBackend<BatchReview>('scan_batch_sources', { sources }));
+      const inventory = await invokeBackend<BatchReview>('scan_batch_sources', { sources });
+      setReview(inventory);
+      if (inventory.groups.length) await measureStudy(inventory);
     } catch (err) { showError(err); }
     finally { setScanning(false); }
   }
@@ -118,6 +138,20 @@ export function BatchScreen() {
     }
   }
 
+  async function measureStudy(inventory = review) {
+    if (!inventory) return;
+    setWorking(true); setCanceling(false); setError(''); setProgress('Reading research sources…');
+    try {
+      const job = await invokeBackend<JobAccepted>('start_research_job', { request: { action: 'experiment_overview', sources: inventory.sources } });
+      setJobId(job.job_id);
+      const response = await trackJobProgress(job.job_id, (_, message) => setProgress(message)).promise;
+      const value = response.result as unknown as StudyOverview;
+      if (value.signature !== inventory.signature) throw new Error('The source inventory changed. Scan it again.');
+      setStudy(value);
+    } catch (err) { showError(err); }
+    finally { setWorking(false); setJobId(''); setProgress(''); setCanceling(false); }
+  }
+
   async function browseRunFolder(resume: boolean) {
     try {
       const [folder] = await pick('folder');
@@ -128,14 +162,16 @@ export function BatchScreen() {
   }
 
   const ready = Boolean(review?.groups.some((row) => !row.excluded) && review.groups.every((row) =>
-    /^[a-z0-9][a-z0-9_-]{0,31}$/i.test(row.participant) && (row.excluded || row.selected)))
+    /^[a-z0-9][a-z0-9_-]{0,31}$/i.test(row.participant) && (row.excluded || (row.selected &&
+      ((!row.study_group && !row.visit) || (/^[a-z0-9][a-z0-9_-]{0,31}$/.test(row.study_group ?? '') && row.visit))))))
     && Boolean(output && approved) && Number(seconds) >= 1 && Number(seconds) <= 30
     && Number(overlap) >= 0 && Number(overlap) <= 75 && (design !== 'one_sample_t' || reference !== '');
 
   const start = () => {
     if (!ready || !review || busy) return;
     void run({ sources: review.sources, signature: review.signature, output, preset, labels_path: labels,
-      selections: review.groups.map(({ id, participant, selected, excluded }) => ({ id, participant, selected, excluded })),
+      selections: review.groups.map(({ id, participant, selected, excluded, study_group, visit }) =>
+        ({ id, participant, selected, excluded, study_group, visit })),
       epoch_duration_s: Number(seconds), epoch_overlap: Number(overlap) / 100,
       statistics: { design, feature, reference_mean: Number(reference) } });
   };
@@ -183,6 +219,33 @@ export function BatchScreen() {
             }}>Choose {ext} for unresolved pairs</button>)}
           </div>
         )}
+        <div className="grid gap-2 pb-3">
+          <button className={button + ' justify-self-start'} disabled={busy} onClick={() => { void measureStudy(); }}>Measure research overview</button>
+          {study && <div className="grid gap-2 text-sm">
+            <p>{study.validated_recordings} / {study.recordings.length} valid recording headers · {study.channels.length} EEG channel labels · {(study.duration_s / 60).toFixed(1)} acquisition minutes</p>
+            <p className="break-words">{Object.entries(study.source_folders).map(([name, count]) => name + ' · ' + count).join(' | ')}</p>
+            <ul className="divide-y divide-[#30333C]">{study.workbooks.map((book) => <li className="break-words py-2" key={book.name}>
+              {book.name} · {book.worksheets} sheets · {book.interval_rows} remark rows · {book.unique_candidates} unique candidates · {book.ambiguous} ambiguous · {book.unmatched} unmatched
+              {book.reason && <p>{book.reason}</p>}
+            </li>)}</ul>
+          </div>}
+          <p className="text-sm text-[#A5A8B1]">To establish a pair, enter the same participant pseudonym and study group for each reviewed pre/post recording.</p>
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="grid gap-1 text-sm">Source folder<select className={field} disabled={busy} value={scopeFolder} onChange={(e) => setScopeFolder(e.target.value)}>
+              <option value="">Choose a folder</option>{[...new Set(review.groups.map(folderKey))].map((key) => <option value={key} key={key}>{key}</option>)}
+            </select></label>
+            <label className="grid gap-1 text-sm">Folder study group<input className={field} disabled={busy} value={scopeGroup} onChange={(e) => setScopeGroup(e.target.value)} /></label>
+            <label className="grid gap-1 text-sm">Folder visit<select className={field} disabled={busy} value={scopeVisit} onChange={(e) => setScopeVisit(e.target.value as ReviewRow['visit'])}>
+              <option value="">Choose visit</option><option value="pre">Pre</option><option value="post">Post</option>
+            </select></label>
+            <button className={button} disabled={busy || !scopeFolder || !scopeVisit || !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(scopeGroup)}
+              onClick={() => {
+                setReview((current) => current && ({ ...current, groups: current.groups.map((row) =>
+                  folderKey(row) === scopeFolder && !row.excluded ? { ...row, study_group: scopeGroup, visit: scopeVisit } : row) }));
+                setApproved(false);
+              }}>Assign group and visit to folder</button>
+          </div>
+        </div>
         <ul className="divide-y divide-[#30333C]">
           {review.groups.map((row) => <li key={row.id} className="grid items-end gap-2 py-3 text-sm md:grid-cols-[minmax(0,1fr)_minmax(0,10rem)_minmax(0,2fr)_auto]">
             <p className="break-all">{row.id} · {row.source_name && `${row.source_name} · `}{row.folder} · {row.stem}</p>
@@ -194,6 +257,15 @@ export function BatchScreen() {
             </select></label>
             <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={Boolean(row.excluded)} disabled={busy}
               onChange={(e) => amend(row.id, { excluded: e.target.checked })} />Exclude</label>
+            <label>Study group<input className={field} disabled={busy || row.excluded} value={row.study_group ?? ''}
+              onChange={(e) => amend(row.id, { study_group: e.target.value })} /></label>
+            <label>Measurement visit<select className={field} disabled={busy || row.excluded} value={row.visit ?? ''}
+              onChange={(e) => amend(row.id, { visit: e.target.value as ReviewRow['visit'] })}>
+              <option value="">Unassigned</option><option value="pre">Pre</option><option value="post">Post</option>
+            </select></label>
+            {study?.recordings.filter((recording) => recording.recording_id === row.id).map((recording) =>
+              <p key={recording.recording_id} className="break-words">{recording.reason ??
+                [recording.channels?.length + ' ch', recording.sfreq_hz + ' Hz', recording.duration_s?.toFixed(1) + ' s'].join(' · ')}</p>)}
           </li>)}
         </ul>
       </PanelCard>}
@@ -250,6 +322,8 @@ export function BatchScreen() {
         <div className="my-3 flex flex-wrap gap-2">
           <button className={button} type="button" onClick={() => open(false)}>Open output folder</button>
           <button className={button} type="button" onClick={() => open(true)}>Open batch report</button>
+          {openResearch && result.succeeded > 0 && <button className={button} type="button"
+            onClick={() => openResearch(result.path, review?.sources ?? [])}>Continue to Research Workbench</button>}
         </div>
         {result.statistics && <p className="text-sm">Study tests {result.statistics.status.replaceAll('_', ' ')}. {result.statistics.reason}</p>}
         {result.cross_participant_waveform && <p className="text-sm">Cross-participant waveform correlation {result.cross_participant_waveform.status.replaceAll('_', ' ')}. {result.cross_participant_waveform.reason}</p>}

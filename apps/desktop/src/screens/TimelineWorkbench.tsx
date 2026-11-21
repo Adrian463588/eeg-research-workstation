@@ -12,6 +12,7 @@ type Inspection = {
   sheets: Sheet[]; sha256: string; epoch: string | null;
   headings?: { column: string; header: string }[];
   preview?: { row: number; hidden: boolean; cells: Record<string, Cell> }[];
+  eeg32_profile?: { columns: Record<string, string>; last_row: number; interval_count: number; remarks: string[] };
 };
 type Interval = { source_row: number; condition: string; start_s: number; end_s: number; start_sample: number; end_sample: number };
 type Marker = { marker_id: number; sample: number; onset_s: number; code: string; source_type: string };
@@ -98,12 +99,13 @@ function Heatmap({ signal }: { signal: Signal }) {
   </figure>;
 }
 
-export function TimelineWorkbench({ recordings, command, background, task, disabled, refresh, useCorrelation }: {
+export function TimelineWorkbench({ recordings, command, background, task, disabled, refresh, useCorrelation, sources }: {
   recordings: Recording[]; command: Work; background: Work; disabled: boolean;
+  sources?: string[];
   task: <T,>(run: () => Promise<T>, receive: (value: T) => void) => Promise<void>;
   refresh: () => Promise<void>; useCorrelation: (scope: Row) => void;
 }) {
-  const [paths, setPaths] = useState('');
+  const [paths, setPaths] = useState(sources?.join('\n') ?? '');
   const [projects, setProjects] = useState<Project[]>([]);
   const [workbookIndex, setWorkbookIndex] = useState('');
   const [inspection, setInspection] = useState<Inspection>();
@@ -191,6 +193,14 @@ export function TimelineWorkbench({ recordings, command, background, task, disab
       if (value.status === 'VERIFIED') { setApproved(value.intervals); setSignal(undefined); }
     });
   }
+  function useEeg32Profile() {
+    const profile = inspection?.eeg32_profile;
+    if (!profile) return;
+    setColumns(profile.columns); setLastRow(String(profile.last_row)); setCached(true);
+    setBasis('samples'); setSampleBasis('relative_one'); setEnding('duration'); setDurationUnit('samples');
+    setOffset('0'); setTimingEvidence(''); setAnchors(''); setDrift(false); setPreview(undefined);
+    setLabels(profile.remarks.map((remark) => remark + ' = ' + remark).join('\n'));
+  }
   const signalRequest = { recording_id: recordingId, scope, method, condition: scope === 'condition' ? scopeValue : undefined,
     source_row: scope === 'interval' ? Number(scopeValue) : undefined, candidate_index: scope === 'epoch' ? Number(scopeValue) : undefined };
   const scopeMissing = !active || (scope !== 'whole' && !scopeValue.trim());
@@ -269,7 +279,8 @@ export function TimelineWorkbench({ recordings, command, background, task, disab
           {input('Last source row', lastRow, change(setLastRow))}
           {columns.participant && input('Participant key', participantKey, change(setParticipantKey))}
           {columns.session && input('Session key', sessionKey, change(setSessionKey))}
-          {ending !== 'end' && select('Numeric duration unit', durationUnit, change(setDurationUnit), [option('seconds'), option('excel_days')])}
+          {ending !== 'end' && select('Numeric duration unit', durationUnit, change(setDurationUnit), [option('seconds'), option('excel_days'), option('samples')])}
+          {inspection?.eeg32_profile && act('Use EEG32 sample positions (' + inspection.eeg32_profile.interval_count + ' remarks)', useEeg32Profile)}
           {checkbox('Include hidden sheet or rows', hidden, (value) => { setHidden(value); setPreview(undefined); })}
         </div>
         <label className={stack}>Condition dictionary · original label = approved condition

@@ -29,6 +29,11 @@ FEATURE_METADATA = set(ROW_KEYS) | {"channel", "protocol_stage", "condition", "w
 LABELS_REQUIRED = "BLOCKED — LABELS REQUIRED"
 
 
+def preprocessing_signature(manifest):
+    return {key: manifest.get(key) for key in ("pipeline_version", "effective_passband_hz",
+                                              "notch_applied_hz", "reference_applied", "config")}
+
+
 def _aggregate_epoch_features(rec: dict[str, Any], channels: list[str], epoch_count: int) -> pd.DataFrame:
     rows = pd.read_parquet(rec["parquet_path"])
     part_id, rec_id = str(rec["participant_id"]), str(rec["recording_id"])
@@ -46,7 +51,7 @@ def _aggregate_epoch_features(rec: dict[str, Any], channels: list[str], epoch_co
     wide.columns = [f"{channel}__{feature}" for feature, channel in wide.columns]
     wide = wide.fillna(0.0).reset_index()
     return wide.assign(participant_id=part_id, session_id=str(rec.get("session_id") or f"ses-{part_id}"),
-                       recording_id=rec_id, label=int(rec["label"]))
+                       recording_id=rec_id, label=rec["epoch_labels"] if "epoch_labels" in rec else int(rec["label"]))
 
 
 def dataset_digest(features_path: Path, tensor_path: Path) -> str:
@@ -64,6 +69,7 @@ def build_dataset_snapshot(
     split_strategy: str = "loso",
     group_before_windowing: bool = True,
     k_folds: int = 5,
+    phase_labels: list[str] | None = None,
 ) -> dict[str, Any]:
     """Assemble versioned ML/DL snapshot and strictly group subjects BEFORE window splits."""
     if not group_before_windowing:
@@ -74,7 +80,9 @@ def build_dataset_snapshot(
         raise ValueError("Cannot build dataset snapshot from empty records list.")
     if split_strategy not in {"loso", "group_kfold"} or (split_strategy == "group_kfold" and int(k_folds) < 2):
         raise ValueError("Choose LOSO or Group K-Fold with at least two folds.")
-    if any(rec.get("label") not in (0, 1) for rec in records):
+    if phase_labels is not None and (len(phase_labels) != 2 or len(set(phase_labels)) != 2 or any(not label for label in phase_labels)):
+        raise ValueError("Select two distinct approved experimental phases.")
+    if phase_labels is None and any(rec.get("label") not in (0, 1) or "epoch_labels" in rec for rec in records):
         raise LeakageGuardError(LABELS_REQUIRED)
     labels_by_subject: dict[str, int] = {}
     recording_ids: set[str] = set()
@@ -91,14 +99,18 @@ def build_dataset_snapshot(
     for rec in records:
         part_id = str(rec["participant_id"])
         rec_id = str(rec["recording_id"])
-        label = int(rec["label"])
-        if rec_id in recording_ids or labels_by_subject.setdefault(part_id, label) != label:
+        label = rec.get("label")
+        if rec_id in recording_ids or (phase_labels is None and labels_by_subject.setdefault(part_id, label) != label):
             raise LeakageGuardError("Duplicate recording or conflicting classification labels for one participant.")
         recording_ids.add(rec_id)
         tensor_path = Path(rec["epochs_npy_path"])
         tensor = np.load(tensor_path, mmap_mode="r")
         if tensor.ndim != 3 or not all(tensor.shape) or not np.isfinite(tensor).all():
             raise ValueError("Missing or invalid cleaned epoch tensor.")
+        if phase_labels is not None:
+            epoch_labels = rec.get("epoch_labels")
+            if not isinstance(epoch_labels, list) or len(epoch_labels) != tensor.shape[0] or not set(epoch_labels).issubset({0, 1}):
+                raise LeakageGuardError("Verified phase labels must correspond to each selected epoch.")
         if tensor_chunks and tensor.shape[1:] != tensor_chunks[0].shape[1:]:
             raise ValueError("Recordings must have matching channel counts and epoch lengths.")
 
@@ -113,8 +125,7 @@ def build_dataset_snapshot(
         if channel_names_ref is not None and (channels != channel_names_ref or sfreq != sfreq_ref):
             raise ValueError("Recordings must have matching channel order and sampling rates.")
         channel_names_ref, sfreq_ref = channels, sfreq
-        processing = {key: prep_meta.get(key) for key in ("pipeline_version", "effective_passband_hz",
-                      "notch_applied_hz", "reference_applied", "config")}
+        processing = preprocessing_signature(prep_meta)
         if processing not in preprocessing:
             preprocessing.append(processing)
         wide_df = _aggregate_epoch_features(rec, channels, tensor.shape[0])
@@ -190,6 +201,8 @@ def build_dataset_snapshot(
         "folds": folds,
         "class_balance": {str(k): int(v) for k, v in all_df["label"].value_counts().items()},
     }
+    if phase_labels is not None:
+        manifest.update(target="verified_experimental_phase", label_map=dict(enumerate(phase_labels)))
     manifest_path = out_dir / "dataset_manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return {
@@ -210,7 +223,8 @@ def audit_folds(manifest: dict[str, Any], rows: pd.DataFrame) -> dict[str, Any]:
                      and manifest.get("split_strategy") in {"loso", "group_kfold"}
                      and not rows[ROW_KEYS].isna().any().any()
                      and not rows.duplicated(["recording_id", "epoch_index"]).any()
-                     and rows.groupby("participant_id")["label"].nunique().eq(1).all()
+                     and (manifest.get("target") == "verified_experimental_phase"
+                          or rows.groupby("participant_id")["label"].nunique().eq(1).all())
                      and set(rows["label"]) == {0, 1})
     coverage = np.zeros(n_rows, dtype=np.int64)
     shared_subjects = 0

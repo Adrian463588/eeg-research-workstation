@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from .batch_sources import local_path
-from .dataset import LABELS_REQUIRED
+from .dataset import LABELS_REQUIRED, preprocessing_signature
 from .importer import compute_sha256
 from .research_store import read_json, write_json
 
@@ -71,12 +71,13 @@ def export_unlabeled(workspace, destination, progress=None):
                 "feature_columns": feature_names, "feature_rows": len(frame), "rejected_epochs": row["rejected_epochs"],
                 "preprocessing_manifest_sha256": record["artifacts"]["preprocessing_manifest.json"],
                 "source_features_sha256": record["artifacts"]["features.parquet"],
+                "preprocessing": preprocessing_signature(prep),
                 "features_table_path": features_rel, "epochs_tensor_path": tensor_rel,
                 "sha256": {tensor_rel: tensor_sha, features_rel: compute_sha256(stage / features_rel)},
             })
         manifest_path = stage / "dataset_manifest.json"
         write_json(manifest_path, {
-            "schema_version": 1, "supervision_status": LABELS_REQUIRED,
+            "schema_version": 2, "supervision_status": LABELS_REQUIRED,
             "batch_manifest_sha256": workspace.config["source_hashes"]["batch"],
             "review_log_max_id": max(entry["id"] for entry in journal),
             "privacy": "local_only_pseudonymized_signal_data",

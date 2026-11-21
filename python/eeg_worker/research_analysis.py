@@ -51,6 +51,8 @@ def make_plan(request, overview):
     reference = request.get("reference_mean")
     levels = request.get("conditions", [])
     hypothesis = request.get("hypothesis", "").strip()
+    axis = request.get("comparison_axis", "condition")
+    visit = request.get("comparison_visit")
     if feature not in overview["features"] or not set(channels).issubset(overview["channels"]):
         raise ValueError("Choose a measured feature and channel coverage from the verified cohort.")
     if (design not in _DESIGNS or correction not in {"holm", "fdr_bh"} or not 0 < alpha < 1
@@ -63,11 +65,19 @@ def make_plan(request, overview):
         raise ValueError("State the prespecified hypothesis or exploratory question for inference.")
     if design == "one_sample_t" and (reference is None or not math.isfinite(float(reference))):
         raise ValueError("Enter a finite prespecified reference mean.")
+    if axis not in {"condition", "visit", "group", "group_time"}:
+        raise ValueError("Unknown participant-level comparison axis.")
+    if axis != "condition" and (len(levels) != 1 or design in {"descriptive", "one_sample_t"}
+            or axis == "visit" and design != "paired_t"
+            or axis in {"group", "group_time"} and design not in {"welch_t", "one_way_anova", "welch_anova"}
+            or axis == "group" and visit not in {"pre", "post"}):
+        raise ValueError("Select one phase and a compatible design. Use paired t for pre/post or a between-group test for group comparisons.")
     return {"feature": feature, "unit": feature_unit(feature), "channels": sorted(set(channels)), "design": design,
             "conditions": levels, "reference_mean": float(reference) if reference is not None else None,
             "alpha": alpha, "dpi": dpi, "correlation": correlation, "correction": correction, "intent": intent,
             "missing": missing, "hypothesis": hypothesis, "seed": 42,
-            "timeline_only": bool(request.get("timeline_only")), "waveform": request.get("waveform"),
+            "timeline_only": axis != "condition" or bool(request.get("timeline_only")), "waveform": request.get("waveform"),
+            "comparison_axis": axis, "comparison_visit": visit,
             "covariates": request.get("covariates") or [], "factors": request.get("factors") or [],
             "unit_of_analysis": "participant", "aggregation": "Mean within each recording and condition, then equally weighted recording means within participant and condition."}
 
@@ -173,6 +183,36 @@ def _infer(plan, values, expected, unmapped):
     return results
 
 
+def _comparison(plan, tidy, included):
+    """Map reviewed phase means to visits, groups, or each participant's paired change."""
+    axis = plan["comparison_axis"]
+    metadata = pd.DataFrame([{key: rec.get(key) for key in ("recording_id", "study_group", "visit")}
+                             for rec in included])
+    if axis == "group":
+        metadata = metadata[metadata.visit.eq(plan["comparison_visit"]) | metadata.visit.isna()]
+    joined = tidy.merge(metadata, on="recording_id", how="inner", validate="many_to_one")
+    invalid = metadata.loc[metadata["study_group"].isna() | ~metadata["visit"].isin(["pre", "post"]), "recording_id"].tolist()
+    valid = joined[joined["study_group"].notna() & joined["visit"].isin(["pre", "post"])]
+    valid = valid.groupby(["participant_id", "channel", "study_group", "visit"], as_index=False).agg(
+        value=("value", "mean"), n_retained_windows=("value", "count"))
+    if axis == "group_time":
+        index = ["participant_id", "channel", "study_group"]
+        pre = valid[valid.visit.eq("pre")].drop(columns="visit")
+        post = valid[valid.visit.eq("post")].drop(columns="visit")
+        wide = pre.merge(post, on=index, suffixes=("_pre", "_post"), validate="one_to_one")
+        summary = wide.assign(value=wide.value_post - wide.value_pre,
+                              n_retained_windows=wide.n_retained_windows_pre + wide.n_retained_windows_post)
+    else:
+        summary = valid
+    key = "visit" if axis == "visit" else "study_group"
+    levels = ["pre", "post"] if axis == "visit" else sorted(metadata["study_group"].dropna().unique())
+    values = summary.rename(columns={key: "condition"})[
+        ["participant_id", "channel", "condition", "value", "n_retained_windows"]]
+    selected = set(metadata["recording_id"])
+    expected = {rec["participant_id"] for rec in included if rec["recording_id"] in selected}
+    return values, levels, invalid, expected, selected
+
+
 def analyze(workspace, request, progress=None):
     log = workspace.log()
     checkpoint = request.get("review_log_max_id")
@@ -241,12 +281,21 @@ def analyze(workspace, request, progress=None):
     participants = per_record.groupby(["participant_id", "channel", "condition"], as_index=False).agg(
         value=("value", "mean"), n_retained_windows=("n_retained_windows", "sum"))
     expected = {r["participant_id"] for r in included}
+    infer_plan = plan
+    if plan["comparison_axis"] != "condition":
+        participants, levels, invalid, expected, selected = _comparison(plan, tidy, included)
+        unmapped = sorted((set(unmapped) & selected) | set(invalid))
+        infer_plan = {**plan, "conditions": levels}
+        if plan["comparison_axis"] == "group_time":
+            plan["aggregation"] = "Within each reviewed phase, mean across retained windows per visit, then participant post minus pre. Between-group tests operate on participant change scores."
+        else:
+            plan["aggregation"] = "Mean retained phase feature within each reviewed participant, group and measurement visit."
     if plan["design"] not in {"descriptive", "one_sample_t"} and not plan["conditions"]:
         unmapped = [r["recording_id"] for r in included]
     if plan["design"] == "one_sample_t" and not plan["timeline_only"]:
         reviewed = {r["recording_id"] for r in rows}
         unmapped = sorted({r["recording_id"] for r in included} - reviewed)
-    results = _infer(plan, participants, expected, unmapped)
+    results = _infer(infer_plan, participants, expected, unmapped)
     overview["counts"]["analyzed"] = participants.loc[participants["value"].notna(), "participant_id"].nunique()
     summarizing = participants.rename(columns={"value": feature})
     desc = describe_features(summarizing, ["channel", "condition"], [feature])

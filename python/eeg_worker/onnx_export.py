@@ -16,6 +16,7 @@ from skl2onnx import convert_sklearn
 from skl2onnx.common.data_types import FloatTensorType
 
 from .constants import PIPELINE_VERSION, RESEARCH_DISCLAIMER
+from .importer import compute_sha256
 from .trainer import CleanEEGNet
 
 
@@ -65,6 +66,7 @@ def export_model_and_verify_parity(
             str(onnx_path),
             opset_version=18,
             dynamo=True,
+            external_data=False,
             input_names=["eeg_epoch"],
             output_names=["logits"],
             dynamic_shapes={"x": {0: torch.export.Dim("batch", min=1, max=256)}},
@@ -100,12 +102,16 @@ def export_model_and_verify_parity(
         "channel_order": meta["channel_order"],
         "sfreq_hz": meta["sfreq_hz"],
         "epoch_samples": meta["epoch_samples"],
+        "model_sha256": compute_sha256(onnx_path),
+        "feature_columns": meta["feature_columns"],
+        "training_dataset_sha256": meta["loso_metrics"]["dataset_sha256"],
         "filters": {"l_freq": passband[0], "h_freq": passband[1], "notch_hz": shared.get("notch_applied_hz")}
         if passband else None,
         "reref_method": shared.get("reference_applied"),
         "training_preprocessing": preprocessing,
         "scaler": meta["scaler"],
         "label_map": meta["label_map"],
+        "target": meta.get("target", "participant_classification"),
         "qc_thresholds": {"min_std_uv": 0.1, "max_abs_uv": 500.0, "max_nan_count": 0},
         "abstain_rule": {
             "reject_on_channel_mismatch": True,

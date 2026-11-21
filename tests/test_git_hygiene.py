@@ -31,8 +31,11 @@ def repo(tmp_path):
 def test_staged_guard_rejects_case_insensitive_raw_archives_and_sensitive_env(repo):
     root, git, scan = repo
     assert scan("--staged").returncode == 0
-    for name in ("research-qa-demofile.BDF", "research-qa-archive.7Z", ".env.local"):
-        (root / name).write_text("harmless test fixture", encoding="utf-8")
+    for name in ("research-qa-demofile.BDF", "research-qa-archive.7Z", ".env.local",
+                 "output/research-output-test/timeline_mapping.csv", "external-predictions-test/predictions.csv", "epochs.npy"):
+        test_file = root / name
+        test_file.parent.mkdir(parents=True, exist_ok=True)
+        test_file.write_text("harmless test fixture", encoding="utf-8")
         git("add", "--", name)
         result = scan("--staged")
         assert result.returncode == 1

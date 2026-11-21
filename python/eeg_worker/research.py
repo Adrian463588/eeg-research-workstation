@@ -117,6 +117,10 @@ def _share(workspace, request, path, manifest, digest):
 
 def execute(request, progress=None):
     action = request["action"]
+    if action == "experiment_overview":
+        from .experiment import overview
+
+        return overview(request["sources"], progress)
     if action in {"timeline_discover", "timeline_workbook"}:
         from .timeline_workbook import discover, inspect_workbook
 
@@ -132,6 +136,8 @@ def execute(request, progress=None):
         return workspace.overview()
     if action == "metadata":
         return workspace.metadata(request)
+    if action == "clinical_score":
+        return workspace.clinical_score(request)
     if action == "qc":
         return workspace.qc(request)
     if action == "qc_many":
@@ -144,6 +150,18 @@ def execute(request, progress=None):
         from .research_dataset import export_unlabeled
 
         return export_unlabeled(workspace, request["destination"], progress)
+    if action == "experiment_export":
+        from .experiment_export import export_experiment
+
+        return export_experiment(workspace, request, progress)
+    if action == "external_predict":
+        from .external_validation import predict_external
+
+        return predict_external(workspace, request, progress)
+    if action == "experiment_training_dataset":
+        from .experiment_training import phase_snapshot
+
+        return phase_snapshot(workspace, request, progress)
     if action in {"timeline_markers", "timeline_review", "timeline_open", "timeline_candidates"}:
         from .timeline import (
             active_timelines,

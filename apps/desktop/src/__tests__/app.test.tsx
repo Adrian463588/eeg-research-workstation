@@ -831,6 +831,15 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
           ],
         };
       }
+      if (cmd === 'start_research_job') return { job_id: 'job-measure', status: 'queued' };
+      if (cmd === 'get_job_status' && args?.jobId === 'job-measure') return {
+        job_id: 'job-measure', kind: 'research', status: 'completed',
+        outcome: { job_id: 'job-measure', status: 'completed', artifact_ids: [], result: {
+          signature: 'sig-cohort-1', validated_recordings: 1, duration_s: 12, channels: ['Cz'],
+          source_folders: { Study: 1 }, recordings: [{ recording_id: 'rec-0001', verified: true, sfreq_hz: 200, duration_s: 12, channels: ['Cz'] }],
+          workbooks: [],
+        } },
+      };
       if (cmd === 'start_batch_job') return { job_id: 'job-batch-1', status: 'queued' };
       if (cmd === 'get_job_status') {
         return {
@@ -871,6 +880,7 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     await user.click(screen.getByRole('button', { name: /scan sources/i }));
 
     await waitFor(() => expect(screen.getByText(/review recording sources/i)).toBeInTheDocument());
+    expect(await screen.findByText(/1 \/ 1 valid recording headers/i)).toBeInTheDocument();
     expect(screen.getByText(/1 nested archive entries skipped/i)).toBeInTheDocument();
 
     const runBtn = screen.getByRole('button', { name: /run approved batch/i });

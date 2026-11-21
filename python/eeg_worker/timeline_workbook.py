@@ -202,5 +202,24 @@ def open_source(request):
 def inspect_workbook(request):
     with open_source(request) as (book, digest):
         sheet = request.get("sheet")
-        return {"sha256": digest, "epoch": book.epoch, "sheets": book.sheets(),
-                **(book.inspect(sheet, int(request.get("header_row", 1)), bool(request.get("use_cached"))) if sheet else {})}
+        result = {"sha256": digest, "epoch": book.epoch, "sheets": book.sheets()}
+        if sheet:
+            header = int(request.get("header_row", 1))
+            details = book.inspect(sheet, header, bool(request.get("use_cached")))
+            result.update(details)
+            fields = {"condition": "remark", "start": "position (data points)", "duration": "size (data points)",
+                      "sample_rate": "fs", "duration_check": "duration (seconds)"}
+            matches = {field: [entry["column"] for entry in details["headings"]
+                              if entry["header"].strip().casefold() == title] for field, title in fields.items()}
+            if all(len(columns) == 1 for columns in matches.values()):
+                from openpyxl.utils import column_index_from_string
+
+                remark_col = column_index_from_string(matches["condition"][0])
+                remarks = [(row, cell_text(book.cell(sheet, row, remark_col, True)["value"]).strip())
+                           for row in range(header + 1, book.size(sheet)[0] + 1)]
+                entered = [(row, note) for row, note in remarks if note]
+                if entered:
+                    result["eeg32_profile"] = {"columns": {field: columns[0] for field, columns in matches.items()},
+                                               "last_row": entered[-1][0], "interval_count": len(entered),
+                                               "remarks": sorted({note for _, note in entered})}
+        return result

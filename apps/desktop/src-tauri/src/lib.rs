@@ -251,7 +251,7 @@ async fn pick_batch_paths(kind: String) -> Result<Vec<String>, String> {
         "research_metadata" => dialog.add_filter("Study metadata", &["csv", "tsv", "xlsx"]).pick_file().await.into_iter().collect(),
         "timeline_sources" => dialog.add_filter("EEG projects and timeline workbooks", &["zip", "rar", "edf", "bdf", "fif", "xlsx", "xls", "csv", "tsv"])
             .pick_files().await.unwrap_or_default(),
-        "sources" => dialog.add_filter("EEG recordings and archives", &["edf", "bdf", "fif", "zip", "rar"])
+        "sources" => dialog.add_filter("EEG recordings, archives and workbooks", &["edf", "bdf", "fif", "zip", "rar", "xlsx"])
             .pick_files().await.unwrap_or_default(),
         _ => return Err("Unknown batch picker type.".into()),
     };
@@ -299,7 +299,7 @@ async fn start_batch_job(app: tauri::AppHandle, state: tauri::State<'_, AppState
 #[tauri::command]
 async fn research_command(request: Value) -> Result<Value, String> {
     let action = request["action"].as_str().unwrap_or_default();
-    if !matches!(action, "overview" | "metadata" | "qc" | "qc_many" | "catalog" | "trajectory" |
+    if !matches!(action, "overview" | "metadata" | "clinical_score" | "qc" | "qc_many" | "catalog" | "trajectory" |
         "result" | "figure" | "table" | "review_report" | "timeline_workbook" | "timeline_markers" |
         "timeline_review" | "timeline_open" | "timeline_candidates") {
         return Err("Unknown interactive research action.".into());
@@ -314,13 +314,19 @@ async fn research_command(request: Value) -> Result<Value, String> {
 }
 
 #[tauri::command]
-async fn start_research_job(app: tauri::AppHandle, state: tauri::State<'_, AppState>, request: Value) -> Result<JobAccepted, String> {
-    if !matches!(request["action"].as_str(), Some("create" | "run" | "share" | "dataset_unlabeled" | "timeline_discover" |
-        "timeline_signal" | "timeline_segments")) {
+async fn start_research_job(app: tauri::AppHandle, state: tauri::State<'_, AppState>, mut request: Value) -> Result<JobAccepted, String> {
+    if !matches!(request["action"].as_str(), Some("create" | "run" | "share" | "dataset_unlabeled" | "experiment_overview"
+        | "experiment_export" | "external_predict" | "experiment_training_dataset" | "timeline_discover" | "timeline_signal" | "timeline_segments")) {
         return Err("Unknown background research action.".into());
     }
     let root = workspace_root();
     Ok(spawn_background_job(app, Arc::clone(&state.jobs), "research", move |id, cancel, emit| {
+        let dataset = (request["action"].as_str() == Some("experiment_training_dataset")).then(|| {
+            root.join("data").join("datasets").join(format!("snapshot-{:020}-{id}", unix_ms()))
+        });
+        if let Some(folder) = &dataset {
+            request["output"] = json!(folder.to_string_lossy());
+        }
         let path = batch_request_file(&root, id, &request).map_err(|err| ("RESEARCH_IO".into(), err))?;
         let result = make_runner(&root).run_subcommand_with_events(
             &["research-command", "--request", &path.to_string_lossy()], Duration::from_secs(7_200), cancel,
@@ -329,7 +335,13 @@ async fn start_research_job(app: tauri::AppHandle, state: tauri::State<'_, AppSt
                 event["message"].as_str().unwrap_or("Processing reviewed EEG evidence")),
         );
         let _ = fs::remove_file(path);
-        result.map(|value| (value, vec![], json!({}))).map_err(map_sidecar_err)
+        let value = result.map_err(map_sidecar_err)?;
+        if let Some(folder) = dataset {
+            fs::write(folder.join("outcome.tmp"), value.to_string())
+                .and_then(|_| fs::rename(folder.join("outcome.tmp"), folder.join("outcome.json")))
+                .map_err(|err| ("DATASET_IO".into(), err.to_string()))?;
+        }
+        Ok((value, vec![], json!({})))
     }))
 }
 

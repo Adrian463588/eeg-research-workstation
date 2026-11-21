@@ -51,18 +51,22 @@ def _normalize(value):
     return unicodedata.normalize("NFC", cell_text(value)).strip().casefold()
 
 
+def acquisition_tokens(value):
+    return set(re.findall(r"(?<!\d)\d{5,12}(?!\d)", _normalize(value)))
+
+
 def candidates(workspace, value):
     key = _normalize(value)
     if not key:
         return []
-    acquisition_tokens = set(re.findall(r"(?<!\w)\d{5,12}(?!\w)", key))
+    tokens = acquisition_tokens(key)
     found = []
     for record in workspace.records.values():
         name = PurePosixPath(record.get("source_folder_note", "")).name
         stem = _normalize(PurePosixPath(str(record.get("source", "")).partition(":")[2]).stem)
         options = (record["participant_id"], record["recording_id"], name, stem)
         exact = key in {_normalize(option) for option in options if option}
-        if exact or stem in acquisition_tokens:
+        if exact or stem in tokens:
             found.append({**{field: record[field] for field in KEYS},
                           "match_basis": "EXACT_RECORDING_KEY" if exact else "EXACT_ACQUISITION_TOKEN"})
     return found
@@ -85,7 +89,8 @@ def _source_rows(book, payload):
     if any(not requested.get(key) for key in required):
         raise ValueError("Map the condition, start and required boundary column.")
     fields = {key: column_index_from_string(value) for key, value in requested.items()
-              if value and key in {"condition", "start", "end", "duration", "marker", "participant", "session"}}
+              if value and key in {"condition", "start", "end", "duration", "marker", "participant", "session",
+                                   "sample_rate", "duration_check"}}
     if any(value > n_columns for value in fields.values()) or len(fields) != len(set(fields.values())):
         raise ValueError("Each source role must use a distinct existing workbook column.")
     if "participant" in fields and not str(payload.get("participant_key", "")).strip():
@@ -113,6 +118,23 @@ def _source_rows(book, payload):
     return policy, rows
 
 
+def _duration(payload, values, rate):
+    unit = payload.get("duration_unit", "seconds")
+    if unit != "samples":
+        return seconds(values.get("duration"), unit)
+    count = values.get("duration")
+    if type(count) not in {int, float, str} or not re.fullmatch(r"\d+(?:\.0+)?", str(count).strip()):
+        raise ValueError("Sample lengths must be positive integers.")
+    if present(values.get("sample_rate")) and seconds(values["sample_rate"], "seconds") != rate:
+        raise ValueError("WORKBOOK_RATE_CONFLICT: workbook and recording sampling rates differ.")
+    if "sample_rate" in values and not present(values["sample_rate"]):
+        raise ValueError("WORKBOOK_RATE_MISSING: the mapped sampling-rate cell is empty.")
+    length = float(count) / rate
+    if "duration_check" in values and abs(seconds(values["duration_check"], "seconds") - length) > 0.5 / rate:
+        raise ValueError("WORKBOOK_DURATION_CONFLICT: duration and sample length disagree.")
+    return length
+
+
 def _map_rows(payload, source_rows, policy, record, observed, qc, convert):
     conditions = payload.get("labels", {})
     if not isinstance(conditions, dict) or any(not k or not isinstance(v, str) or len(v) > 80 for k, v in conditions.items()):
@@ -131,8 +153,7 @@ def _map_rows(payload, source_rows, policy, record, observed, qc, convert):
             if policy == "end":
                 right = convert(values["end"])
             elif policy == "duration" or index + 1 == len(source_rows):
-                delta = values.get("duration")
-                right = left + seconds(delta, payload.get("duration_unit", "seconds"))
+                right = left + _duration(payload, values, observed["sfreq"])
             else:
                 right = convert(source_rows[index + 1][2]["start"])
             if right <= left:
@@ -146,12 +167,19 @@ def _map_rows(payload, source_rows, policy, record, observed, qc, convert):
             results.append({**{key: record[key] for key in KEYS}, "condition": condition, "source_row": row,
                             "original_label": label, "marker_code": cell_text(values.get("marker")),
                             "marker_source": "SPREADSHEET_TIMESTAMP" if present(values.get("marker")) else None,
+                            "timing_source": "WORKBOOK_CACHED_FORMULA" if any(cells[k]["cached"] for k in ("start", "duration") if k in cells)
+                            else "WORKBOOK_CELL",
                             "source_cells": {role: {**cell, "value": cell_text(cell["value"])} for role, cell in cells.items()},
                             "start_s": start_sample / observed["sfreq"], "end_s": end_sample / observed["sfreq"],
                             "start_sample": start_sample, "end_sample": end_sample})
         except (TypeError, ValueError) as error:
             problems.append({"row": row, "reason": str(error)})
     results.sort(key=lambda row: row["start_sample"])
+    repetition = {}
+    for sequence, row in enumerate(results, 1):
+        condition = row["condition"]
+        repetition[condition] = repetition.get(condition, 0) + 1
+        row.update(sequence=sequence, repetition=repetition[condition])
     gaps = 0
     last = 0
     for row in results:
@@ -174,6 +202,10 @@ def review_alignment(workspace, request):
     with open_source(payload) as (book, digest):
         policy, rows = _source_rows(book, payload)
         raw_labels = sorted({cell_text(values["condition"]).strip() for _, _, values in rows})
+        labels = payload.get("labels", {})
+        excluded = [{"source_row": number, "original_label": label}
+                    for number, _, values in rows if isinstance(labels, dict)
+                    and (label := cell_text(values["condition"]).strip()) in labels and labels[label] == ""]
         settings = payload["timing"]
         source_identity = _normalize(payload.get("participant_key") or payload["sheet"])
         try:
@@ -199,7 +231,8 @@ def review_alignment(workspace, request):
         token = signature_of([workspace.config["source_hashes"], observed["source_sha256"], digest, expected, payload])
         review = {"status": "REVIEW_REQUIRED" if problems else "READY_FOR_REVIEW", "token": token,
                   "sheet": payload["sheet"], "workbook_sha256": digest, "date_system": book.epoch,
-                  "source_labels": raw_labels, "source_rows": len(rows), "gap_count": gaps, "qc": qc,
+                  "source_labels": raw_labels, "source_rows": len(rows), "excluded_rows": excluded,
+                  "gap_count": gaps, "qc": qc,
                   "errors": problems[:100], "error_count": len(problems), "interval_count": len(intervals),
                   "intervals": [{k: v for k, v in row.items() if k != "source_cells"} for row in intervals[:500]],
                   "recording_id": rec, "observed_marker_count": len(observed["markers"]),
@@ -220,7 +253,8 @@ def review_alignment(workspace, request):
     for row in intervals:
         row.update(source=reason, score=None, timing_basis=settings["basis"], source_workbook_hash=digest, verification_status="VERIFIED")
     entry = workspace.append("timeline", rec, actor,
-                             {"intervals": intervals, "workbook_sha256": digest, "sheet": review["sheet"], "date_system": book.epoch,
+                             {"intervals": intervals, "excluded_rows": excluded, "workbook_sha256": digest,
+                              "sheet": review["sheet"], "date_system": book.epoch,
                               "mapping": payload, "qc": qc, "gap_count": gaps, "reason": reason, "signature": token,
                               "source_identity": source_identity,
                               "recording_sha256": observed["source_sha256"]}, expected_previous=expected)

@@ -71,7 +71,8 @@ def _load_batch(root: Path) -> tuple[dict, dict, Path]:
             or len(set(ids)) != len(ids) or set(ids) != set(status_by_id)
             or len({r["source_hash"] for r in records}) != len(records)):
         raise ValueError("Batch acquisition identities or completion counts disagree.")
-    if any(any(record[key] != status_by_id[record["recording_id"]][key] for key in KEYS) for record in records):
+    if any(any(record.get(key) != status_by_id[record["recording_id"]].get(key)
+               for key in (*KEYS, "study_group", "visit")) for record in records):
         raise ValueError("Batch participant or session identity differs from cohort provenance.")
     return manifest, dataset, dataset_path
 
@@ -171,6 +172,8 @@ class ResearchWorkspace:
                 seconds += max(0, right - max(left, end))
                 end = max(end, right)
             rows.append({**{key: record[key] for key in KEYS}, "channels": record["feature_channels"],
+                         "study_group": record.get("study_group"), "visit": record.get("visit"),
+                         "approved_intervals": len(timelines[rec]["payload"]["intervals"]) if rec in timelines else 0,
                          "sfreq_hz": record["sfreq_hz"], "duration_s": record["duration_s"], "retained_s": round(seconds, 6),
                          "retained_epochs": record["retained_epochs"], "rejected_epochs": record["rejected_epochs"],
                          "bad_channels": qc["bad_channels"], "qc_passed": qc["qc_passed"],
@@ -266,6 +269,25 @@ class ResearchWorkspace:
             self.append("metadata", sha, request["actor"], {"rows": matched, "columns": mapping, "unmatched": unmatched})
             preview["approved"] = True
         return preview
+
+    def clinical_score(self, request):
+        rec = request["recording_id"]
+        if rec not in self.records:
+            raise ValueError("Choose a verified recording for this score.")
+        fields = ("score", "score_unit", "score_scale", "scale_direction", "source")
+        if not any(key in request for key in fields):
+            previous = [event for event in self.log("clinical_score") if event["subject"] == rec]
+            return {"entry": previous[-1]["payload"] if previous else None}
+        record = self.records[rec]
+        key = tuple(record[field] for field in KEYS)
+        manual = {field: _review_text(str(request.get(field, "")), field.replace("_", " "), 100) for field in fields}
+        mapping = {field: field for field in (*KEYS, "condition", "start_s", "end_s", "timing_basis", "timezone", *fields)}
+        rows, issues = _join_rows({key: record}, [{**dict(zip(KEYS, key, strict=True)), **manual}], mapping)
+        if issues:
+            raise ValueError(issues[0]["reason"])
+        entry = {field: rows[0][field] for field in (*KEYS, *fields)}
+        self.append("clinical_score", rec, request["actor"], entry)
+        return {"entry": entry}
 
 
 def _read_table(file):

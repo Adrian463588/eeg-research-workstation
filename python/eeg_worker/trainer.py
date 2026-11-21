@@ -31,6 +31,7 @@ from .dataset import (
     dataset_digest,
     validate_training_classes,
 )
+from .importer import compute_sha256
 
 
 class CleanEEGNet(nn.Module):
@@ -194,6 +195,14 @@ def train_model(
     df = pd.read_parquet(features_path)
     if not audit_folds(manifest, df)["leakage_free"]:
         raise LeakageGuardError("Saved folds do not match the participant-disjoint dataset rows.")
+    if manifest.get("target") == "verified_experimental_phase":
+        ledger = parent / "phase_provenance.parquet"
+        if not ledger.is_file() or compute_sha256(ledger) != manifest.get("phase_provenance_sha256"):
+            raise LeakageGuardError("Verified phase provenance is missing or changed.")
+        phase = pd.read_parquet(ledger, columns=["recording_id", "epoch_index", "condition"])
+        keyed = df.merge(phase, on=["recording_id", "epoch_index"], how="left", validate="one_to_one")
+        if len(phase) != len(df) or not keyed["label"].astype(str).map(manifest["label_map"]).eq(keyed["condition"]).all():
+            raise LeakageGuardError("Dataset labels disagree with the reviewed experimental phases.")
     feat_cols: list[str] = list(manifest["feature_columns"])
     if not feat_cols or set(feat_cols) != set(df.columns) - set(ROW_KEYS) or len(set(feat_cols)) != len(feat_cols):
         raise LeakageGuardError("Dataset predictors do not match the verified feature schema.")
@@ -305,7 +314,8 @@ def train_model(
         "seed": seed,
         "device": device_str,
         "classes": classes,
-        "label_map": {str(c): f"class_{c}" for c in classes},
+        "label_map": manifest.get("label_map", {str(c): f"class_{c}" for c in classes}),
+        "target": manifest.get("target", "participant_classification"),
         "preprocessing": manifest.get("preprocessing", []),
         "channel_order": manifest["channel_order"],
         "sfreq_hz": manifest["sfreq_hz"],
