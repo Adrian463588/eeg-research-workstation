@@ -40,7 +40,7 @@ if (-not $SkipBuild) {
                 & cargo tauri @tauriArgs
             }
             else {
-                & npx --yes "@tauri-apps/cli@^2.9" @tauriArgs
+                & npx --yes "@tauri-apps/cli@2.12.6" @tauriArgs
             }
             if ($LASTEXITCODE -ne 0) {
                 throw "tauri build failed with exit code $LASTEXITCODE"
@@ -154,13 +154,12 @@ if (Test-Path $PortableZip) {
 if ($LASTEXITCODE -ne 0) { throw "Failed to create the portable ZIP." }
 
 $NsisDir = Join-Path $BundleDir "nsis"
-$RawInstaller = Get-ChildItem (Join-Path $NsisDir "*-setup.exe") -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -notlike "EEG-Research-Workstation-v*" } |
-    Select-Object -First 1
-$CleanSetupExe = Join-Path $NsisDir "EEG-Research-Workstation-v$Version-win64-setup.exe"
-if ($RawInstaller) {
-    Copy-Item $RawInstaller.FullName $CleanSetupExe -Force
+$RawInstaller = Join-Path $NsisDir "$($TauriConf.productName)_${Version}_x64-setup.exe"
+if (-not (Test-Path -LiteralPath $RawInstaller -PathType Leaf)) {
+    throw "NSIS installer for version $Version was not found."
 }
+$CleanSetupExe = Join-Path $NsisDir "EEG-Research-Workstation-v$Version-win64-setup.exe"
+Copy-Item -LiteralPath $RawInstaller -Destination $CleanSetupExe -Force
 
 $ChecksumsPath = Join-Path $BundleDir "SHA256SUMS.txt"
 $Checksums = @()

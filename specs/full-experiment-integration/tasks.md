@@ -8,3 +8,5 @@
 - [x] EXP-06 phase prediction target and external ONNX prediction
 - [ ] Approve real participant pairs and affected workbook timelines once source evidence is available.
 - [ ] Test fresh offline Windows installation on an independent host.
+- [ ] REL-01 Scan the release history, verify CI, and merge the experiment branch to `main` without Dependabot changes.
+- [ ] REL-02 Build the tagged Windows installer and offline portable bundle from a clean checkout, then verify the published checksums.

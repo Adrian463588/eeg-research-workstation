@@ -33,3 +33,12 @@ The extracted research root and its timestamped sibling ZIP each contain 73 logi
 4. In Timeline, discover the workbook, select a worksheet and check the acquisition candidate. Apply EEG32 sample positions, enter evidence for the recording origin and confirm the remark mapping. Approve only a valid preview.
 5. Export QC-reviewed recordings for continuous Parquet. Choose export cleaned intervals for approved phases and select CSV if needed. Read the processing summary and timeline mapping before analysis.
 6. In Statistics, compare phases, pre/post within a phase, groups within a visit, or groups on their participant post-minus-pre changes. For ML, explicitly choose two approved phases, build the subject-disjoint dataset and use Models. External ONNX requires its measured preprocessing configuration and matching channel, sample and feature schemas.
+
+## Release acceptance
+
+| Gate | Evidence required |
+| --- | --- |
+| REL-01 | The pull request records the Git history scan and passing frontend, Python, and Rust checks. Only reviewed project commits enter `main`. |
+| REL-02 | The version tag resolves to the merge commit. The release workflow verifies Git history and tests from a clean Windows checkout, runs the offline launcher smoke test, and publishes only the installer, portable ZIP, and SHA-256 manifest. The remote assets must be downloaded and checked against the manifest. |
+
+Use the [GitHub Actions runs](https://github.com/Adrian463588/eeg-research-workstation/actions) and the [v0.4.0 release](https://github.com/Adrian463588/eeg-research-workstation/releases/tag/v0.4.0) to inspect outcomes for the tagged commit. The portable ZIP includes Python and requires WebView2 x64. The NSIS installer requires a separately provisioned Python environment.
