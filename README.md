@@ -77,61 +77,62 @@ Skrip `install-latest.ps1` otomatis mengunduh release terbaru, memverifikasi int
 
 ```mermaid
 flowchart TD
-    A["Launch App (.exe / Run-EEG-Workstation.bat)"] --> B["01 Import: Pilih EDF, BDF, FIF, CSV, XLSX, Folder, atau RAR"]
-    B --> C["Validasi Header, Preview 50 Baris, Copy Read-Only + SHA-256"]
-    C --> D["02 Overview: Ringkasan KPI, Pipeline Stepper & Preview Waveform"]
-    D --> E["03 Signal Explorer: Inspeksi Multichannel, Ganti Montage, Tandai Bad Channel & Event"]
-    E --> F["04 Preprocessing: Auto QC, Band-Pass 1-40Hz, Notch 50Hz, CAR, ICA Gated, Epoching"]
-    F -->|"Opsional"| G["Export Clean EEG ZIP (FIF + uV Tensor + Manifest)"]
-    F --> H["05 Feature Explorer: Welch PSD, Time-Domain, Band Power & Export Parquet/CSV"]
-    H --> I["06 Statistics & EDA: Matriks Korelasi 32x32, EDA Deskriptif, Uji Hipotesis / ANOVA & PDF/XLSX"]
-    H --> J["07 Datasets & Labels: Label Tahap/PSS & Kunci Snapshot LOSO Anti-Leakage"]
-    J --> K["08 Models: Latih Track A (SVM, RF, LDA) & Track B (CleanEEGNet)"]
-    K --> L["09 Results: Evaluasi LOSO, Verifikasi Paritas ONNX (<= 1e-5), Uji ABSTAIN & Laporan PDF"]
-    D --> M["10 Settings: Sandbox Path, Diagnostik Sidecar & Backup SQLite (VACUUM INTO)"]
+    Start(["Buka Aplikasi<br/>.exe / Run-Workstation"]) --> Mode{"Pilih Alur<br/>Kerja Riset"}
+
+    Mode -->|"Rekaman Tunggal"| S1["01 Import<br/>EDF, BDF, FIF, CSV, XLSX"]
+    S1 --> S2["Validasi & Read-Only<br/>SHA-256 & Preview 50 Baris"]
+    S2 --> S3["02 Overview<br/>KPI, Stepper & Preview"]
+    S3 --> S4["03 Signal Explorer<br/>Montage, Bad Ch & Event"]
+    S4 --> S5["04 Preprocessing<br/>QC, Filter, ICA & Epoch"]
+    S5 -->|"Opsional"| Exp["Export Clean EEG<br/>FIF, uV Tensor & ZIP"]
+    S5 --> S6["05 Feature Explorer<br/>Welch PSD & Parquet/CSV"]
+    S6 --> S7["06 Statistics & EDA<br/>Korelasi 32x32 & ANOVA"]
+    S6 --> S8["07 Datasets & Labels<br/>Label PSS & Kunci LOSO"]
+    S8 --> S9["08 Models Workbench<br/>SVM, RF, LDA & EEGNet"]
+    S9 --> S10["09 Results & Guard<br/>Paritas ONNX & ABSTAIN"]
+    S3 --> Sys["10 Settings<br/>Sandbox, Diagnostik & DB"]
+
+    Mode -->|"Batch Multi-Subjek"| B1["Batch EEG<br/>Scan Folder, ZIP / RAR"]
+    B1 --> B2["Review Inventaris<br/>Pilih Pair EDF / BDF"]
+    B2 --> B3["Worker & Resume<br/>Clean FIF, QC & Parquet"]
+    B3 --> B4["Cohort Aggregation<br/>EDA Subjek & Guarded ML"]
 ```
 
 ---
 
 ## Arsitektur Sistem
 
-Aplikasi dibagi ke dalam tiga lapisan terisolasi dengan batas kontrak yang ketat:
+Aplikasi dibagi ke dalam tiga lapisan terisolasi dengan batas kontrak yang jelas antara antarmuka pengguna, *control plane* Rust, dan *worker* ilmiah Python:
 
 ```mermaid
-flowchart LR
-    subgraph Desktop["Desktop Host (Windows 11 x64)"]
-        UI["React 19 + TypeScript + Tailwind CSS v4 (10 Workspace Screens)"]
-        IPC["Tauri v2 IPC + JobProgress Events"]
+flowchart TD
+    subgraph Desktop["Lapisan 1: Desktop Host (Windows 11 x64)"]
+        direction LR
+        UI["React 19 + TS + Tailwind<br/>11 Halaman Workstation"] <--> IPC["Tauri v2 IPC<br/>Command & JobProgress"]
     end
 
-    subgraph RustCore["Rust Control Plane (crates/core & src-tauri)"]
-        JM["Async JobManager + Watchdog & Cancel Tree"]
-        SB["Canonical Path Sandbox + SHA-256 Lock"]
-        DB["SQLite WAL Provenance (19 Tabel: 001 + 002)"]
-        SC["SidecarRunner (JSONL < 64KB, Zero Shell Interpolation)"]
+    subgraph RustCore["Lapisan 2: Rust Control Plane (crates/core & src-tauri)"]
+        direction LR
+        JM["Async JobManager<br/>Watchdog & Cancel Tree"] --- SB["Path Sandbox<br/>SHA-256 Read-Only Lock"]
+        SB --- DB["SQLite WAL Ledger<br/>19 Tabel + Batch State"]
+        DB --- SC["SidecarRunner JSONL<br/>Batas 64KB, Zero Shell"]
     end
 
-    subgraph PyWorker["Isolated Python 3.12 Worker (python/eeg_worker)"]
-        MNE["MNE-Python + edfio (Ingest, Decimated Window, Clean Export, Preprocess)"]
-        SCI["SciPy + statsmodels + openpyxl (Welch PSD, EDA, 32x32 Corr, ANOVA, XLSX/PDF)"]
-        ML["scikit-learn + PyTorch + skl2onnx + ONNX Runtime (LOSO, Train, Parity <= 1e-5)"]
+    subgraph PyWorker["Lapisan 3: Isolated Python 3.12 Worker (python/eeg_worker)"]
+        direction LR
+        MNE["MNE + edfio + rarfile<br/>Ingest, Clean & Batch"] ~~~ SCI["SciPy + statsmodels<br/>PSD, EDA, Corr & ANOVA"]
+        SCI ~~~ ML["sklearn + PyTorch + ORT<br/>LOSO & Paritas <= 1e-5"]
     end
 
-    UI <--> IPC
-    IPC <--> JM
-    JM <--> SC
-    IPC <--> SB
-    SB <--> DB
-    SC <--> MNE
-    SC <--> SCI
-    SC <--> ML
+    Desktop <--> RustCore
+    RustCore <--> PyWorker
 ```
 
 | Komponen | Teknologi & Peran |
 | --- | --- |
-| **Desktop Shell** | `Tauri v2`, `React 19`, `TypeScript 5.8`, `Tailwind CSS v4`, `Lucide Icons` (tema gelap `#0B0C0F` / `#17191E` / `#E5484D`) |
+| **Desktop Shell** | `Tauri v2`, `React 19`, `TypeScript 5.8`, `Tailwind CSS v4`, `Lucide Icons` (`#0B0C0F` / `#17191E` / `#E5484D`) |
 | **Rust Core** | `rusqlite` (SQLite WAL `001_init.sql` 12 tabel + `002_statistics_eda.sql` 7 tabel), path canonicalization guard, process-tree cancellation (`taskkill /T /F`), hash SHA-256 |
-| **Python Sidecar** | `uv` locked Python 3.12 (`mne`, `edfio`, `scipy`, `statsmodels`, `pandas`, `pyarrow`, `openpyxl`, `scikit-learn`, `torch`, `braindecode`, `onnx`, `onnxruntime`, `skl2onnx`) |
+| **Python Sidecar** | `uv` locked Python 3.12 (`mne`, `edfio`, `rarfile`, `scipy`, `statsmodels`, `pandas`, `pyarrow`, `openpyxl`, `scikit-learn`, `torch`, `braindecode`, `onnx`, `onnxruntime`, `skl2onnx`) |
 | **CI & Packaging** | GitHub Actions (`devsecops.yml` + `release.yml`), Tauri NSIS x64 bundler + portable ZIP & `SHA256SUMS.txt` |
 
 ---
@@ -159,6 +160,9 @@ Folder `cohort/` menyimpan statistik deskriptif berdasarkan rerata peserta, kore
 ## Fitur Lengkap & Screenshot
 
 > Catatan: Tangkapan layar di bawah berasal dari arsitektur desain antarmuka [FigCraft](design/EEG-Research-Workstation.figcraft) pada [`design/exports/`](design/exports/). Urutan sidebar pada aplikasi rilis menempatkan **`06 Statistics & EDA`** setelah `05 Feature Explorer`, diikuti `07 Datasets & Labels` hingga `10 Settings`.
+
+### Batch · Multi-Participant Batch Pipeline (`Batch EEG`)
+Pemindaian aman folder lokal, `.zip`, `.rar`, maupun multi-file `.edf`/`.bdf`/`.fif` (`batch_sources.py`), perlindungan traversal/bom kompresi, disambiguasi eksplisit pasangan EDF/BDF agar partisipan tidak terhitung ganda, eksekusi terisolasi dengan checkpoint SQLite (`Resume saved batch`), serta agregasi `cohort/` (EDA peserta, korelasi antar-kanal, uji beda berpenjaga `fdr_bh`, dan status `BLOCKED` jujur tanpa label terverifikasi). *(Antarmuka diimplementasikan pada [`BatchScreen.tsx`](apps/desktop/src/screens/BatchScreen.tsx) serta spesifikasi [`specs/004-batch-eeg/`](specs/004-batch-eeg/spec.md)).*
 
 ### 01 · Multi-Format Ingestion & SHA-256 Lock (`01 Import`)
 Validasi file native & tabular (`.edf`, `.bdf`, `.vhdr`, `.set`, `.fif`, `.csv`, `.xlsx`, arsip `.rar` & pemindaian folder rekursif), deteksi tanda tangan container, preview 50 baris awal CSV, serta penyalinan read-only berhash SHA-256.
@@ -216,13 +220,14 @@ Pengaturan sandbox direktori lokal, inspeksi versi & kesehatan sidecar Python/MN
 
 ```text
 EEGPROJECT/
+├── .githooks/                    # Guard pre-commit DevSecOps (memblokir reference/ & raw EEG)
 ├── .github/workflows/
 │   ├── devsecops.yml               # CI DevSecOps guard (git hygiene, secrets, Ruff/Pytest/Rust/React)
 │   └── release.yml                 # Build & publish Windows x64 NSIS + Portable ZIP pada tag v*
 ├── apps/desktop/
 │   ├── src/
 │   │   ├── components/             # Komponen SVG waveform, modal & primitif UI
-│   │   ├── data/                   # Konfigurasi navigasi 10 layar & preset pipeline
+│   │   ├── data/                   # Konfigurasi navigasi 11 layar & preset pipeline
 │   │   ├── lib/                    # Wrapper Tauri IPC & job progress tracker
 │   │   ├── screens/                # 11 halaman aplikasi (01 Import, Batch EEG, 02..10)
 │   │   ├── types/                  # Kontrak tipe TypeScript EEG/Jobs/Stats/Models
@@ -242,9 +247,10 @@ EEGPROJECT/
 │   ├── dataset.py, trainer.py, onnx_export.py, infer.py, reports.py
 │   └── pyproject.toml & uv.lock
 ├── design/                         # File master FigCraft (.figcraft), tokens & PNG export
-├── docs/                           # Audit toolchain, packaging offline, laporan Sprint 04–05
+├── docs/                           # Audit toolchain, packaging offline, reference-manifest & laporan
 ├── specs/ & openspec/specs/        # Artefak Spec-Driven Development (Spec Kit & BMAD)
 ├── scripts/
+│   ├── install-git-hooks.ps1       # Aktivasi guard .githooks/pre-commit secara lokal
 │   ├── install-latest.ps1          # Installer 1-baris dari GitHub Release + shortcut Desktop
 │   ├── package-windows.ps1         # Pembentuk NSIS setup.exe, portable ZIP & SHA256SUMS.txt
 │   └── run-workstation.ps1         # Bootstrap & launcher universal (repo / portable)
@@ -258,6 +264,21 @@ EEGPROJECT/
 ---
 
 ## Pengembangan & Pengujian Lokal
+
+### 0. Setup Awal & Guard DevSecOps (Wajib untuk Kolaborator Baru)
+
+```powershell
+# 1. Sinkronkan dependensi Python terkunci (uv.lock)
+uv sync --project python/eeg_worker --locked
+
+# 2. Pasang dependensi frontend
+npm --prefix apps/desktop ci
+
+# 3. Aktifkan pre-commit hook anti-leak (memblokir reference/, raw EEG & secret)
+powershell -ExecutionPolicy Bypass -File .\scripts\install-git-hooks.ps1
+```
+
+> Catatan: Direktori `reference/` dikecualikan total via `.gitignore` dan riwayat Git; daftar SHA repositori acuan tersimpan di [`docs/setup/reference-manifest.md`](docs/setup/reference-manifest.md), dan kebijakan keamanan tercatat di [`SECURITY.md`](SECURITY.md).
 
 ### 1. Python Scientific Worker & Lint
 
