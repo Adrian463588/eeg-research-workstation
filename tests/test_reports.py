@@ -26,6 +26,7 @@ def test_export_report_contains_hashes_metrics_and_disclaimer(tmp_path: Path) ->
                 "status": "PREDICTED",
                 "predicted_label": "stress_task",
                 "abstain_reason": "",
+                "probabilities": {"stress_task": 0.9, "baseline": 0.1},
             }
         ],
     )
@@ -40,6 +41,7 @@ def test_export_report_contains_hashes_metrics_and_disclaimer(tmp_path: Path) ->
     assert "0.84" in csv_text
     assert len(pq_df) == 1
     assert "disclaimer" in pq_df.columns
+    assert pq_df.loc[0, "probabilities"]["stress_task"] == 0.9
 
 
 def test_report_metrics_remain_visible_without_predictions(tmp_path: Path) -> None:
@@ -55,6 +57,18 @@ def test_report_metrics_remain_visible_without_predictions(tmp_path: Path) -> No
     assert b"(Macro F1: 0.84)" in pdf
     assert b"(Total Predictions Logged: 0)" in pdf
     assert b"Epoch None" not in pdf
+
+
+def test_report_exports_abstention_without_inventing_probabilities(tmp_path: Path) -> None:
+    report = export_research_report(
+        tmp_path, "Channel-order QA", "workspace_study", {}, {},
+        [{"status": "ABSTAIN", "abstain_reason": "Channel order mismatch", "probabilities": {}}],
+    )
+    row = pq.read_table(report["parquet_path"]).to_pylist()[0]
+    assert row["status"] == "ABSTAIN"
+    assert row["abstain_reason"] == "Channel order mismatch"
+    assert row["probabilities"] is None
+    assert row["raw_sha256"] is None
 
 
 def test_python_cli_health_returns_json_manifest() -> None:

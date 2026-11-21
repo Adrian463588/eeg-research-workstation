@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sprint 08 timeline mapping request",
+  "type": "object",
+  "required": ["workbook", "sheet", "recording_id", "columns", "labels", "join_evidence", "timing"],
+  "properties": {
+    "workbook": {
+      "type": "object",
+      "required": ["source"],
+      "properties": {"source": {"type": "string"}, "member": {"type": ["string", "null"]}}
+    },
+    "sheet": {"type": "string", "minLength": 1},
+    "recording_id": {"type": "string", "minLength": 1},
+    "header_row": {"type": "integer", "minimum": 1},
+    "last_row": {"type": ["integer", "null"]},
+    "ending": {"enum": ["end", "duration", "next_start"]},
+    "columns": {
+      "type": "object",
+      "required": ["condition", "start"],
+      "additionalProperties": {"type": "string", "pattern": "^[A-Z]{0,3}$"}
+    },
+    "labels": {"type": "object", "additionalProperties": {"type": "string", "maxLength": 80}},
+    "join_evidence": {"type": "string", "minLength": 1, "maxLength": 300},
+    "timing": {
+      "type": "object",
+      "required": ["basis", "evidence", "resolution_s"],
+      "properties": {
+        "basis": {"enum": ["elapsed", "clock", "samples", "markers"]},
+        "offset_s": {"type": "number"},
+        "resolution_s": {"type": "number", "exclusiveMinimum": 0},
+        "tolerance_s": {"type": "number", "exclusiveMinimum": 0},
+        "fit_drift": {"type": "boolean"},
+        "anchors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["source_time", "marker_id", "evidence"],
+            "properties": {"source_time": {"type": ["string", "number"]}, "marker_id": {"type": "integer"}, "evidence": {"type": "string"}}
+          }
+        }
+      }
+    }
+  }
+}

@@ -7,9 +7,16 @@ reference/
 /POST EKSPERIMEN_RUANG *
 /POST KONTROL/
 /POST KONTROL.zip
+/EEG-20[0-9]*T[0-9]*Z-*-*/
+/EEG-20[0-9]*T[0-9]*Z-*-*.zip
+/EEG_Satu.zip
+Time Frame - TM - *.xls*
 *.rar
 /data/
 /batch-*/
+research-output-*/
+external-predictions-*/
+unlabeled-*/
 /database/
 /logs/
 /reports/
@@ -26,6 +33,8 @@ reference/
 *.set
 *.fdt
 *.parquet
+*.npy
+*.npz
 *.sqlite
 *.sqlite3
 *.db

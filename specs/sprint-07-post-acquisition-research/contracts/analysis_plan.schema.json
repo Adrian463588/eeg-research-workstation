@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Portable research plan",
+  "type": "object",
+  "required": [
+    "feature",
+    "unit",
+    "channels",
+    "conditions",
+    "design",
+    "alpha",
+    "correction",
+    "unit_of_analysis"
+  ],
+  "properties": {
+    "feature": {
+      "type": "string",
+      "minLength": 1
+    },
+    "unit": {
+      "type": "string",
+      "minLength": 1
+    },
+    "channels": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "conditions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "design": {
+      "enum": [
+        "descriptive",
+        "one_sample_t",
+        "welch_t",
+        "paired_t",
+        "one_way_anova",
+        "welch_anova",
+        "rm_anova"
+      ]
+    },
+    "alpha": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "exclusiveMaximum": 1
+    },
+    "correction": {
+      "enum": [
+        "holm",
+        "fdr_bh"
+      ]
+    },
+    "unit_of_analysis": {
+      "const": "participant"
+    }
+  }
+}

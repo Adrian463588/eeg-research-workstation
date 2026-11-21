@@ -30,27 +30,28 @@ $StageDl = Join-Path $env:TEMP ("eeg-ws-dl-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $StageDl | Out-Null
 
 try {
-    & gh release download $Tag --repo $Repo --pattern "*-win64-portable.zip" --pattern "SHA256SUMS.txt" --dir $StageDl --clobber
+    & gh release download $Tag --repo $Repo --pattern "*-win64*-portable.zip" --pattern "SHA256SUMS.txt" --dir $StageDl --clobber
     if ($LASTEXITCODE -ne 0) {
         throw "Failed downloading release artifacts for $Tag"
     }
 
-    $ZipFile = Get-ChildItem (Join-Path $StageDl "*-win64-portable.zip") | Select-Object -First 1
+    $PortableFiles = @(Get-ChildItem -LiteralPath $StageDl -Filter "*-win64*-portable.zip" -File)
     $SumFile = Join-Path $StageDl "SHA256SUMS.txt"
-    if (-not $ZipFile) {
-        throw "Portable ZIP missing in downloaded assets."
+    if ($PortableFiles.Count -ne 1 -or -not (Test-Path -LiteralPath $SumFile -PathType Leaf)) {
+        throw "Expected one portable ZIP and its checksum manifest."
     }
-    if (Test-Path $SumFile) {
-        $ActualHash = (Get-FileHash -Path $ZipFile.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-        $ExpectedLine = Get-Content $SumFile | Where-Object { $_ -match [regex]::Escape($ZipFile.Name) } | Select-Object -First 1
-        if ($ExpectedLine) {
-            $ExpectedHash = ($ExpectedLine -split '\s+')[0].ToLowerInvariant()
-            if ($ActualHash -ne $ExpectedHash) {
-                throw "SHA-256 mismatch for $($ZipFile.Name)! Expected $ExpectedHash, got $ActualHash"
-            }
-            Write-Host "[EEG Workstation Installer] SHA-256 verified: $ActualHash"
-        }
+    $ZipFile = $PortableFiles[0]
+    $ChecksumPattern = '^[a-fA-F0-9]{64}\s+' + [regex]::Escape($ZipFile.Name) + '$'
+    $ChecksumLines = @(Get-Content -LiteralPath $SumFile | Where-Object { $_ -cmatch $ChecksumPattern })
+    if ($ChecksumLines.Count -ne 1) {
+        throw "Expected one SHA-256 entry for $($ZipFile.Name)."
     }
+    $ExpectedHash = ($ChecksumLines[0] -split '\s+')[0]
+    $ActualHash = (Get-FileHash -LiteralPath $ZipFile.FullName -Algorithm SHA256).Hash
+    if ($ActualHash -ne $ExpectedHash) {
+        throw "SHA-256 mismatch for $($ZipFile.Name)."
+    }
+    Write-Host "[EEG Workstation Installer] SHA-256 verified: $ActualHash"
 
     if (Test-Path $InstallDir) {
         $KeepVenv = Join-Path $InstallDir "resources\python\eeg_worker\.venv"
@@ -83,11 +84,12 @@ try {
         Write-Host "[EEG Workstation Installer] Desktop shortcut created: $ShortcutPath"
     }
 
-    if ($NoLaunch) {
-        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir "run-workstation.ps1") -DryRun
-    }
-    else {
-        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir "run-workstation.ps1")
+    $LaunchOptions = @()
+    if ($ZipFile.Name -like "*-offline-portable.zip") { $LaunchOptions += "-Offline" }
+    if ($NoLaunch) { $LaunchOptions += "-DryRun" }
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $InstallDir "run-workstation.ps1") @LaunchOptions
+    if ($LASTEXITCODE -ne 0) {
+        throw "The installed workstation launcher exited with code $LASTEXITCODE."
     }
 }
 finally {

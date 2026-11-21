@@ -61,9 +61,9 @@ pub enum SidecarError {
 }
 
 pub fn resolve_sidecar_paths(repo_root: &Path) -> SidecarConfig {
-    let bundled_python = repo_root
-        .join("resources")
-        .join("python")
+    let bundled_root = repo_root.join("resources").join("python");
+    let runtime = bundled_root.join("runtime").join("python.exe");
+    let bundled_python = bundled_root
         .join("eeg_worker")
         .join(".venv")
         .join("Scripts")
@@ -88,7 +88,9 @@ pub fn resolve_sidecar_paths(repo_root: &Path) -> SidecarConfig {
         .join("bin")
         .join("python");
 
-    let (python_exe, python_root) = if bundled_python.exists() {
+    let (python_exe, python_root) = if runtime.is_file() {
+        (runtime, bundled_root)
+    } else if bundled_python.exists() {
         (bundled_python, repo_root.join("resources").join("python"))
     } else if bundled_unix_python.exists() {
         (bundled_unix_python, repo_root.join("resources").join("python"))
@@ -110,6 +112,14 @@ pub fn resolve_sidecar_paths(repo_root: &Path) -> SidecarConfig {
 
 /// Discover sidecar python environment from packaged exe dir, `EEG_WORKSPACE_ROOT`, or ancestors.
 pub fn resolve_sidecar_paths_from(start_dir: &Path) -> SidecarConfig {
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent().filter(|dir| dir.join("resources/python/runtime/python.exe").is_file()) {
+            return resolve_sidecar_paths(dir);
+        }
+    }
+    if start_dir.join("resources/python/runtime/python.exe").is_file() {
+        return resolve_sidecar_paths(start_dir);
+    }
     if let Ok(env_root) = std::env::var("EEG_WORKSPACE_ROOT") {
         let p = PathBuf::from(env_root);
         if p.join("python").join("eeg_worker").exists() {
@@ -184,6 +194,8 @@ impl SidecarRunner {
             .arg("eeg_worker")
             .args(args)
             .env("PYTHONPATH", &self.config.python_root)
+            .env("PYTHONNOUSERSITE", "1")
+            .env_remove("PYTHONHOME")
             .env("PYTHONUNBUFFERED", "1")
             .env("CUDA_VISIBLE_DEVICES", "")
             .stdin(Stdio::null())
@@ -207,6 +219,8 @@ impl SidecarRunner {
             .arg("-c")
             .arg(code)
             .env("PYTHONPATH", &self.config.python_root)
+            .env("PYTHONNOUSERSITE", "1")
+            .env_remove("PYTHONHOME")
             .env("PYTHONUNBUFFERED", "1")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

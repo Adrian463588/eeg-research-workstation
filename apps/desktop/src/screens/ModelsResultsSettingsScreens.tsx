@@ -69,7 +69,7 @@ export function ModelsWorkbenchScreen(props: {
     if (!props.datasetSnapshot || activeJobId) return;
     setTrainError('');
     setTrainNotice('');
-    setProgressPct(4);
+    setProgressPct(0);
     setActiveStepMsg('Spawning subject-disjoint Python training worker...');
 
     const track = algorithmChoice === 'eegnet' ? 'deep_learning' : 'classical_ml';

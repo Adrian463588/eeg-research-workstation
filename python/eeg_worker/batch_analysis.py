@@ -67,6 +67,8 @@ def cohort_correlations(participants: pd.DataFrame, columns: list[str]) -> pd.Da
     pairs = []
     for feature in columns:
         values = participants.pivot(index="participant_id", columns="channel", values=feature)
+        if values.shape[1] < 2:
+            continue
         pearson = values.corr(method="pearson", min_periods=3)
         spearman = values.corr(method="spearman", min_periods=3)
         mask = values.notna().astype(np.int64)

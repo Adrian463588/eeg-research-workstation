@@ -13,8 +13,8 @@ from .constants import RESEARCH_DISCLAIMER
 
 
 def _escape_pdf_text(text: str) -> str:
-    ascii_safe = text.encode("ascii", "replace").decode("ascii")
-    return ascii_safe.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    font_text = text.encode("cp1252", "replace").decode("cp1252")
+    return font_text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
 def _write_searchable_pdf(pdf_path: Path, lines: list[str]) -> None:
@@ -25,14 +25,14 @@ def _write_searchable_pdf(pdf_path: Path, lines: list[str]) -> None:
         esc = _escape_pdf_text(line)
         stream_cmds.append(f"({esc}) Tj" if idx == 0 else f"T* ({esc}) Tj")
     stream_cmds.append("ET")
-    stream_bytes = "\n".join(stream_cmds).encode("ascii")
+    stream_bytes = "\n".join(stream_cmds).encode("cp1252")
 
     objects = [
         b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
         b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
         b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n",
         b"4 0 obj << /Length " + str(len(stream_bytes)).encode("ascii") + b" >>\nstream\n" + stream_bytes + b"\nendstream endobj\n",
-        b"5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+        b"5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >> endobj\n",
     ]
 
     buf = bytearray(b"%PDF-1.4\n")
@@ -62,12 +62,13 @@ def export_research_report(
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    source_hash = raw_sha256 if raw_sha256 and raw_sha256 != "workspace_study" else None
     predictions = [pred for pred in predictions if pred.get("status") != "METRICS_SUMMARY"]
     rows = [
         {
             **pred,
             "study_title": study_title,
-            "raw_sha256": raw_sha256,
+            "raw_sha256": source_hash,
             "dataset_sha256": loso_metrics.get("dataset_sha256"),
             "split_strategy": loso_metrics.get("split_strategy"),
             "synthetic": loso_metrics.get("synthetic"),
@@ -78,6 +79,8 @@ def export_research_report(
         for pred in (predictions or [{"status": "METRICS_SUMMARY"}])
     ]
     df = pd.DataFrame(rows)
+    if "probabilities" in df:
+        df["probabilities"] = df["probabilities"].map(lambda values: values if values else None)
     csv_path = out_dir / "research_report.csv"
     parquet_path = out_dir / "research_report.parquet"
     pdf_path = out_dir / "research_report.pdf"
@@ -89,8 +92,8 @@ def export_research_report(
         f"Study: {study_title}",
         "NOTICE: RESEARCH CLASSIFICATION ONLY - NOT FOR CLINICAL OR MEDICAL DIAGNOSIS",
     ]
-    if raw_sha256 and raw_sha256 != "workspace_study":
-        pdf_lines.extend(["Raw SHA-256:", raw_sha256])
+    if source_hash:
+        pdf_lines.extend(["Raw SHA-256:", source_hash])
     if dataset_sha := loso_metrics.get("dataset_sha256"):
         pdf_lines.extend(["Dataset SHA-256:", str(dataset_sha)])
     if loso_metrics.get("synthetic"):

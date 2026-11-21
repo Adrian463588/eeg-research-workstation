@@ -105,7 +105,7 @@ export function StatisticsEdaScreen(props: {
     setErrorMsg('');
     setNoticeMsg('');
     setExportResult(null);
-    setProgressPct(5);
+    setProgressPct(0);
     setProgressStage('Scheduling EDA & correlation job...');
 
     const startNum = Number(windowStartS);
@@ -180,7 +180,7 @@ export function StatisticsEdaScreen(props: {
     if (!props.session || activeJobId) return;
     setErrorMsg('');
     setNoticeMsg('');
-    setProgressPct(5);
+    setProgressPct(0);
     setProgressStage('Running participant-level statistical test...');
     try {
       const accepted = await startStatisticalTestJob({

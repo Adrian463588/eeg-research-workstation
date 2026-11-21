@@ -1,0 +1,8 @@
+# Recorded assumptions and limits
+
+- The supplied folder and its sibling timestamped ZIP were used for QA. The requested basename `EEG_Satu.zip` was absent from the project, Downloads and the supplied folder. Source inventory similarity does not establish that two differently named downloads are identical.
+- The Pre Eksperimen workbook has 17 visible sheets. Its ID, Time, Remark, Duration, Position and Description columns describe spreadsheet contents. They do not establish EEG participant identity, a common time origin or the meaning of a device trigger.
+- Each of the 16 non-template sheets has one exact embedded acquisition-code candidate in the processed PRE batch. Their full sheet titles differ from the recording keys. All 16 direct workbook-clock versus header-clock checks fall outside recording bounds under an equal-clock assumption. A study roster and synchronization evidence remain necessary for approval.
+- No embedded annotations or STIM channels were observed in the 37 processed original EEG32 recordings; no explicit F-like label matched in the reviewed workbook text. Proprietary companions were inventoried and kept in their source, with no inferred decoding.
+- Clock alignment requires a confirmed origin, explicit workbook date, timezone/offset, resolution and documented rollover control. Drift is supported only within an adequately bracketed interval. Relative/sample inputs still require a verified source reference.
+- An excluded or unmapped source label changes no active timeline until the reviewer publishes a new approved snapshot. Exact original Excel values, source links and reviewer notes stay in the local SQLite journal.

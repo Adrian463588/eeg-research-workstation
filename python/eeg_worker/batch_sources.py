@@ -5,11 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import stat
 import unicodedata
 from collections import Counter, defaultdict
 from contextlib import ExitStack
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from tempfile import TemporaryDirectory
+from uuid import uuid4
 from zipfile import ZipFile, ZipInfo
 
 import rarfile
@@ -64,9 +67,7 @@ class BatchSources:
     def __init__(self, sources: list[Path], stack: ExitStack):
         paths = [local_path(Path(path)) for path in sources]
         if not paths or len(paths) > 500 or len(set(paths)) != len(paths):
-            raise ValueError("Select 1–500 distinct source files, one archive or one folder.")
-        if len(paths) > 1 and any(path.is_dir() or path.suffix.lower() in _ARCHIVES for path in paths):
-            raise ValueError("Use one folder/archive per batch, or select multiple native recording files.")
+            raise ValueError("Select up to 500 distinct local files, folders or archives.")
         self.paths = paths
         self.members = {}
         self.archives = {}
@@ -162,12 +163,14 @@ class BatchSources:
             if parent.name.casefold() in _CASE_FOLDERS:
                 parent = parent.parent
             folder = str(parent) if not individuals else path.stem.casefold()
-            groups[(folder, path.stem.casefold())].append(entry)
+            source_index = 0 if individuals else int(entry["ref"].split(":", 1)[0])
+            groups[(source_index, folder, path.stem.casefold())].append(entry)
         mapping = {}
         reviewed = []
-        for index, ((folder, stem), options) in enumerate(sorted(groups.items()), 1):
-            participant = mapping.setdefault(folder, f"sub-{len(mapping) + 1:04d}")
+        for index, ((source_index, folder, stem), options) in enumerate(sorted(groups.items()), 1):
+            participant = mapping.setdefault((source_index, folder), f"sub-{len(mapping) + 1:04d}")
             reviewed.append({"id": f"rec-{index:04d}", "folder": folder, "stem": stem,
+                             "source_name": self.paths[source_index].name if len(self.paths) > 1 and not individuals else None,
                              "participant": participant, "alternatives": options,
                              "selected": options[0]["ref"] if len(options) == 1 else None})
         return {"sources": list(map(str, self.paths)), "signature": self.signature, "groups": reviewed,
@@ -181,7 +184,7 @@ class BatchSources:
                 raise ValueError("The source changed since preflight.")
             return entry
         name = checked_member(entry.filename)
-        target = destination.joinpath(*name.split("/"))
+        target = (destination / f"archive-{index}").joinpath(*name.split("/"))
         if target.is_file():
             return target
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -202,3 +205,32 @@ class BatchSources:
 def scan_batch(sources: list[Path]) -> dict:
     with ExitStack() as stack:
         return BatchSources(sources, stack).review()
+
+
+def stage_recording_archive(path: Path, destination: Path) -> dict:
+    path = local_path(path)
+    if path.suffix.lower() not in _ARCHIVES:
+        raise ValueError("Select a local ZIP or RAR archive.")
+    destination = local_path(destination)
+    with ExitStack() as stack:
+        source = BatchSources([path], stack)
+        members = [entry for entry in source.inventory if entry["kind"] == "recording"]
+        if not members:
+            raise ValueError("The archive contains no supported EEG recordings.")
+        destination.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(destination).free < sum(entry["bytes"] for entry in members):
+            raise ValueError("Insufficient disk space to stage these recordings. Use Batch EEG to select fewer files.")
+        target = destination / ("archive-" + uuid4().hex[:12])
+        digest = compute_sha256(path)
+        with TemporaryDirectory(prefix=".staging-", dir=destination) as tmp:
+            stage = Path(tmp)
+            files = []
+            for entry in members:
+                file = source.materialize(entry["ref"], stage)
+                files.append({"relative_entry": entry["path"], "path": str(target.joinpath(*entry["path"].split("/"))),
+                              "format": file.suffix.lower()[1:], "size_bytes": entry["bytes"],
+                              "sha256": compute_sha256(file)})
+            if compute_sha256(path) != digest:
+                raise ValueError("Archive changed while recordings were being staged.")
+            (stage / "archive-0").rename(target)
+    return {"archive_sha256": digest, "extracted_files": files}

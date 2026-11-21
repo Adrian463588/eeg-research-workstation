@@ -1,6 +1,7 @@
 param(
     [switch]$SkipSync,
-    [switch]$DryRun
+    [switch]$DryRun,
+    [switch]$Offline
 )
 
 $ErrorActionPreference = "Stop"
@@ -36,7 +37,14 @@ if (-not (Test-Path (Join-Path $ctx.PyProject "pyproject.toml"))) {
 }
 
 $VenvPython = Join-Path $ctx.PyProject ".venv\Scripts\python.exe"
-if (-not $SkipSync -and -not (Test-Path $VenvPython)) {
+$BundledPython = Join-Path $ctx.Root "resources\python\runtime\python.exe"
+if (Test-Path -LiteralPath $BundledPython -PathType Leaf) {
+    $VenvPython = $BundledPython
+}
+if (-not (Test-Path -LiteralPath $VenvPython -PathType Leaf)) {
+    if ($SkipSync -or $DryRun -or $Offline) {
+        throw "Python runtime is missing. Use the bundled portable release or provision the locked Python runtime."
+    }
     $uvCmd = Get-Command uv -ErrorAction SilentlyContinue
     if (-not $uvCmd) {
         $wingetCmd = Get-Command winget -ErrorAction SilentlyContinue
@@ -58,7 +66,7 @@ if (-not $SkipSync -and -not (Test-Path $VenvPython)) {
     }
 }
 
-if ($ctx.Mode -eq "repo" -and -not (Test-Path $ctx.ExePath)) {
+if ($ctx.Mode -eq "repo" -and -not $DryRun -and -not $Offline -and -not (Test-Path $ctx.ExePath)) {
     Write-Host "[EEG Workstation] Release binary not found locally. Building via scripts/package-windows.ps1..."
     & (Join-Path $ctx.Root "scripts\package-windows.ps1")
     if ($LASTEXITCODE -ne 0) {

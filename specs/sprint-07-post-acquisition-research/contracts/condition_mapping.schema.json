@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Approved metadata row",
+  "type": "object",
+  "required": [
+    "participant_id",
+    "session_id",
+    "recording_id",
+    "source",
+    "condition",
+    "start_s",
+    "end_s"
+  ],
+  "properties": {
+    "participant_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "session_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "recording_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1
+    },
+    "condition": {
+      "type": "string"
+    },
+    "start_s": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "end_s": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "timing_basis": {
+      "enum": [
+        "",
+        "recording_relative_seconds"
+      ]
+    },
+    "timezone": {
+      "type": "string"
+    },
+    "score": {
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  }
+}

@@ -24,6 +24,7 @@ import {
 } from './lib/ipc';
 import { FeatureExplorerScreen, DatasetsLabelsScreen } from './screens/FeatureDatasetScreens';
 import { BatchScreen } from './screens/BatchScreen';
+import { ResearchWorkbenchScreen } from './screens/ResearchWorkbenchScreen';
 import {
   buildSessionFromBackendPayload,
   ImportScreen,
@@ -56,6 +57,7 @@ const ROUTE_ICONS = {
   preprocess: SlidersHorizontal,
   features: LineChart,
   statistics: BarChart3,
+  research: BarChart3,
   datasets: Database,
   models: Cpu,
   results: ShieldCheck,
@@ -64,6 +66,7 @@ const ROUTE_ICONS = {
 
 export default function App() {
   const [activeRoute, setActiveRoute] = useState<RouteId>('overview');
+  const [researchSeed, setResearchSeed] = useState<{ batch: string; sources: string[] }>();
   const [session, setSession] = useState<RecordingSession | null>(null);
   const [recordingsList, setRecordingsList] = useState<RecordingListRow[]>([]);
   const [studySubjects, setStudySubjects] = useState<StudySubjectRow[]>([]);
@@ -256,7 +259,12 @@ export default function App() {
         </header>
 
         <main className="mx-auto w-full max-w-[1280px] flex-1 p-5 lg:p-6">
-          <div hidden={activeRoute !== 'batch'}><BatchScreen /></div>
+          <div hidden={activeRoute !== 'batch'}><BatchScreen openResearch={(batch, sources) => {
+            setResearchSeed({ batch, sources }); setActiveRoute('research');
+          }} /></div>
+          <div hidden={activeRoute !== 'research'}><ResearchWorkbenchScreen key={researchSeed?.batch} seed={researchSeed} openModels={(snapshot) => {
+            setDatasetSnapshot(snapshot); setActiveRoute('models');
+          }} /></div>
           {activeRoute === 'import' && (
             <ImportScreen
               session={session}

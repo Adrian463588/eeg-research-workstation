@@ -94,7 +94,7 @@ def _reviewed(request, scan) -> list[dict]:
         raise ValueError("Review the source choice and participant for each acquisition.")
     sessions = {}
     result = []
-    casing = {}
+    casing, cohort_groups, visits = {}, {}, set()
     for row in sorted(choices, key=lambda item: item["id"]):
         group = groups[row["id"]]
         participant = row["participant"]
@@ -108,9 +108,20 @@ def _reviewed(request, scan) -> list[dict]:
             selected = None
         elif selected not in {entry["ref"] for entry in group["alternatives"]}:
             raise ValueError("Choose an alternative source, or explicitly exclude the acquisition.")
+        study_group = str(row.get("study_group") or "").strip()
+        visit = str(row.get("visit") or "").strip()
+        study = {}
+        if selected and (study_group or visit):
+            if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", study_group) or visit not in {"pre", "post"}:
+                raise ValueError("Use a lower-case study group code and explicitly select a pre or post visit.")
+            checked_member(study_group)
+            if cohort_groups.setdefault(participant, study_group) != study_group or (participant, visit) in visits:
+                raise ValueError("A reviewed participant must have one study group and at most one recording per visit.")
+            visits.add((participant, visit))
+            study = {"study_group": study_group, "visit": visit}
         sessions[participant] = sessions.get(participant, 0) + 1
-        result.append({**group, "participant": participant, "selected": selected,
-                       "session": f"ses-{sessions[participant]:02d}"})
+        result.append({**group, "participant": participant, "selected": selected, **study,
+                       "session": f"ses-{visit}" if study else f"ses-{sessions[participant]:02d}"})
     return result
 
 
@@ -175,6 +186,11 @@ def _process(source, row, selected, source_hash, stage, workspace, config, batch
     recording_correlation(stage / "cleaned_raw.fif", channels, manifest["time_intervals_s"]).to_csv(
         stage / "channel_correlations.csv", index=False)
     _json_write(stage / "psd.json", compute_welch_psd(eps))
+    _json_write(stage / "psd_raw.json", compute_welch_psd(Path(imported["canonical_raw_path"])))
+    from .timeline_alignment import observe_markers
+
+    _json_write(stage / "recorded_markers.json", observe_markers(_load_native_raw(selected, selected.suffix.lower(), preload=False)))
+    _json_write(stage / "qc_waveform.json", {"before": prep["before_window"], "after": prep["after_window"]})
     _json_write(stage / "qc_raw.json", manifest["qc_summary"])
     _json_write(stage / "qc_clean.json", manifest["cleaned_qc"])
     (stage / "preprocessing_result.json").unlink()
@@ -182,6 +198,7 @@ def _process(source, row, selected, source_hash, stage, workspace, config, batch
         raise ValueError("Source checksum changed before publishing.")
     info = {"status": "SUCCEEDED", "recording_id": rec_id, "participant_id": row["participant"],
             "session_id": row["session"], "processing_run_id": run_id, "source_hash": source_hash,
+            **{key: row[key] for key in ("study_group", "visit") if key in row},
             "source": row["selected"], "source_folder_note": row["folder"],
             "alternate_exports": _compare_exports(source, row, selected, workspace), "sfreq_hz": manifest["sfreq_hz"],
             "duration_s": imported["duration_s"], "source_channels": imported["channels"],
@@ -284,7 +301,8 @@ def run_batch(request: dict, progress_cb=None) -> dict:
         reused = 0
         for ordinal, row in enumerate(selections):
             rec = row["id"]
-            info = {"recording_id": rec, "participant_id": row["participant"], "session_id": row["session"]}
+            info = {"recording_id": rec, "participant_id": row["participant"], "session_id": row["session"],
+                    **{key: row[key] for key in ("study_group", "visit") if key in row}}
             selected_ref = row["selected"]
             if not selected_ref:
                 outcome = {**info, "status": "SKIPPED", "detail": "Excluded during source review."}
@@ -301,6 +319,8 @@ def run_batch(request: dict, progress_cb=None) -> dict:
                             raise ValueError("Identical source already selected in this batch. Review duplicate acquisition.")
                         if output.is_dir():
                             result = _checkpoint(output, digest, f"{root.name}-{rec}")
+                            if any(result.get(key) != info.get(key) for key in ("study_group", "visit")):
+                                raise ValueError("Study identity differs from the saved recording checkpoint.")
                             reused += 1
                         else:
                             stage = workspace / "publish"

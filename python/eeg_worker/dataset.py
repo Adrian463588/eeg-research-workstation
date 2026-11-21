@@ -23,30 +23,44 @@ def validate_training_classes(labels: np.ndarray, train_indices: list[int] | np.
             "For LOSO, each class must be represented by at least two distinct labeled participants."
         )
 
+ROW_KEYS = ["participant_id", "session_id", "recording_id", "epoch_index", "label"]
+FEATURE_METADATA = set(ROW_KEYS) | {"channel", "protocol_stage", "condition", "window_start_s", "window_end_s",
+                                    "source_hash", "source_sha256", "processing_run_id", "qc_status"}
+LABELS_REQUIRED = "BLOCKED — LABELS REQUIRED"
 
 
-def _aggregate_epoch_features(parquet_path: Path, session_id: str, label: int) -> pd.DataFrame:
-    raw_df = pd.read_parquet(parquet_path)
-    meta_cols = {"participant_id", "recording_id", "epoch_index", "channel", "protocol_stage", "label"}
-    num_cols = [c for c in raw_df.columns if c not in meta_cols]
-    wide_parts: list[pd.DataFrame] = []
+def preprocessing_signature(manifest):
+    return {key: manifest.get(key) for key in ("pipeline_version", "effective_passband_hz",
+                                              "notch_applied_hz", "reference_applied", "config")}
 
-    grouped = raw_df.groupby(["participant_id", "recording_id", "epoch_index"], sort=False)
-    for (part_id, rec_id, ep_idx), grp in grouped:
-        row: dict[str, Any] = {
-            "participant_id": str(part_id),
-            "session_id": session_id,
-            "recording_id": str(rec_id),
-            "epoch_index": int(ep_idx),
-            "label": int(label),
-        }
-        for _, ch_row in grp.iterrows():
-            ch = str(ch_row["channel"])
-            for feat in num_cols:
-                val = ch_row[feat]
-                row[f"{ch}__{feat}"] = 0.0 if pd.isna(val) else float(val)
-        wide_parts.append(pd.DataFrame([row]))
-    return pd.concat(wide_parts, ignore_index=True) if wide_parts else pd.DataFrame()
+
+def _aggregate_epoch_features(rec: dict[str, Any], channels: list[str], epoch_count: int) -> pd.DataFrame:
+    rows = pd.read_parquet(rec["parquet_path"])
+    part_id, rec_id = str(rec["participant_id"]), str(rec["recording_id"])
+    if (rows.empty or set(rows["participant_id"]) != {part_id} or set(rows["recording_id"]) != {rec_id}
+            or rows["channel"].isna().any() or not set(rows["channel"]).issubset(channels)
+            or not pd.api.types.is_integer_dtype(rows["epoch_index"])
+            or rows["epoch_index"].isna().any() or set(rows["epoch_index"]) != set(range(epoch_count))
+            or rows.duplicated(["epoch_index", "channel"]).any()
+            or len(rows) != epoch_count * rows["channel"].nunique()):
+        raise ValueError("Feature identity, channel coverage, or epoch order does not match the recording tensor.")
+    numeric = [col for col in rows.select_dtypes(include="number").columns if col not in FEATURE_METADATA]
+    if not numeric or np.isinf(rows[numeric].to_numpy(dtype=float)).any():
+        raise ValueError("Finite numeric feature columns are required.")
+    wide = rows.pivot(index="epoch_index", columns="channel", values=numeric).sort_index()
+    wide.columns = [f"{channel}__{feature}" for feature, channel in wide.columns]
+    wide = wide.fillna(0.0).reset_index()
+    return wide.assign(participant_id=part_id, session_id=str(rec.get("session_id") or f"ses-{part_id}"),
+                       recording_id=rec_id, label=rec["epoch_labels"] if "epoch_labels" in rec else int(rec["label"]))
+
+
+def dataset_digest(features_path: Path, tensor_path: Path) -> str:
+    digest = hashlib.sha256()
+    for path in (features_path, tensor_path):
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+    return digest.hexdigest()
 
 
 def build_dataset_snapshot(
@@ -55,6 +69,7 @@ def build_dataset_snapshot(
     split_strategy: str = "loso",
     group_before_windowing: bool = True,
     k_folds: int = 5,
+    phase_labels: list[str] | None = None,
 ) -> dict[str, Any]:
     """Assemble versioned ML/DL snapshot and strictly group subjects BEFORE window splits."""
     if not group_before_windowing:
@@ -63,44 +78,64 @@ def build_dataset_snapshot(
         )
     if not records:
         raise ValueError("Cannot build dataset snapshot from empty records list.")
+    if split_strategy not in {"loso", "group_kfold"} or (split_strategy == "group_kfold" and int(k_folds) < 2):
+        raise ValueError("Choose LOSO or Group K-Fold with at least two folds.")
+    if phase_labels is not None and (len(phase_labels) != 2 or len(set(phase_labels)) != 2 or any(not label for label in phase_labels)):
+        raise ValueError("Select two distinct approved experimental phases.")
+    if phase_labels is None and any(rec.get("label") not in (0, 1) or "epoch_labels" in rec for rec in records):
+        raise LeakageGuardError(LABELS_REQUIRED)
+    labels_by_subject: dict[str, int] = {}
+    recording_ids: set[str] = set()
 
     out_dir = Path(output_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
 
     # Enforce 1 participant_id mapped cleanly without crossing folds
     feature_frames: list[pd.DataFrame] = []
     tensor_chunks: list[np.ndarray] = []
     channel_names_ref: list[str] | None = None
     sfreq_ref: float | None = None
+    preprocessing: list[dict[str, Any]] = []
 
     for rec in records:
         part_id = str(rec["participant_id"])
-        sess_id = str(rec.get("session_id") or f"ses-{part_id}")
-        label = int(rec["label"])
-
-        wide_df = _aggregate_epoch_features(Path(rec["parquet_path"]), sess_id, label)
-        tensor = np.load(Path(rec["epochs_npy_path"])).astype(np.float32)
-        if tensor.ndim != 3 or wide_df.empty:
-            raise ValueError(f"Missing feature rows or invalid epoch tensor for {sess_id}.")
-        if len(wide_df) != tensor.shape[0]:
-            raise ValueError(f"Epoch mismatch between Parquet ({len(wide_df)}) and NPY ({tensor.shape[0]}).")
+        rec_id = str(rec["recording_id"])
+        label = rec.get("label")
+        if rec_id in recording_ids or (phase_labels is None and labels_by_subject.setdefault(part_id, label) != label):
+            raise LeakageGuardError("Duplicate recording or conflicting classification labels for one participant.")
+        recording_ids.add(rec_id)
+        tensor_path = Path(rec["epochs_npy_path"])
+        tensor = np.load(tensor_path, mmap_mode="r")
+        if tensor.ndim != 3 or not all(tensor.shape) or not np.isfinite(tensor).all():
+            raise ValueError("Missing or invalid cleaned epoch tensor.")
+        if phase_labels is not None:
+            epoch_labels = rec.get("epoch_labels")
+            if not isinstance(epoch_labels, list) or len(epoch_labels) != tensor.shape[0] or not set(epoch_labels).issubset({0, 1}):
+                raise LeakageGuardError("Verified phase labels must correspond to each selected epoch.")
         if tensor_chunks and tensor.shape[1:] != tensor_chunks[0].shape[1:]:
             raise ValueError("Recordings must have matching channel counts and epoch lengths.")
 
-        prep_manifest_path = Path(rec["epochs_npy_path"]).with_name("preprocessing_manifest.json")
-        if prep_manifest_path.exists():
-            prep_meta = json.loads(prep_manifest_path.read_text(encoding="utf-8"))
-            channels = list(prep_meta["channel_names"])
-            sfreq = float(prep_meta["sfreq_hz"])
-            if channel_names_ref is not None and (channels != channel_names_ref or sfreq != sfreq_ref):
-                raise ValueError("Recordings must have matching channel order and sampling rates.")
-            channel_names_ref = channels
-            sfreq_ref = sfreq
+        prep_meta = json.loads(tensor_path.with_name("preprocessing_manifest.json").read_text(encoding="utf-8"))
+        channels = list(prep_meta["channel_names"])
+        sfreq = float(prep_meta["sfreq_hz"])
+        if (len(channels) != tensor.shape[1] or len(set(channels)) != len(channels)
+                or prep_meta.get("units") != "uV" or not np.isfinite(sfreq) or sfreq <= 0
+                or prep_meta.get("source_recording_id", rec_id) != rec_id
+                or tuple(prep_meta.get("epochs_shape", tensor.shape)) != tensor.shape):
+            raise ValueError("Preprocessing metadata does not match the recorded epoch tensor.")
+        if channel_names_ref is not None and (channels != channel_names_ref or sfreq != sfreq_ref):
+            raise ValueError("Recordings must have matching channel order and sampling rates.")
+        channel_names_ref, sfreq_ref = channels, sfreq
+        processing = preprocessing_signature(prep_meta)
+        if processing not in preprocessing:
+            preprocessing.append(processing)
+        wide_df = _aggregate_epoch_features(rec, channels, tensor.shape[0])
+        if feature_frames and not wide_df.columns.equals(feature_frames[0].columns):
+            raise ValueError("Recordings must have matching feature columns and feature channels.")
 
         feature_frames.append(wide_df)
         tensor_chunks.append(tensor)
 
-    all_df = pd.concat(feature_frames, ignore_index=True).fillna(0.0)
+    all_df = pd.concat(feature_frames, ignore_index=True)
     all_tensor = np.concatenate(tensor_chunks, axis=0).astype(np.float32)
 
     features_path = out_dir / "features_epoch_wide.parquet"
@@ -143,14 +178,11 @@ def build_dataset_snapshot(
             }
         )
 
+    out_dir.mkdir(parents=True, exist_ok=True)
     all_df.to_parquet(features_path, index=False)
     np.save(tensor_path, all_tensor)
-    dataset_sha256 = hashlib.sha256(
-        features_path.read_bytes() + tensor_path.read_bytes()
-    ).hexdigest()
-
-    meta_cols = {"participant_id", "session_id", "recording_id", "epoch_index", "label"}
-    feature_cols = [c for c in all_df.columns if c not in meta_cols]
+    dataset_sha256 = dataset_digest(features_path, tensor_path)
+    feature_cols = [c for c in all_df.columns if c not in ROW_KEYS]
 
     manifest = {
         "dataset_sha256": dataset_sha256,
@@ -159,14 +191,18 @@ def build_dataset_snapshot(
         "n_subjects": len(unique_subjects),
         "n_epochs": len(all_df),
         "tensor_shape": list(all_tensor.shape),
-        "channel_order": channel_names_ref or [f"ch_{i}" for i in range(all_tensor.shape[1])],
-        "sfreq_hz": sfreq_ref or 256.0,
+        "channel_order": channel_names_ref,
+        "sfreq_hz": sfreq_ref,
+        "units": "uV",
+        "preprocessing": preprocessing,
         "feature_columns": feature_cols,
         "features_table_path": str(features_path),
         "epochs_tensor_path": str(tensor_path),
         "folds": folds,
         "class_balance": {str(k): int(v) for k, v in all_df["label"].value_counts().items()},
     }
+    if phase_labels is not None:
+        manifest.update(target="verified_experimental_phase", label_map=dict(enumerate(phase_labels)))
     manifest_path = out_dir / "dataset_manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return {
@@ -179,17 +215,45 @@ def build_dataset_snapshot(
     }
 
 
-def verify_subject_disjoint_folds(manifest_path: Path | str) -> dict[str, Any]:
-    """Audit saved folds and verify zero shared participant_id or session_id."""
-    manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+def audit_folds(manifest: dict[str, Any], rows: pd.DataFrame) -> dict[str, Any]:
+    """Resolve membership against the actual row indices used by the trainer."""
+    folds = manifest["folds"]
+    n_rows = len(rows)
+    membership_ok = (len(folds) >= 2 and manifest.get("group_before_windowing") is True
+                     and manifest.get("split_strategy") in {"loso", "group_kfold"}
+                     and not rows[ROW_KEYS].isna().any().any()
+                     and not rows.duplicated(["recording_id", "epoch_index"]).any()
+                     and (manifest.get("target") == "verified_experimental_phase"
+                          or rows.groupby("participant_id")["label"].nunique().eq(1).all())
+                     and set(rows["label"]) == {0, 1})
+    coverage = np.zeros(n_rows, dtype=np.int64)
     shared_subjects = 0
     shared_sessions = 0
-    for fold in manifest["folds"]:
-        shared_subjects += len(set(fold["train_subjects"]) & set(fold["test_subjects"]))
-        shared_sessions += len(set(fold["train_sessions"]) & set(fold["test_sessions"]))
+    for fold in folds:
+        train, test = fold["train_indices"], fold["test_indices"]
+        if not train or not test or any(type(i) is not int or i < 0 or i >= n_rows for i in train + test):
+            membership_ok = False
+            continue
+        coverage[test] += 1
+        membership_ok &= len(set(train + test)) == len(train) + len(test) == n_rows
+        for field, kind in (("participant_id", "subjects"), ("session_id", "sessions")):
+            actual_train = set(rows.iloc[train][field])
+            actual_test = set(rows.iloc[test][field])
+            membership_ok &= (actual_train == set(fold[f"train_{kind}"])
+                              and actual_test == set(fold[f"test_{kind}"]))
+            if field == "participant_id":
+                shared_subjects += len(actual_train & actual_test)
+                membership_ok &= manifest.get("split_strategy") != "loso" or len(actual_test) == 1
+            else:
+                shared_sessions += len(actual_train & actual_test)
     return {
-        "n_folds": len(manifest["folds"]),
+        "n_folds": len(folds),
         "shared_subjects_count": shared_subjects,
         "shared_sessions_count": shared_sessions,
-        "leakage_free": shared_subjects == 0 and shared_sessions == 0,
+        "leakage_free": bool(membership_ok and shared_subjects == shared_sessions == 0 and np.all(coverage == 1)),
     }
+
+
+def verify_subject_disjoint_folds(manifest_path: Path | str) -> dict[str, Any]:
+    manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+    return audit_folds(manifest, pd.read_parquet(manifest["features_table_path"], columns=ROW_KEYS))

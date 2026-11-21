@@ -23,7 +23,15 @@ from sklearn.svm import SVC
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
-from .dataset import validate_training_classes
+from .dataset import (
+    LABELS_REQUIRED,
+    ROW_KEYS,
+    LeakageGuardError,
+    audit_folds,
+    dataset_digest,
+    validate_training_classes,
+)
+from .importer import compute_sha256
 
 
 class CleanEEGNet(nn.Module):
@@ -176,13 +184,32 @@ def train_model(
 ) -> dict[str, Any]:
     """Train classical ML or PyTorch EEGNet across subject-disjoint folds and persist reference model."""
     manifest = json.loads(Path(dataset_manifest_path).read_text(encoding="utf-8"))
-    out_dir = Path(output_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    df = pd.read_parquet(manifest["features_table_path"])
+    if manifest.get("supervision_status") == LABELS_REQUIRED:
+        raise LeakageGuardError(LABELS_REQUIRED)
+    features_path, tensor_path = Path(manifest["features_table_path"]), Path(manifest["epochs_tensor_path"])
+    parent = Path(dataset_manifest_path).resolve().parent
+    if any(not path.resolve().parent.samefile(parent) for path in (features_path, tensor_path)):
+        raise LeakageGuardError("Dataset artifact paths must belong to the snapshot directory.")
+    if dataset_digest(features_path, tensor_path) != manifest.get("dataset_sha256"):
+        raise LeakageGuardError("Dataset artifact checksum changed. Rebuild the snapshot.")
+    df = pd.read_parquet(features_path)
+    if not audit_folds(manifest, df)["leakage_free"]:
+        raise LeakageGuardError("Saved folds do not match the participant-disjoint dataset rows.")
+    if manifest.get("target") == "verified_experimental_phase":
+        ledger = parent / "phase_provenance.parquet"
+        if not ledger.is_file() or compute_sha256(ledger) != manifest.get("phase_provenance_sha256"):
+            raise LeakageGuardError("Verified phase provenance is missing or changed.")
+        phase = pd.read_parquet(ledger, columns=["recording_id", "epoch_index", "condition"])
+        keyed = df.merge(phase, on=["recording_id", "epoch_index"], how="left", validate="one_to_one")
+        if len(phase) != len(df) or not keyed["label"].astype(str).map(manifest["label_map"]).eq(keyed["condition"]).all():
+            raise LeakageGuardError("Dataset labels disagree with the reviewed experimental phases.")
     feat_cols: list[str] = list(manifest["feature_columns"])
+    if not feat_cols or set(feat_cols) != set(df.columns) - set(ROW_KEYS) or len(set(feat_cols)) != len(feat_cols):
+        raise LeakageGuardError("Dataset predictors do not match the verified feature schema.")
     x_feat = np.nan_to_num(df[feat_cols].to_numpy(dtype=np.float32), nan=0.0)
-    x_tensor = np.load(manifest["epochs_tensor_path"]).astype(np.float32)
+    x_tensor = np.load(tensor_path, mmap_mode="r")
+    if x_tensor.ndim != 3 or x_tensor.shape[0] != len(df) or list(x_tensor.shape) != manifest["tensor_shape"]:
+        raise LeakageGuardError("Dataset tensor shape does not match verified feature rows.")
     y = df["label"].to_numpy(dtype=np.int64)
     classes = sorted(set(y.tolist()))
 
@@ -193,6 +220,8 @@ def train_model(
     for index, fold in enumerate(folds, 1):
         validate_training_classes(y, fold["train_indices"], index)
     total_folds = max(1, len(folds))
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
 
     def emit(done: int, msg: str) -> None:
         if progress_cb is not None:
@@ -201,7 +230,7 @@ def train_model(
     if track == "classical_ml":
         device_str = "cpu"
         for f_idx, fold in enumerate(folds):
-            emit(f_idx + 1, f"{algorithm} · Fold {f_idx + 1}/{total_folds}")
+            emit(f_idx, f"{algorithm} · Fold {f_idx + 1}/{total_folds}")
             tr_idx = fold["train_indices"]
             te_idx = fold["test_indices"]
             pipe = _make_classical_estimator(algorithm, seed)
@@ -212,7 +241,7 @@ def train_model(
             fold_f1 = float(f1_score(y[te_idx], np.argmax(probs, axis=1), average="macro", zero_division=0))
             fold_history.append({"fold": f_idx + 1, "val_f1": round(fold_f1, 4)})
 
-        emit(total_folds + 1, f"{algorithm} · Fitting final reference model")
+        emit(total_folds, f"{algorithm} · Fitting final reference model")
         final_model = _make_classical_estimator(algorithm, seed)
         final_model.fit(x_feat, y)
         ref_sample = x_feat[: min(4, len(x_feat))].astype(np.float32)
@@ -237,7 +266,7 @@ def train_model(
         device_str = str(device)
 
         for f_idx, fold in enumerate(folds):
-            emit(f_idx + 1, f"EEGNet · Fold {f_idx + 1}/{total_folds} ({device_str})")
+            emit(f_idx, f"EEGNet · Fold {f_idx + 1}/{total_folds} ({device_str})")
             tr_idx = fold["train_indices"]
             te_idx = fold["test_indices"]
             fold_model, mean, std, losses = _train_torch_fold(
@@ -253,7 +282,7 @@ def train_model(
                 {"fold": f_idx + 1, "val_f1": round(fold_f1, 4), "train_loss": losses[-1] if losses else 0.0}
             )
 
-        emit(total_folds + 1, "EEGNet · Fitting final reference checkpoint")
+        emit(total_folds, "EEGNet · Fitting final reference checkpoint")
         final_dl, mean_all, std_all, _losses = _train_torch_fold(x_tensor, y, len(classes), seed, max_epochs, device)
         final_dl_cpu = final_dl.cpu().eval()
         ref_sample = ((x_tensor[: min(4, len(x_tensor))] - mean_all) / std_all).astype(np.float32)
@@ -285,7 +314,9 @@ def train_model(
         "seed": seed,
         "device": device_str,
         "classes": classes,
-        "label_map": {str(c): ("baseline" if c == 0 else "stress_task") for c in classes},
+        "label_map": manifest.get("label_map", {str(c): f"class_{c}" for c in classes}),
+        "target": manifest.get("target", "participant_classification"),
+        "preprocessing": manifest.get("preprocessing", []),
         "channel_order": manifest["channel_order"],
         "sfreq_hz": manifest["sfreq_hz"],
         "epoch_samples": int(x_tensor.shape[2]),
@@ -297,4 +328,5 @@ def train_model(
         "ref_sample_path": str(out_dir / "ref_sample.npy"),
     }
     (out_dir / "training_meta.json").write_text(json.dumps(train_meta, indent=2), encoding="utf-8")
+    emit(total_folds + 1, "Reference model and held-out fold metrics saved")
     return train_meta

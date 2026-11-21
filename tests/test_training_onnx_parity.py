@@ -5,12 +5,16 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
+import mne
 import numpy as np
 import pytest
 from conftest import make_synthetic_raw
 from eeg_worker.dataset import build_dataset_snapshot
+from eeg_worker.external_validation import predict_external
 from eeg_worker.features import extract_features_to_parquet
+from eeg_worker.importer import compute_sha256
 from eeg_worker.infer import run_onnx_inference
 from eeg_worker.onnx_export import ParityCheckError, export_model_and_verify_parity
 from eeg_worker.preprocess import preprocess_recording
@@ -58,6 +62,40 @@ def _build_6_subject_dataset(tmp_path: Path) -> dict[str, object]:
     )
 
 
+def _check_external_prediction(tmp_path, saved):
+    model_dir = Path(saved["bundle_dir"])
+    model = json.loads((model_dir / "pipeline_manifest.json").read_text())
+    external = tmp_path / ("external-" + model["algorithm"])
+    external.mkdir()
+    epochs = np.random.default_rng(991).normal(0, 12, (2, len(model["channel_order"]), model["epoch_samples"])).astype(np.float32)
+    epochs[1] = 0
+    np.save(external / "epochs.npy", epochs)
+    record = {"recording_id": "R001", "epochs_tensor_path": "epochs.npy", "tensor_shape": list(epochs.shape),
+              "preprocessing": model["training_preprocessing"][0], "channel_order": model["channel_order"],
+              "sfreq_hz": model["sfreq_hz"], "units": "uV", "sha256": {"epochs.npy": compute_sha256(external / "epochs.npy")}}
+    if model["track"] == "classical_ml":
+        info = mne.create_info(model["channel_order"], model["sfreq_hz"], "eeg")
+        fif = external / "sample-epo.fif"
+        mne.EpochsArray(epochs * 1e-6, info, verbose=False).save(fif, verbose=False)
+        path = external / "features.parquet"
+        features = extract_features_to_parquet(fif, path, "R001", "P001")
+        record.update(features_table_path=path.name, feature_columns=features["feature_columns"])
+        record["sha256"][path.name] = compute_sha256(path)
+    manifest = external / "dataset_manifest.json"
+    manifest.write_text(json.dumps({"schema_version": 2, "recordings": [record]}))
+    work = SimpleNamespace(root=tmp_path / "work", batch_dir=tmp_path / "batch")
+    request = {"model_folder": str(model_dir), "dataset_folder": str(external), "destination": str(tmp_path / "predictions")}
+    result = predict_external(work, request)
+    assert result["predicted"] == 1 and result["abstained"] == 1
+    assert result["status"] == "PREDICTIONS_ONLY"
+    report = json.loads((Path(result["path"]) / "manifest.json").read_text(encoding="utf-8"))
+    assert report["evaluation_status"].startswith("NOT_ESTIMABLE")
+    record["channel_order"] = list(reversed(record["channel_order"]))
+    manifest.write_text(json.dumps({"schema_version": 2, "recordings": [record]}))
+    result = predict_external(work, request)
+    assert result["predicted"] == 0 and result["abstained"] == 1
+
+
 @pytest.mark.cpu_only
 def test_classical_ml_and_eegnet_cpu_onnx_parity_and_abstain(
     tmp_path: Path,
@@ -85,6 +123,15 @@ def test_classical_ml_and_eegnet_cpu_onnx_parity_and_abstain(
     )
     assert ml_onnx["parity_passed"] is True
     assert ml_onnx["max_abs_diff"] <= 1e-5
+    forest_dir = tmp_path / "models" / "forest"
+    manifest_path = Path(snapshot["manifest_path"])
+    if manifest_path.drive:
+        manifest_path = Path("\\\\?\\" + str(manifest_path))
+    train_model(manifest_path, forest_dir, algorithm="random_forest")
+    forest_onnx = export_model_and_verify_parity(forest_dir, parity_tolerance=1e-5)
+    assert forest_onnx["parity_passed"] is True
+    assert forest_onnx["max_abs_diff"] <= 1e-5
+    _check_external_prediction(tmp_path, forest_onnx)
 
     # Track B: Deep Learning EEGNet CPU [batch, ch, samples]
     dl_run = train_model(
@@ -102,6 +149,7 @@ def test_classical_ml_and_eegnet_cpu_onnx_parity_and_abstain(
     )
     assert dl_onnx["parity_passed"] is True
     assert dl_onnx["max_abs_diff"] <= 1e-5
+    _check_external_prediction(tmp_path, dl_onnx)
 
     manifest = json.loads(Path(dl_onnx["pipeline_manifest_path"]).read_text(encoding="utf-8"))
     for key in [
