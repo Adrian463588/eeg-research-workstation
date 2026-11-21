@@ -23,6 +23,7 @@ jobs:
 
   frontend-verify:
     name: React Frontend Test, Typecheck & Build
+    needs: hygiene-and-secrets-guard
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -43,6 +44,7 @@ jobs:
 
   python-and-rust-verify:
     name: Python Scientific & Rust Core Verification
+    needs: hygiene-and-secrets-guard
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

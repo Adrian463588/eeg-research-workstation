@@ -102,4 +102,4 @@ The installer SHA-256 is `fe3f7b78ef637b9b70bb685c1e25e34300c85404082fa0ef5a8089
 | PUB-01 | Publish the intended Sprint 07 branch to the private origin | Confirm repository visibility with `gh repo view`. Compare GitHub's ref SHA with the local commit. |
 | PUB-02 | Exclude raw EEG, local evidence, databases, model weights, keys and archives | Check ignored QA paths and run `sh scripts/check-git-hygiene.sh --history` before pushing. The pre-commit hook validates the staged tree. |
 | PUB-03 | Reject recognized credential patterns without exposing matched content | Run `tests/test_git_hygiene.py`. It checks both staged credentials and a credential removed from the latest tree. Rejection logs contain a generic failure message. |
-| PUB-04 | Verify the published commit in CI | Read the `DevSecOps Guard & CI Verification` workflow result for the exact pushed SHA with GitHub CLI. |
+| PUB-04 | Verify the published commit in CI | Run build and test jobs after the Git hygiene job passes. Read the `DevSecOps Guard & CI Verification` result for the exact pushed SHA with GitHub CLI. |
