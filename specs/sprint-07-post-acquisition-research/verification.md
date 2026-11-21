@@ -94,3 +94,12 @@ The real numerical comparison recomputed the participant RMS summaries from reta
 Final executed checks exited 0. Python passed 56 tests with two real-fixture cases deselected. Rust passed 12 tests. Vitest passed 9 tests. TypeScript, the scoped Ruff checks, Spec Kit preflight, the Windows build, NSIS bundling and native reopen also passed. The real replay compared seven evidence payloads byte-for-byte, including CSV and Parquet, and reconciled the XLSX and CSV participant tables at 960 rows.
 
 The installer SHA-256 is `fe3f7b78ef637b9b70bb685c1e25e34300c85404082fa0ef5a80899578baa3a9`. The installer retains the existing 0.3.0 application metadata, includes the worker source, and relies on a configured Python environment and WebView2. The standalone repository build used the existing isolated Python runtime. Fresh installation on a separate Windows host was not performed.
+
+## GitHub publication gate
+
+| ID | Acceptance | Verification |
+| --- | --- | --- |
+| PUB-01 | Publish the intended Sprint 07 branch to the private origin | Confirm repository visibility with `gh repo view`. Compare GitHub's ref SHA with the local commit. |
+| PUB-02 | Exclude raw EEG, local evidence, databases, model weights, keys and archives | Check ignored QA paths and run `sh scripts/check-git-hygiene.sh --history` before pushing. The pre-commit hook validates the staged tree. |
+| PUB-03 | Reject recognized credential patterns without exposing matched content | Run `tests/test_git_hygiene.py`. It checks both staged credentials and a credential removed from the latest tree. Rejection logs contain a generic failure message. |
+| PUB-04 | Verify the published commit in CI | Read the `DevSecOps Guard & CI Verification` workflow result for the exact pushed SHA with GitHub CLI. |
