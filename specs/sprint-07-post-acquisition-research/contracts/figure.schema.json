@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Publication figure manifest item",
+  "type": "object",
+  "required": [
+    "id",
+    "title",
+    "caption",
+    "source",
+    "source_sha256",
+    "svg",
+    "png",
+    "dpi"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "caption": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "svg": {
+      "type": "string",
+      "minLength": 1
+    },
+    "png": {
+      "type": "string",
+      "minLength": 1
+    },
+    "dpi": {
+      "type": "integer",
+      "minimum": 72,
+      "maximum": 600
+    },
+    "rows": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

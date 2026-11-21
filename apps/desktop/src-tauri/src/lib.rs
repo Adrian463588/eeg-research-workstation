@@ -248,6 +248,7 @@ async fn pick_batch_paths(kind: String) -> Result<Vec<String>, String> {
     let files = match kind.as_str() {
         "folder" => dialog.pick_folder().await.into_iter().collect(),
         "labels" => dialog.add_filter("Verified labels", &["csv", "xlsx"]).pick_file().await.into_iter().collect(),
+        "research_metadata" => dialog.add_filter("Study metadata", &["csv", "tsv", "xlsx"]).pick_file().await.into_iter().collect(),
         "sources" => dialog.add_filter("EEG recordings and archives", &["edf", "bdf", "fif", "zip", "rar"])
             .pick_files().await.unwrap_or_default(),
         _ => return Err("Unknown batch picker type.".into()),
@@ -256,9 +257,11 @@ async fn pick_batch_paths(kind: String) -> Result<Vec<String>, String> {
 }
 
 fn batch_request_file(root: &Path, kind: &str, request: &Value) -> Result<PathBuf, String> {
+    static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let directory = root.join("data").join("batch-requests");
     fs::create_dir_all(&directory).map_err(|err| err.to_string())?;
-    let path = directory.join(format!("{kind}-{}-{}.json", std::process::id(), unix_ms()));
+    let sequence = SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = directory.join(format!("{kind}-{}-{}-{sequence}.json", std::process::id(), unix_ms()));
     let payload = serde_json::to_vec(request).map_err(|err| err.to_string())?;
     fs::write(&path, payload).map_err(|err| err.to_string())?;
     Ok(path)
@@ -287,6 +290,41 @@ async fn start_batch_job(app: tauri::AppHandle, state: tauri::State<'_, AppState
                 event["message"].as_str().unwrap_or("Processing batch")),
         );
         let _ = fs::remove_file(request_file);
+        result.map(|value| (value, vec![], json!({}))).map_err(map_sidecar_err)
+    }))
+}
+
+#[tauri::command]
+async fn research_command(request: Value) -> Result<Value, String> {
+    let action = request["action"].as_str().unwrap_or_default();
+    if !matches!(action, "overview" | "metadata" | "qc" | "qc_many" | "catalog" | "trajectory" |
+        "result" | "figure" | "table" | "review_report") {
+        return Err("Unknown interactive research action.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = workspace_root();
+        let path = batch_request_file(&root, "research", &request)?;
+        let result = make_runner(&root).run_subcommand(&["research-command", "--request", &path.to_string_lossy()]);
+        let _ = fs::remove_file(path);
+        result.map_err(|err| err.to_string())
+    }).await.map_err(|err| err.to_string())?
+}
+
+#[tauri::command]
+async fn start_research_job(app: tauri::AppHandle, state: tauri::State<'_, AppState>, request: Value) -> Result<JobAccepted, String> {
+    if !matches!(request["action"].as_str(), Some("create" | "run" | "share")) {
+        return Err("Unknown background research action.".into());
+    }
+    let root = workspace_root();
+    Ok(spawn_background_job(app, Arc::clone(&state.jobs), "research", move |id, cancel, emit| {
+        let path = batch_request_file(&root, id, &request).map_err(|err| ("RESEARCH_IO".into(), err))?;
+        let result = make_runner(&root).run_subcommand_with_events(
+            &["research-command", "--request", &path.to_string_lossy()], Duration::from_secs(7_200), cancel,
+            &mut |event| emit(event["stage"].as_str().unwrap_or("research"),
+                event["completed"].as_u64().unwrap_or(0), event["total"].as_u64().unwrap_or(1),
+                event["message"].as_str().unwrap_or("Processing reviewed EEG evidence")),
+        );
+        let _ = fs::remove_file(path);
         result.map(|value| (value, vec![], json!({}))).map_err(map_sidecar_err)
     }))
 }
@@ -1827,6 +1865,8 @@ pub fn run() {
             pick_batch_paths,
             scan_batch_sources,
             start_batch_job,
+            research_command,
+            start_research_job,
             open_batch_result,
             pick_eeg_file,
             workspace_diagnostics,

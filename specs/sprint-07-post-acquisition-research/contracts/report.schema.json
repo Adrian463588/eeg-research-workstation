@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Published report view",
+  "type": "object",
+  "required": [
+    "run_id",
+    "manifest_sha256",
+    "report_status",
+    "methods",
+    "results"
+  ],
+  "properties": {
+    "run_id": {
+      "type": "string",
+      "pattern": "^analysis-[a-f0-9]{12}$"
+    },
+    "manifest_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "report_status": {
+      "enum": [
+        "DRAFT",
+        "REVIEW_REQUIRED",
+        "APPROVED"
+      ]
+    },
+    "methods": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}

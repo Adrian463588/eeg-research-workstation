@@ -13,8 +13,8 @@ from .constants import RESEARCH_DISCLAIMER
 
 
 def _escape_pdf_text(text: str) -> str:
-    ascii_safe = text.encode("ascii", "replace").decode("ascii")
-    return ascii_safe.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    font_text = text.encode("cp1252", "replace").decode("cp1252")
+    return font_text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
 
 
 def _write_searchable_pdf(pdf_path: Path, lines: list[str]) -> None:
@@ -25,14 +25,14 @@ def _write_searchable_pdf(pdf_path: Path, lines: list[str]) -> None:
         esc = _escape_pdf_text(line)
         stream_cmds.append(f"({esc}) Tj" if idx == 0 else f"T* ({esc}) Tj")
     stream_cmds.append("ET")
-    stream_bytes = "\n".join(stream_cmds).encode("ascii")
+    stream_bytes = "\n".join(stream_cmds).encode("cp1252")
 
     objects = [
         b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
         b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
         b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n",
         b"4 0 obj << /Length " + str(len(stream_bytes)).encode("ascii") + b" >>\nstream\n" + stream_bytes + b"\nendstream endobj\n",
-        b"5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+        b"5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >> endobj\n",
     ]
 
     buf = bytearray(b"%PDF-1.4\n")

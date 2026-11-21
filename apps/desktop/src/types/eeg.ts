@@ -6,6 +6,7 @@ export type RouteId =
   | 'preprocess'
   | 'features'
   | 'statistics'
+  | 'research'
   | 'datasets'
   | 'models'
   | 'results'

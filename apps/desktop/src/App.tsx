@@ -24,6 +24,7 @@ import {
 } from './lib/ipc';
 import { FeatureExplorerScreen, DatasetsLabelsScreen } from './screens/FeatureDatasetScreens';
 import { BatchScreen } from './screens/BatchScreen';
+import { ResearchWorkbenchScreen } from './screens/ResearchWorkbenchScreen';
 import {
   buildSessionFromBackendPayload,
   ImportScreen,
@@ -56,6 +57,7 @@ const ROUTE_ICONS = {
   preprocess: SlidersHorizontal,
   features: LineChart,
   statistics: BarChart3,
+  research: BarChart3,
   datasets: Database,
   models: Cpu,
   results: ShieldCheck,
@@ -257,6 +259,7 @@ export default function App() {
 
         <main className="mx-auto w-full max-w-[1280px] flex-1 p-5 lg:p-6">
           <div hidden={activeRoute !== 'batch'}><BatchScreen /></div>
+          <div hidden={activeRoute !== 'research'}><ResearchWorkbenchScreen /></div>
           {activeRoute === 'import' && (
             <ImportScreen
               session={session}

@@ -22,6 +22,7 @@ export const NAV_ITEMS: NavConfigItem[] = [
   { id: 'preprocess', code: '04', label: '04 Preprocessing', group: 'Workspace' },
   { id: 'features', code: '05', label: '05 Feature Explorer', group: 'Workspace' },
   { id: 'statistics', code: '06', label: '06 Statistics & EDA', group: 'Workspace' },
+  { id: 'research', code: '', label: 'Research Workbench', group: 'Research & AI' },
   { id: 'datasets', code: '07', label: '07 Datasets & Labels', group: 'Research & AI' },
   { id: 'models', code: '08', label: '08 Models', group: 'Research & AI' },
   { id: 'results', code: '09', label: '09 Results', group: 'Research & AI' },

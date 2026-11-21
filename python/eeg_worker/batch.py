@@ -175,6 +175,8 @@ def _process(source, row, selected, source_hash, stage, workspace, config, batch
     recording_correlation(stage / "cleaned_raw.fif", channels, manifest["time_intervals_s"]).to_csv(
         stage / "channel_correlations.csv", index=False)
     _json_write(stage / "psd.json", compute_welch_psd(eps))
+    _json_write(stage / "psd_raw.json", compute_welch_psd(Path(imported["canonical_raw_path"])))
+    _json_write(stage / "qc_waveform.json", {"before": prep["before_window"], "after": prep["after_window"]})
     _json_write(stage / "qc_raw.json", manifest["qc_summary"])
     _json_write(stage / "qc_clean.json", manifest["cleaned_qc"])
     (stage / "preprocessing_result.json").unlink()
