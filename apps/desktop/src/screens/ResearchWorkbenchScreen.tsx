@@ -2,12 +2,14 @@ import { useState, type ReactNode } from 'react';
 import { PanelCard, SessionHeader } from '../components/WorkstationPrimitives';
 import { cancelJob, invokeBackend, isTauriRuntime, trackJobProgress } from '../lib/ipc';
 import type { JobAccepted, WaveformWindowPayload, WelchPsdPayload } from '../types/eeg';
+import { TimelineWorkbench } from './TimelineWorkbench';
 
 type Row = Record<string, unknown>;
 type Recording = {
   recording_id: string; participant_id: string; session_id: string; channels: string[];
   retained_epochs: number; rejected_epochs: number; retained_s: number; bad_channels: string[];
   qc_passed: boolean; review: string; alternate_count: number;
+  timeline_review?: number | null;
 };
 type Workspace = {
   workspace: string; batch_id: string; counts: Record<string, number>; recordings: Recording[];
@@ -41,7 +43,7 @@ type Trajectory = {
 type Table = { columns: string[]; rows: Row[]; total: number; offset: number; name: string };
 type Series = { label: string; points: [number, number][] };
 
-const tabs = ['Overview', 'Metadata', 'QC Review', 'Features', 'Statistics', 'Figures & Tables', 'Report'] as const;
+const tabs = ['Overview', 'Timeline', 'Metadata', 'QC Review', 'Features', 'Statistics', 'Figures & Tables', 'Report'] as const;
 const field = 'min-h-11 max-w-full rounded-lg border border-[#434754] bg-[#202229] px-3 text-sm';
 const button = 'min-h-11 max-w-full rounded-lg border border-[#434754] bg-[#202229] px-3 text-sm font-medium hover:bg-[#292d36] disabled:opacity-50';
 const controls = 'flex flex-wrap items-end gap-3';
@@ -130,6 +132,8 @@ export function ResearchWorkbenchScreen() {
   const [missing, setMissing] = useState('require_complete');
   const [correlation, setCorrelation] = useState('pearson');
   const [dpi, setDpi] = useState('300');
+  const [timelineOnly, setTimelineOnly] = useState(false);
+  const [waveformScope, setWaveformScope] = useState<Row>();
   const [result, setResult] = useState<Result>();
   const [figure, setFigure] = useState<{ id: string; image: string }>();
   const [table, setTable] = useState<Table>();
@@ -165,6 +169,7 @@ export function ResearchWorkbenchScreen() {
   function loadWorkspace(value: Workspace) {
     setWorkspace(value); setOpen(value.workspace); setRecording(''); setChannel(''); setQcChannel(''); setQc(undefined);
     setMetadata(undefined); setMetadataFile(''); setMapping({}); setLevels([]); setStatChannel(channelsAll); setFeatureCondition('');
+    setTimelineOnly(false); setWaveformScope(undefined);
     setTrajectory(undefined); setResult(undefined); setFigure(undefined); setTable(undefined); setExported('');
   }
   function loadResult(value: Result) {
@@ -217,7 +222,7 @@ export function ResearchWorkbenchScreen() {
     <SessionHeader title="Research Workbench" subtitle="Review validated batch evidence, define participant-level analyses, and export publication artifacts."
       statusBadge={workspace ? { label: workspace.batch_id, tone: 'neutral' } : undefined} />
     <nav className="flex flex-wrap gap-2" aria-label="Research sections">{tabs.map((item) =>
-      <button key={item} aria-pressed={tab === item} disabled={item !== 'Overview' && !workspace}
+      <button key={item} aria-pressed={tab === item} disabled={item !== 'Overview' && item !== 'Timeline' && !workspace}
         className={`${button} ${tab === item ? '!border-[#DF6262] !bg-[#352125]' : ''}`} onClick={() => setTab(item)}>{item}</button>)}</nav>
     {!isTauriRuntime() && <p role="status">Offline research commands are available in the Windows desktop app.</p>}
     {error && <p role="alert" className="break-words rounded border border-[#DF6262] p-3">{error}</p>}
@@ -225,6 +230,12 @@ export function ResearchWorkbenchScreen() {
       {job && <button className={button} onClick={() => void cancelJob(job).then((accepted) => {
         if (accepted) setProgress('Cancel requested…');
       }).catch((cause) => setError(String(cause)))}>Cancel job</button>}</div>}
+    <div hidden={tab !== 'Timeline'}>
+      <TimelineWorkbench key={workspace?.workspace ?? 'project'} recordings={workspace?.recordings ?? []}
+        command={command} background={background} task={task} disabled={disabled}
+        refresh={async () => { setWorkspace(await command<Workspace>('overview')); setLevels([]); }}
+        useCorrelation={(scope) => { setWaveformScope(scope); setTab('Statistics'); }} />
+    </div>
     {tab === 'Overview' && <>
       <PanelCard title="Batch and research workspace" subtitle="Select a completed Sprint 06 batch output folder containing batch_manifest.json.">
         {!workspace && <p className="mb-3 text-sm">Batch output required to start a workspace.</p>}
@@ -323,6 +334,14 @@ export function ResearchWorkbenchScreen() {
     </PanelCard>}
     {tab === 'Statistics' && workspace && <PanelCard title="Participant-level analysis" subtitle="Each participant contributes one summary per channel and condition. Additional factors and covariates are unavailable for these designs.">
       <div className="grid gap-4">
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input type="checkbox" checked={timelineOnly} onChange={(event) => setTimelineOnly(event.target.checked)} />
+          Require approved timeline intervals for this analysis
+        </label>
+        {waveformScope && <div className={controls}>
+          <p>Include synchronous {text(waveformScope.method)} · {text(waveformScope.recording_id)} · {text(waveformScope.scope)}</p>
+          {act('Remove recording correlation', () => setWaveformScope(undefined))}
+        </div>}
         <div className={controls}>
           {select('Design', design, setDesign, Object.entries(designs).map(([key, value]) => <option key={key} value={key}>{value}</option>))}
           {select('Dependent feature', defaultFeature, (value) => { setFeature(value); setTrajectory(undefined); }, options(workspace.features))}
@@ -347,7 +366,8 @@ export function ResearchWorkbenchScreen() {
         <div>{act('Run analysis and generate evidence', () => void task(async () => {
           const value = await background<Result>('run', { design, feature: defaultFeature, channels: statChannel === channelsAll ? [] : [statChannel],
             conditions: design === 'one_sample_t' ? [] : levels, reference_mean: design === 'one_sample_t' ? Number(reference) : null,
-            alpha: Number(alpha), dpi: Number(dpi), hypothesis, intent, correction, missing, correlation });
+            alpha: Number(alpha), dpi: Number(dpi), hypothesis, intent, correction, missing, correlation,
+            timeline_only: timelineOnly, waveform: waveformScope });
           setWorkspace(await command<Workspace>('overview'));
           return value;
         }, loadResult), !workspace.counts.included || (design !== 'descriptive' && !hypothesis.trim()) ||

@@ -176,6 +176,9 @@ def _process(source, row, selected, source_hash, stage, workspace, config, batch
         stage / "channel_correlations.csv", index=False)
     _json_write(stage / "psd.json", compute_welch_psd(eps))
     _json_write(stage / "psd_raw.json", compute_welch_psd(Path(imported["canonical_raw_path"])))
+    from .timeline_alignment import observe_markers
+
+    _json_write(stage / "recorded_markers.json", observe_markers(_load_native_raw(selected, selected.suffix.lower(), preload=False)))
     _json_write(stage / "qc_waveform.json", {"before": prep["before_window"], "after": prep["after_window"]})
     _json_write(stage / "qc_raw.json", manifest["qc_summary"])
     _json_write(stage / "qc_clean.json", manifest["cleaned_qc"])

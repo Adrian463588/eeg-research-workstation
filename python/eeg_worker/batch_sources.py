@@ -64,9 +64,7 @@ class BatchSources:
     def __init__(self, sources: list[Path], stack: ExitStack):
         paths = [local_path(Path(path)) for path in sources]
         if not paths or len(paths) > 500 or len(set(paths)) != len(paths):
-            raise ValueError("Select 1–500 distinct source files, one archive or one folder.")
-        if len(paths) > 1 and any(path.is_dir() or path.suffix.lower() in _ARCHIVES for path in paths):
-            raise ValueError("Use one folder/archive per batch, or select multiple native recording files.")
+            raise ValueError("Select up to 500 distinct local files, folders or archives.")
         self.paths = paths
         self.members = {}
         self.archives = {}
@@ -162,12 +160,14 @@ class BatchSources:
             if parent.name.casefold() in _CASE_FOLDERS:
                 parent = parent.parent
             folder = str(parent) if not individuals else path.stem.casefold()
-            groups[(folder, path.stem.casefold())].append(entry)
+            source_index = 0 if individuals else int(entry["ref"].split(":", 1)[0])
+            groups[(source_index, folder, path.stem.casefold())].append(entry)
         mapping = {}
         reviewed = []
-        for index, ((folder, stem), options) in enumerate(sorted(groups.items()), 1):
-            participant = mapping.setdefault(folder, f"sub-{len(mapping) + 1:04d}")
+        for index, ((source_index, folder, stem), options) in enumerate(sorted(groups.items()), 1):
+            participant = mapping.setdefault((source_index, folder), f"sub-{len(mapping) + 1:04d}")
             reviewed.append({"id": f"rec-{index:04d}", "folder": folder, "stem": stem,
+                             "source_name": self.paths[source_index].name if len(self.paths) > 1 and not individuals else None,
                              "participant": participant, "alternatives": options,
                              "selected": options[0]["ref"] if len(options) == 1 else None})
         return {"sources": list(map(str, self.paths)), "signature": self.signature, "groups": reviewed,
@@ -181,7 +181,7 @@ class BatchSources:
                 raise ValueError("The source changed since preflight.")
             return entry
         name = checked_member(entry.filename)
-        target = destination.joinpath(*name.split("/"))
+        target = (destination / f"archive-{index}").joinpath(*name.split("/"))
         if target.is_file():
             return target
         target.parent.mkdir(parents=True, exist_ok=True)

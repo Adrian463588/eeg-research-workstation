@@ -6,6 +6,7 @@ import type { JobAccepted } from '../types/eeg';
 interface ReviewRow {
   id: string;
   folder: string;
+  source_name?: string | null;
   stem: string;
   participant: string;
   selected: string | null;
@@ -70,8 +71,9 @@ export function BatchScreen() {
     try {
       const paths = await pick(kind);
       if (!paths.length) return;
-      setPicked(paths);
-      setSource(paths.length === 1 ? paths[0] : '');
+      const combined = [...new Set([...picked, ...paths])];
+      setPicked(combined);
+      setSource(combined.length === 1 ? combined[0] : '');
       invalidateReview();
     } catch (err) { showError(err); }
   }
@@ -148,7 +150,7 @@ export function BatchScreen() {
         secondaryActions={[{ label: 'Resume saved batch', disabled: !desktop || busy, onClick: () => { void browseRunFolder(true); } }]} />
       {!desktop && <p role="status">Open the Windows app to scan and run a batch.</p>}
       {error && <QCNotice tone="error" title="Batch action failed" detail={error} />}
-      <PanelCard title="Source folder or archive">
+      <PanelCard title="Source folders and archives">
         <div className="flex flex-wrap items-end gap-2">
           <label className="min-w-0 basis-full text-sm lg:flex-1">
             Local source path
@@ -159,7 +161,11 @@ export function BatchScreen() {
           <button className={button} type="button" disabled={!desktop || busy} onClick={() => { void browseSource('folder'); }}>Browse folder</button>
           <button className={button} type="button" disabled={!desktop || busy || (!source.trim() && !picked.length)} onClick={() => { void scan(); }}>Scan sources</button>
         </div>
-        {picked.length > 1 && <p className="mt-2 text-sm">{picked.length} local files selected.</p>}
+        {picked.length > 1 && <div className="mt-2 flex items-center gap-2 text-sm">
+          <p>{picked.length} local sources selected.</p>
+          <button type="button" className={button} disabled={busy} onClick={() => {
+            setPicked([]); setSource(''); invalidateReview();
+          }}>Clear selected sources</button></div>}
         {scanning && <p className="mt-2" role="status">Reading source inventory…</p>}
       </PanelCard>
 
@@ -179,7 +185,7 @@ export function BatchScreen() {
         )}
         <ul className="divide-y divide-[#30333C]">
           {review.groups.map((row) => <li key={row.id} className="grid items-end gap-2 py-3 text-sm md:grid-cols-[minmax(0,1fr)_minmax(0,10rem)_minmax(0,2fr)_auto]">
-            <p className="break-all">{row.id} · {row.folder} · {row.stem}</p>
+            <p className="break-all">{row.id} · {row.source_name && `${row.source_name} · `}{row.folder} · {row.stem}</p>
             <label>Participant<input className={field} disabled={busy} value={row.participant} onChange={(e) => amend(row.id, { participant: e.target.value })} /></label>
             <label>Recording source<select className={field} disabled={busy || row.excluded} value={row.selected ?? ''}
               onChange={(e) => amend(row.id, { selected: e.target.value || null })}>

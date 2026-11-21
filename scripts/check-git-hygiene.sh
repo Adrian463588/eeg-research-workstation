@@ -3,6 +3,7 @@ set -eu
 
 protected_paths='^(data|database|models|logs|reports|target|A1|POST KONTROL|POST EKSPERIMEN_RUANG [^/]*|batch-[^/]*)(/|$)|(^|/)(reference|node_modules|\.venv)(/|$)|\.(edf\+?|bdf|fif|vhdr|eeg|vmrk|set|fdt|parquet|sqlite3?|db|pt|pth|onnx(\.data)?|pkl|joblib|safetensors|pem|key|pfx|p12|crt|exe|msi|rar|zip|7z|tar(\.gz)?)$|\.tsbuildinfo$'
 env_paths='(^|/)\.env(\.[^/]+)?$'
+timeline_paths='^EEG-[0-9]{8}T[0-9]{6}Z-[^/]+/|(^|/)Time Frame - TM - [^/]+\.xlsx?$'
 credential_patterns='(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|(AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|sk-[A-Za-z0-9_-]{20,}|glpat-[0-9A-Za-z_-]{20,}|xox[baprs]-[0-9A-Za-z-]{16,}|-----BEGIN ((RSA|EC|OPENSSH|PGP|ENCRYPTED) )?PRIVATE KEY([ ]BLOCK)?-----)'
 
 fail() {
@@ -11,7 +12,7 @@ fail() {
 }
 
 scan_tree() {
-    if git ls-tree -rz --name-only --full-tree "$1" | grep -Eizq "$protected_paths"; then
+    if git ls-tree -rz --name-only --full-tree "$1" | grep -Eizq -e "$protected_paths" -e "$timeline_paths"; then
         fail 'Git contains a prohibited research, build, archive, or key artifact.'
     fi
     if git ls-tree -rz --name-only --full-tree "$1" |

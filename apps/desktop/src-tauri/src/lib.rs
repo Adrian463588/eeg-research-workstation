@@ -249,6 +249,8 @@ async fn pick_batch_paths(kind: String) -> Result<Vec<String>, String> {
         "folder" => dialog.pick_folder().await.into_iter().collect(),
         "labels" => dialog.add_filter("Verified labels", &["csv", "xlsx"]).pick_file().await.into_iter().collect(),
         "research_metadata" => dialog.add_filter("Study metadata", &["csv", "tsv", "xlsx"]).pick_file().await.into_iter().collect(),
+        "timeline_sources" => dialog.add_filter("EEG projects and timeline workbooks", &["zip", "rar", "edf", "bdf", "fif", "xlsx", "xls", "csv", "tsv"])
+            .pick_files().await.unwrap_or_default(),
         "sources" => dialog.add_filter("EEG recordings and archives", &["edf", "bdf", "fif", "zip", "rar"])
             .pick_files().await.unwrap_or_default(),
         _ => return Err("Unknown batch picker type.".into()),
@@ -298,7 +300,8 @@ async fn start_batch_job(app: tauri::AppHandle, state: tauri::State<'_, AppState
 async fn research_command(request: Value) -> Result<Value, String> {
     let action = request["action"].as_str().unwrap_or_default();
     if !matches!(action, "overview" | "metadata" | "qc" | "qc_many" | "catalog" | "trajectory" |
-        "result" | "figure" | "table" | "review_report") {
+        "result" | "figure" | "table" | "review_report" | "timeline_workbook" | "timeline_markers" |
+        "timeline_review" | "timeline_open" | "timeline_candidates") {
         return Err("Unknown interactive research action.".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
@@ -312,7 +315,8 @@ async fn research_command(request: Value) -> Result<Value, String> {
 
 #[tauri::command]
 async fn start_research_job(app: tauri::AppHandle, state: tauri::State<'_, AppState>, request: Value) -> Result<JobAccepted, String> {
-    if !matches!(request["action"].as_str(), Some("create" | "run" | "share")) {
+    if !matches!(request["action"].as_str(), Some("create" | "run" | "share" | "timeline_discover" |
+        "timeline_signal" | "timeline_segments")) {
         return Err("Unknown background research action.".into());
     }
     let root = workspace_root();

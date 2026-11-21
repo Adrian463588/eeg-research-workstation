@@ -23,13 +23,15 @@ def _alias(values, prefix):
 
 def _tables(analysis):
     overview = analysis["overview"]
+    approved = analysis["metadata"]
+    historical_conditions = {row["condition"] for row in approved["payload"]["rows"] if row["condition"]} if approved else set()
     records = [{k: r[k] for k in ("participant_id", "session_id", "recording_id", "review", "qc_passed", "retained_epochs",
                                   "rejected_epochs", "retained_s", "duration_s", "sfreq_hz", "alternate_count")}
                for r in overview["recordings"]]
     aliases = {"participant_id": _alias((r["participant_id"] for r in records), "P"),
                "recording_id": _alias((r["recording_id"] for r in records), "R"),
                "session_id": _alias((r["session_id"] for r in records), "S"),
-               "condition": _alias(overview["conditions"], "C")}
+               "condition": _alias(set(overview["conditions"]) | historical_conditions, "C")}
 
     def anonymize(frame):
         frame = frame.copy()
@@ -71,12 +73,35 @@ def _tables(analysis):
         for entry in reviews])
     tidy["attrition"] = pd.DataFrame(overview["counts"].items(), columns=["stage", "unique_participants"])
     tidy["inference"] = pd.DataFrame(reviewed_result(r) for r in analysis["inference"])
-    approved = analysis["metadata"]
+    design = analysis["plan"]["design"]
+    if analysis["inference"]:
+        tidy["anova_results" if design.endswith("anova") else "mean_tests"] = tidy["inference"]
     if approved:
         tidy["metadata"] = anonymize(pd.DataFrame(
             {key: row.get(key) for key in ("recording_id", "participant_id", "session_id", "condition", "start_s", "end_s",
                                            "score", "score_unit", "score_scale", "scale_direction")}
             for row in approved["payload"]["rows"])).drop(columns=["score_unit", "score_scale"], errors="ignore")
+    timelines = [entry for rec, entry in analysis["timelines"].items() if rec in {r["recording_id"] for r in analysis["included"]}]
+    if timelines:
+        tidy["condition_intervals"] = anonymize(pd.DataFrame([
+            {**{key: row[key] for key in ("participant_id", "session_id", "recording_id", "condition", "source_row", "start_s", "end_s",
+                                          "start_sample", "end_sample", "timing_basis", "verification_status")},
+             "review_id": entry["id"], "workbook_sha256": entry["payload"]["workbook_sha256"],
+             "alignment_signature": entry["payload"]["signature"]}
+            for entry in timelines for row in entry["payload"]["intervals"]]))
+        tidy["timeline_alignment"] = anonymize(pd.DataFrame([
+            {"recording_id": entry["subject"], "review_id": entry["id"], "workbook_sha256": entry["payload"]["workbook_sha256"],
+             "date_system": entry["payload"]["date_system"], "recording_sha256": entry["payload"]["recording_sha256"],
+             "status": "VERIFIED", "gap_count": entry["payload"]["gap_count"], **entry["payload"]["qc"]}
+            for entry in timelines]))
+    wave = analysis["waveform"]
+    if wave:
+        context = {"recording_id": aliases["recording_id"][wave["recording_id"]], "scope": wave["scope"],
+                   "method": wave["method"], "n_samples_requested": wave["requested_samples"],
+                   "n_samples_excluded": wave["excluded_samples"], "review_id": wave["review_id"]}
+        tidy["within_recording_correlation"] = pd.DataFrame([{**context, **pair} for pair in wave["pairs"]])
+        tidy["within_recording_eda"] = pd.DataFrame([{**context, **row} for row in wave["descriptives"]])
+        tidy["segment_index"] = pd.DataFrame([{**context, **row} for row in wave["segments"]])
     return tidy, aliases
 
 
@@ -90,6 +115,14 @@ def _cell(value):
 
 def _tabular(tables, stage):
     tables["values"].to_parquet(stage / "retained_features.parquet", index=False)
+    if "condition_intervals" in tables:
+        intervals = tables["condition_intervals"]
+        intervals.to_parquet(stage / "condition_intervals.parquet", index=False)
+        intervals.assign(onset=intervals["start_s"], duration=intervals["end_s"] - intervals["start_s"])[
+            ["recording_id", "onset", "duration", "condition", "start_sample", "end_sample", "review_id"]
+        ].to_csv(stage / "events.tsv", index=False, sep="\t")
+    if "segment_index" in tables:
+        tables["segment_index"].to_parquet(stage / "segment_index.parquet", index=False)
     with pd.ExcelWriter(stage / "tables.xlsx", engine="openpyxl") as book:
         for name, frame in tables.items():
             if name == "values":
@@ -167,6 +200,23 @@ def _figures(tables, analysis, aliases, stage):
                "Each point pairs summaries from the same participant. Grey cells lack an estimable coefficient or represent the diagonal.",
                corr, heatmap, (9, 8))
 
+    wave = analysis["waveform"]
+    if wave and wave["status"] == "ESTIMATED":
+        names = wave["channels"]
+        matrix = np.asarray(wave["matrix"], dtype=float)
+        frame = pd.DataFrame(matrix, columns=names).assign(channel=names)
+        frame.to_csv(stage / "correlation_matrix.csv", index=False)
+
+        def synchronous(fig, ax):
+            image = ax.imshow(matrix, vmin=-1, vmax=1, cmap=colormaps["RdBu_r"].with_extremes(bad="#e4e7ea"))
+            ax.set_xticks(range(len(names)), names, rotation=90, fontsize=7)
+            ax.set_yticks(range(len(names)), names, fontsize=7)
+            fig.colorbar(image, ax=ax, label=wave["method"])
+
+        figure("within_recording_heatmap", f"{wave['method'].capitalize()} synchronous channel correlation",
+               f"{wave['n_samples']} unique synchronous QC samples. Grey cells are undefined. Coefficients are descriptive.",
+               frame, synchronous, (9, 8))
+
     dots = tables["participants"].dropna(subset=["value"])
     if not dots.empty:
         candidates = [c for c in plan["channels"] if c in set(dots["channel"])]
@@ -224,15 +274,24 @@ def build_pack(stage, workspace, analysis):
         "Only reviewer-included, QC-passing retained windows were eligible. Retrospective windows require explicit evidence.",
         f"Study protocol, sampling rationale and ethics/consent documentation: {NOT_RECORDED}",
     ]
+    if "condition_intervals" in tables:
+        methods.append("Conditions use approved half-open EEG sample intervals. events.tsv contains recording-relative onsets and is BIDS-like, not validated.")
+    if plan["timeline_only"]:
+        methods.append("Condition features require a verified timeline. The separate waveform correlation uses its declared sample scope.")
     captured = sorted({(run["sampling_rate_hz"], tuple(run["passband_hz"])) for run in runs})
     methods.insert(1, f"Recorded sampling rates (Hz): {sorted({item[0] for item in captured})}. "
                    f"Effective passbands (Hz): {sorted({item[1] for item in captured})}. Referencing and cleaning choices are in the run manifest.")
     results = [
         f"{counts['discovered']} participant identifiers discovered; {counts['validated']} validated; {counts['included']} included after QC review.",
-        f"{len(tables['values']):,} retained feature rows; {tables['participants']['value'].notna().sum()} finite participant-channel-condition summaries.",
+        (f"{len(tables['values']):,} retained feature rows in the requested scope; "
+         f"{tables['participants']['value'].notna().sum()} finite participant-channel-condition summaries."),
         f"Inference: {valid} of {len(inference)} declared channel tests estimable." if inference else "Inference was not requested.",
         f"Measured participants, missingness and exact estimates are in the evidence tables. Interpretation: {NOT_RECORDED}",
     ]
+    if analysis["waveform"]:
+        wave = analysis["waveform"]
+        results.append(f"Within-recording {wave['method']} scope {wave['scope']}: {wave['status']}, "
+                       f"{wave['n_samples']} synchronous QC samples and {len(wave['invalid_channels']) if 'invalid_channels' in wave else 0} flagged channels.")
     if inference and valid == 0:
         results.append("No inferential effect, confidence interval or p-value was reported for non-estimable tests.")
     for item in inference:
@@ -244,7 +303,12 @@ def build_pack(stage, workspace, analysis):
                 f"df={item['df']}, p={item['p_raw']:.8g}, adjusted p={item['p_adjusted']:.8g}, 95% CI={interval}")
         results.append(test + (f", {effect['name']}={effect['value']:.8g}." if effect and effect["value"] is not None else "."))
     write_json(stage / "narrative.json", {"methods": methods, "results": results})
-    write_json(stage / "analysis_plan.json", {**{k: v for k, v in plan.items() if k != "hypothesis"}, "conditions": levels,
+    portable_plan = {k: v for k, v in plan.items() if k not in {"hypothesis", "waveform"}}
+    if analysis["waveform"]:
+        wave = analysis["waveform"]
+        portable_plan["waveform"] = {"recording_id": aliases["recording_id"][wave["recording_id"]],
+                                     "scope": wave["scope"], "method": wave["method"], "timeline_review_id": wave["review_id"]}
+    write_json(stage / "analysis_plan.json", {**portable_plan, "conditions": levels,
                "hypothesis_sha256": hashlib.sha256(plan["hypothesis"].encode()).hexdigest() if plan["hypothesis"] else None})
     title = "EEG Research Workbench evidence report"
     intro = [title, "DRAFT at publication. Research use. Human interpretation and sign-off required.", "Methods", *methods, "Results"]

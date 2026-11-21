@@ -12,6 +12,7 @@ from statsmodels.stats.multitest import multipletests
 from .batch_analysis import cohort_correlations, describe_features, feature_unit
 from .research_store import read_json
 from .statistics import _not_estimable, run_statistical_analysis
+from .timeline import active_timelines, approved_rows
 
 _DESIGNS = {"descriptive", "one_sample_t", "welch_t", "paired_t", "one_way_anova", "welch_anova", "rm_anova"}
 _PAIRED = {"paired_t", "rm_anova"}
@@ -66,6 +67,7 @@ def make_plan(request, overview):
             "conditions": levels, "reference_mean": float(reference) if reference is not None else None,
             "alpha": alpha, "dpi": dpi, "correlation": correlation, "correction": correction, "intent": intent,
             "missing": missing, "hypothesis": hypothesis, "seed": 42,
+            "timeline_only": bool(request.get("timeline_only")), "waveform": request.get("waveform"),
             "covariates": request.get("covariates") or [], "factors": request.get("factors") or [],
             "unit_of_analysis": "participant", "aggregation": "Mean within each recording and condition, then equally weighted recording means within participant and condition."}
 
@@ -82,8 +84,7 @@ def trajectory(workspace, request):
     frame = frame.sort_values("window_start_s").rename(columns={feature: "value"})
     condition = request.get("condition")
     if condition:
-        imports = workspace.log("metadata")
-        rows = imports[-1]["payload"]["rows"] if imports else []
+        rows = approved_rows(workspace.log())
         matching = [row for row in rows if row["recording_id"] == rec and row["condition"] == condition]
         parts = _windows(frame, matching, [condition])
         frame = pd.concat(parts, ignore_index=True) if parts else frame.iloc[:0]
@@ -116,7 +117,9 @@ def _windows(frame, mappings, levels):
         if row["start_s"] is not None:
             window = window[(window.window_start_s >= row["start_s"]) & (window.window_end_s <= row["end_s"])]
         if not window.empty:
-            matched.append(window.assign(condition=condition))
+            provenance = {"timeline_source_row": row["source_row"], "interval_start_sample": row["start_sample"],
+                          "interval_end_sample": row["end_sample"], "alignment_status": "VERIFIED"} if "source_row" in row else {}
+            matched.append(window.assign(condition=condition, **provenance))
     return matched
 
 
@@ -133,6 +136,8 @@ def _infer(plan, values, expected, unmapped):
         reason = None
         if plan["covariates"] or plan["factors"]:
             reason = "Additional covariates and factors are unavailable for this design."
+        elif plan["timeline_only"] and (unmapped or not len(data)):
+            reason = "Verified timeline coverage and retained participant data are required for the declared analysis."
         elif design == "one_sample_t" and unmapped:
             reason = "Verify the participant and recording identities through approved metadata before inference."
         elif design != "one_sample_t" and (unmapped or len(levels) < 2):
@@ -181,11 +186,17 @@ def analyze(workspace, request, progress=None):
     if not included:
         raise ValueError("Review and include at least one QC-passing recording before analysis.")
     approved = next((e for e in reversed(log) if e["event"] == "metadata"), None)
+    timeline = active_timelines(log)
+    rows = approved_rows(log)
+    if plan["timeline_only"]:
+        rows = [row for row in rows if row["recording_id"] in timeline]
+    window_levels = plan["conditions"]
+    if plan["timeline_only"] and not window_levels and plan["design"] == "descriptive":
+        window_levels = sorted({row["condition"] for row in rows if row["condition"]})
     grouped = defaultdict(list)
-    if approved:
-        for row in approved["payload"]["rows"]:
-            if row["condition"]:
-                grouped[row["recording_id"]].append(row)
+    for row in rows:
+        if row["condition"]:
+            grouped[row["recording_id"]].append(row)
     feature = plan["feature"]
     frames, psd_data, used, unmapped = [], [], [], []
     for index, rec in enumerate(included):
@@ -208,8 +219,13 @@ def analyze(workspace, request, progress=None):
         frame = frame.rename(columns={feature: "value"}).assign(**{key: rec[key] for key in ("participant_id", "session_id", "recording_id")},
             processing_run_id=record["processing_run_id"], source_sha256=record["source_hash"],
             feature_name=feature, unit=plan["unit"], qc_status="retained")
-        if plan["conditions"] and plan["design"] != "one_sample_t":
-            selected = _windows(frame, grouped[rec_id], plan["conditions"])
+        if plan["timeline_only"] and plan["design"] == "one_sample_t":
+            selected = [window.assign(condition="All retained epochs") for window in _windows(
+                frame, grouped[rec_id], plan["conditions"] or overview["conditions"])]
+            if not selected:
+                unmapped.append(rec_id)
+        elif (plan["conditions"] or plan["timeline_only"]) and plan["design"] != "one_sample_t":
+            selected = _windows(frame, grouped[rec_id], window_levels)
             if not grouped[rec_id]:
                 unmapped.append(rec_id)
         else:
@@ -227,15 +243,25 @@ def analyze(workspace, request, progress=None):
     expected = {r["participant_id"] for r in included}
     if plan["design"] not in {"descriptive", "one_sample_t"} and not plan["conditions"]:
         unmapped = [r["recording_id"] for r in included]
-    if plan["design"] == "one_sample_t":
-        reviewed = {r["recording_id"] for r in approved["payload"]["rows"]} if approved else set()
+    if plan["design"] == "one_sample_t" and not plan["timeline_only"]:
+        reviewed = {r["recording_id"] for r in rows}
         unmapped = sorted({r["recording_id"] for r in included} - reviewed)
     results = _infer(plan, participants, expected, unmapped)
     overview["counts"]["analyzed"] = participants.loc[participants["value"].notna(), "participant_id"].nunique()
     summarizing = participants.rename(columns={"value": feature})
     desc = describe_features(summarizing, ["channel", "condition"], [feature])
+    if not desc.empty:
+        desc = desc.assign(sample_variance=desc["sample_sd"] ** 2, iqr=desc["q3"] - desc["q1"],
+                           missing_fraction=desc["missing"] / (desc["n"] + desc["missing"]))
     pooled = summarizing.groupby(["participant_id", "channel"], as_index=False)[feature].mean()
     corr = cohort_correlations(pooled, [feature])
+    waveform = None
+    if plan["waveform"]:
+        from .timeline_signal import inspect_signal
+
+        if plan["waveform"].get("recording_id") not in {r["recording_id"] for r in included}:
+            raise ValueError("Choose a QC-included recording for the publication correlation scope.")
+        waveform = inspect_signal(workspace, plan["waveform"], log)
     return {"plan": plan, "overview": overview, "included": included, "used": used, "unmapped": unmapped, "log": log,
             "metadata": approved, "values": tidy, "participants": participants, "descriptives": desc,
-            "correlations": corr, "inference": results, "psd": psd_data}
+            "correlations": corr, "inference": results, "psd": psd_data, "timelines": timeline, "waveform": waveform}

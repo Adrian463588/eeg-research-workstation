@@ -18,7 +18,9 @@ from .research_analysis import _rows, analyze, catalog, trajectory
 from .research_store import ResearchWorkspace, read_json, resolve_below, write_json
 
 _RUN_ID = re.compile(r"analysis-[a-f0-9]{12}\Z")
-_TABLES = {"participants", "descriptives", "correlations", "qc", "qc_reviews", "attrition", "inference", "metadata"}
+_TABLES = {"participants", "descriptives", "correlations", "qc", "qc_reviews", "attrition", "inference", "metadata",
+           "timeline_alignment", "condition_intervals", "within_recording_correlation", "within_recording_eda",
+           "segment_index", "mean_tests", "anova_results"}
 
 
 def _published(workspace, run_id):
@@ -115,6 +117,12 @@ def _share(workspace, request, path, manifest, digest):
 
 def execute(request, progress=None):
     action = request["action"]
+    if action in {"timeline_discover", "timeline_workbook"}:
+        from .timeline_workbook import discover, inspect_workbook
+
+        if action == "timeline_discover" and progress:
+            progress({"stage": "discover", "completed": 0, "total": 1, "message": "Inspecting local archive and workbook inventories"})
+        return discover(request["sources"]) if action == "timeline_discover" else inspect_workbook(request)
     if action == "create":
         if progress:
             progress({"stage": "verify", "completed": 0, "total": 1, "message": "Verifying batch manifests and artifact checksums"})
@@ -132,6 +140,32 @@ def execute(request, progress=None):
         return {"features": catalog(workspace.overview()["features"])}
     if action == "trajectory":
         return trajectory(workspace, request)
+    if action in {"timeline_markers", "timeline_review", "timeline_open", "timeline_candidates"}:
+        from .timeline import (
+            active_timelines,
+            candidates,
+            marker_catalog,
+            review_alignment,
+        )
+
+        if action == "timeline_markers":
+            observed = marker_catalog(workspace, request["recording_id"])
+            return {**observed, "marker_count": len(observed["markers"]), "markers": observed["markers"][:500],
+                    "breaks": observed["breaks"][:500]}
+        if action == "timeline_candidates":
+            return {"matches": candidates(workspace, request["key"])}
+        if action == "timeline_open":
+            entry = active_timelines(workspace.log()).get(request["recording_id"])
+            if not entry:
+                return {"review": None}
+            allowed = ("source_row", "condition", "start_s", "end_s", "start_sample", "end_sample")
+            return {"review": {"id": entry["id"], "payload": {"intervals": [
+                {key: row[key] for key in allowed} for row in entry["payload"]["intervals"][:500]]}}}
+        return review_alignment(workspace, request)
+    if action in {"timeline_signal", "timeline_segments"}:
+        from .timeline_signal import export_segments, inspect_signal
+
+        return (inspect_signal if action == "timeline_signal" else export_segments)(workspace, request, progress=progress)
     if action == "run":
         return _run(workspace, request, progress)
     if action not in {"result", "figure", "table", "review_report", "share"}:

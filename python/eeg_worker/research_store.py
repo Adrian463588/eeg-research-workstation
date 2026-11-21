@@ -139,21 +139,27 @@ class ResearchWorkspace:
         db.close()
         return [{**dict(row), "payload": json.loads(row["payload"])} for row in rows]
 
-    def append(self, event, subject, actor, payload):
+    def append(self, event, subject, actor, payload, expected_previous=None):
         actor = _review_text(actor, "reviewer", 80)
         stamp = datetime.now(UTC).isoformat()
         with sqlite3.connect(self.db_file) as db:
+            if expected_previous is not None:
+                db.execute("BEGIN IMMEDIATE")
+                previous = db.execute("SELECT COALESCE(MAX(id),0) FROM review_log WHERE event=?", (event,)).fetchone()[0]
+                if previous != expected_previous:
+                    raise ValueError("The workspace timeline changed. Preview the mapping again.")
             cursor = db.execute("INSERT INTO review_log(event, subject, reviewer, recorded_at, payload) VALUES (?,?,?,?,?)",
                                 (event, subject, actor, stamp, json.dumps(payload, ensure_ascii=False, allow_nan=False)))
         db.close()
         return {"id": cursor.lastrowid, "recorded_at": stamp}
 
     def overview(self, log=None):
+        from .timeline import active_timelines, approved_rows
+
         log = self.log() if log is None else log
         decisions = {e["subject"]: e["payload"]["decision"] for e in log if e["event"] == "qc"}
-        mappings = [e for e in log if e["event"] == "metadata"]
-        latest = mappings[-1] if mappings else None
-        approved = latest["payload"]["rows"] if latest else []
+        approved = approved_rows(log)
+        timelines = active_timelines(log)
         rows = []
         for record in self.records.values():
             rec = record["recording_id"]
@@ -170,7 +176,7 @@ class ResearchWorkspace:
                          "bad_channels": qc["bad_channels"], "qc_passed": qc["qc_passed"],
                          "ica_excluded": len(manifest.get("ica_excluded_components", [])),
                          "alternate_count": len(record.get("alternate_exports", [])),
-                         "review": decisions.get(rec, "needs_review")})
+                         "review": decisions.get(rec, "needs_review"), "timeline_review": timelines[rec]["id"] if rec in timelines else None})
         count = lambda subset: len({r["participant_id"] for r in subset})
         sources = self.batch["records"]
         counts = {"discovered": count(sources), "validated": count(rows), "preprocessed": count(rows),
