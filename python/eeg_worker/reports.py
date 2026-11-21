@@ -62,12 +62,13 @@ def export_research_report(
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    source_hash = raw_sha256 if raw_sha256 and raw_sha256 != "workspace_study" else None
     predictions = [pred for pred in predictions if pred.get("status") != "METRICS_SUMMARY"]
     rows = [
         {
             **pred,
             "study_title": study_title,
-            "raw_sha256": raw_sha256,
+            "raw_sha256": source_hash,
             "dataset_sha256": loso_metrics.get("dataset_sha256"),
             "split_strategy": loso_metrics.get("split_strategy"),
             "synthetic": loso_metrics.get("synthetic"),
@@ -78,6 +79,8 @@ def export_research_report(
         for pred in (predictions or [{"status": "METRICS_SUMMARY"}])
     ]
     df = pd.DataFrame(rows)
+    if "probabilities" in df:
+        df["probabilities"] = df["probabilities"].map(lambda values: values if values else None)
     csv_path = out_dir / "research_report.csv"
     parquet_path = out_dir / "research_report.parquet"
     pdf_path = out_dir / "research_report.pdf"
@@ -89,8 +92,8 @@ def export_research_report(
         f"Study: {study_title}",
         "NOTICE: RESEARCH CLASSIFICATION ONLY - NOT FOR CLINICAL OR MEDICAL DIAGNOSIS",
     ]
-    if raw_sha256 and raw_sha256 != "workspace_study":
-        pdf_lines.extend(["Raw SHA-256:", raw_sha256])
+    if source_hash:
+        pdf_lines.extend(["Raw SHA-256:", source_hash])
     if dataset_sha := loso_metrics.get("dataset_sha256"):
         pdf_lines.extend(["Dataset SHA-256:", str(dataset_sha)])
     if loso_metrics.get("synthetic"):

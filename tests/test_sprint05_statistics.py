@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import os
 from pathlib import Path
 
 import mne
@@ -13,13 +14,14 @@ from statsmodels.stats.anova import AnovaRM
 from statsmodels.stats.multitest import multipletests
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-EDF_PATH = REPO_ROOT / "data" / "samples" / "A1_extracted" / "EEG32EDFCase" / "0000888.EDF"
-BDF_PATH = REPO_ROOT / "data" / "samples" / "A1_extracted" / "EEG32BDFCase" / "0000888.BDF"
+A1 = REPO_ROOT / "data" / "samples" / "A1_extracted"
+EDF_PATH = Path(os.environ.get("EEG_TEST_EDF", A1 / "EEG32EDFCase" / "0000888.EDF"))
+BDF_PATH = Path(os.environ.get("EEG_TEST_BDF", A1 / "EEG32BDFCase" / "0000888.BDF"))
 
 
 def test_real_a1_edf_and_bdf_32ch_import_and_channel_normalization(tmp_path: Path) -> None:
     if not EDF_PATH.exists() or not BDF_PATH.exists():
-        pytest.skip("A1.rar extracted EDF/BDF fixture not present on host")
+        pytest.skip("Authorized EDF/BDF reference pair not available on this host")
 
     from eeg_worker.features import extract_features_to_parquet
     from eeg_worker.importer import import_recording, probe_recording

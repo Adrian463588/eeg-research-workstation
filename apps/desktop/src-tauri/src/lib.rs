@@ -315,7 +315,7 @@ async fn research_command(request: Value) -> Result<Value, String> {
 
 #[tauri::command]
 async fn start_research_job(app: tauri::AppHandle, state: tauri::State<'_, AppState>, request: Value) -> Result<JobAccepted, String> {
-    if !matches!(request["action"].as_str(), Some("create" | "run" | "share" | "timeline_discover" |
+    if !matches!(request["action"].as_str(), Some("create" | "run" | "share" | "dataset_unlabeled" | "timeline_discover" |
         "timeline_signal" | "timeline_segments")) {
         return Err("Unknown background research action.".into());
     }
@@ -358,141 +358,21 @@ async fn pick_eeg_file() -> Result<Option<String>, String> {
     let picked = rfd::AsyncFileDialog::new()
         .add_filter(
             "EEG Recordings & Archives",
-            &["edf", "bdf", "vhdr", "set", "fif", "csv", "tsv", "xlsx", "dat", "rar"],
+            &["edf", "bdf", "vhdr", "set", "fif", "csv", "tsv", "xlsx", "dat", "rar", "zip"],
         )
         .pick_file()
         .await;
     Ok(picked.map(|fh| fh.path().to_string_lossy().to_string()))
 }
 
-fn find_unrar_exe() -> Option<PathBuf> {
-    let candidates = [
-        r"C:\Program Files\WinRAR\UnRAR.exe",
-        r"C:\Program Files (x86)\WinRAR\UnRAR.exe",
-    ];
-    for c in candidates {
-        let p = PathBuf::from(c);
-        if p.exists() {
-            return Some(p);
-        }
-    }
-    Some(PathBuf::from("unrar"))
-}
-
 #[tauri::command]
-async fn extract_a1_rar(rar_path: String) -> Result<Value, String> {
+async fn stage_recording_archive(archive_path: String) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let src = PathBuf::from(&rar_path);
-        if !src.exists() {
-            return Err(format!("Archive not found: {rar_path}"));
-        }
-        let ext = src
-            .extension()
-            .and_then(|s| s.to_str())
-            .map(|s| s.to_ascii_lowercase())
-            .unwrap_or_default();
-        if ext != "rar" {
-            return Err("Selected file is not a .rar archive.".into());
-        }
-
-        let unrar = find_unrar_exe()
-            .ok_or_else(|| "UnRAR executable not found on system. Install WinRAR or extract EDF/BDF manually.".to_string())?;
-        let rar_sha = sha256_file(&src).map_err(|e| e.to_string())?;
-
-        let mut list_cmd = Command::new(&unrar);
-        list_cmd.args(["lb", &rar_path]);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            list_cmd.creation_flags(0x0800_0000);
-        }
-        let listed = list_cmd
-            .output()
-            .map_err(|e| format!("Failed to invoke UnRAR inspection: {e}"))?;
-        if !listed.status.success() {
-            return Err(format!(
-                "Archive integrity inspection failed: {}",
-                String::from_utf8_lossy(&listed.stderr)
-            ));
-        }
-
-        let entries_raw = String::from_utf8_lossy(&listed.stdout);
-        let mut eeg_entries = Vec::new();
-        for line in entries_raw.lines() {
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            if trimmed.contains("..")
-                || trimmed.starts_with('/')
-                || trimmed.starts_with('\\')
-                || trimmed.contains(':')
-            {
-                return Err(format!("Blocked unsafe archive member path: {trimmed}"));
-            }
-            let lower = trimmed.to_ascii_lowercase();
-            if lower.ends_with(".edf") || lower.ends_with(".bdf") {
-                eeg_entries.push(trimmed.to_string());
-            }
-        }
-        if eeg_entries.is_empty() {
-            return Err("No .EDF or .BDF EEG recordings found inside archive.".into());
-        }
-
         let root = workspace_root();
-        let dest_dir = root.join("data").join("samples").join("rar_extracted");
-        fs::create_dir_all(&dest_dir).map_err(|e| e.to_string())?;
-
-        let mut ext_cmd = Command::new(&unrar);
-        ext_cmd.args(["x", "-o+", "-idq", &rar_path, &dest_dir.to_string_lossy()]);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            ext_cmd.creation_flags(0x0800_0000);
-        }
-        let extracted = ext_cmd
-            .output()
-            .map_err(|e| format!("Failed to invoke UnRAR extraction: {e}"))?;
-        if !extracted.status.success() {
-            return Err(format!(
-                "Archive extraction failed: {}",
-                String::from_utf8_lossy(&extracted.stderr)
-            ));
-        }
-
-        let mut resolved_files = Vec::new();
-        for rel in eeg_entries {
-            let normalized = rel.replace(['\\', '/'], &std::path::MAIN_SEPARATOR.to_string());
-            let target = dest_dir.join(&normalized);
-            if target.is_file() {
-                let sha = sha256_file(&target).unwrap_or_default();
-                let size_bytes = fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
-                let fmt = if target
-                    .extension()
-                    .and_then(|s| s.to_str())
-                    .map(|s| s.eq_ignore_ascii_case("bdf"))
-                    .unwrap_or(false)
-                {
-                    "bdf"
-                } else {
-                    "edf"
-                };
-                resolved_files.push(json!({
-                    "relative_entry": rel,
-                    "path": target.to_string_lossy(),
-                    "format": fmt,
-                    "size_bytes": size_bytes,
-                    "sha256": sha,
-                }));
-            }
-        }
-        Ok(json!({
-            "status": "ok",
-            "rar_path": rar_path,
-            "rar_sha256": rar_sha,
-            "dest_dir": dest_dir.to_string_lossy(),
-            "extracted_files": resolved_files,
-        }))
+        let staging = root.join("data").join("samples").join("archives");
+        make_runner(&root)
+            .run_subcommand(&["stage-recording-archive", "--archive", &archive_path, "--output", &staging.to_string_lossy()])
+            .map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1257,17 +1137,38 @@ async fn start_training_job(
     max_epochs: Option<i64>,
     prefer_cuda: Option<bool>,
 ) -> Result<JobAccepted, String> {
+    if !matches!((track.as_str(), algorithm.as_str()),
+        ("classical_ml", "svm_rbf" | "random_forest" | "lda" | "logreg") | ("deep_learning", "eegnet"))
+        || !(0..=i64::from(u32::MAX)).contains(&seed.unwrap_or(42))
+        || !(1..=200).contains(&max_epochs.unwrap_or(15))
+    {
+        return Err("Invalid training algorithm, seed, or epoch count.".into());
+    }
     let accepted = spawn_background_job(app, Arc::clone(&state.jobs), "train", move |_, cancel_flag, emit| {
         let root = workspace_root();
+        let validate = || -> Result<(PathBuf, Value), String> {
+            let datasets = root.join("data").join("datasets").canonicalize().map_err(|e| e.to_string())?;
+            let path = Path::new(&manifest_path).canonicalize().map_err(|e| e.to_string())?;
+            if !path.starts_with(&datasets) || path.file_name().and_then(|name| name.to_str()) != Some("dataset_manifest.json") {
+                return Err("Choose a dataset snapshot registered in this workspace.".into());
+            }
+            let snapshot: Value = serde_json::from_slice(&fs::read(path.with_file_name("outcome.json"))
+                .map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            let registered = snapshot["manifest_path"].as_str().ok_or("Snapshot registration is incomplete.")?;
+            if Path::new(registered).canonicalize().map_err(|e| e.to_string())? != path {
+                return Err("Dataset snapshot does not match its registration.".into());
+            }
+            Ok((path, snapshot))
+        };
+        let (manifest, snapshot) = validate().map_err(|e| ("DATASET_INVALID".into(), e))?;
         let ts_ms = unix_ms();
         let model_dir = root.join("models").join(format!("{algorithm}-{ts_ms}"));
-        let snapshot_info = Path::new(&manifest_path).with_file_name("outcome.json");
         let seed_str = seed.unwrap_or(42).to_string();
         let ep_str = max_epochs.unwrap_or(15).to_string();
         let mut args = vec![
             "train".to_string(),
             "--manifest".into(),
-            manifest_path,
+            manifest.to_string_lossy().into_owned(),
             "--output-dir".into(),
             model_dir.to_string_lossy().to_string(),
             "--track".into(),
@@ -1288,14 +1189,14 @@ async fn start_training_job(
             .run_subcommand_with_events(&arg_refs, Duration::from_secs(900), cancel_flag, &mut |evt| {
                 emit(
                     "training",
-                    evt["completed"].as_u64().unwrap_or(1),
-                    evt["total"].as_u64().unwrap_or(2),
+                    evt["completed"].as_u64().unwrap_or(0),
+                    evt["total"].as_u64().unwrap_or(1),
                     evt["message"].as_str().unwrap_or("Training model..."),
                 );
             })
             .map_err(map_sidecar_err)?;
 
-        emit("onnx_export", 99, 100, "Exporting ONNX bundle & verifying CPU parity (<= 1e-5)");
+        emit("onnx_export", 0, 1, "Exporting ONNX bundle and verifying CPU parity (<= 1e-5)");
         let onnx_res = runner
             .run_subcommand_with_events(
                 &["export-onnx", "--training-dir", &model_dir.to_string_lossy()],
@@ -1310,11 +1211,7 @@ async fn start_training_job(
         if let Some(m) = metrics.as_object_mut() {
             m.insert("device".into(), train_res["device"].clone());
             m.insert("ref_sample_path".into(), train_res["ref_sample_path"].clone());
-            if let Ok(bytes) = fs::read(snapshot_info) {
-                if let Ok(snapshot) = serde_json::from_slice::<Value>(&bytes) {
-                    m.insert("synthetic".into(), snapshot["synthetic"].clone());
-                }
-            }
+            m.insert("synthetic".into(), snapshot["synthetic"].clone());
         }
         let onnx_manifest = onnx_res["pipeline_manifest_path"].as_str()
             .ok_or_else(|| ("ONNX_EXPORT_ERROR".into(), "ONNX manifest was not returned.".into()))?;
@@ -1898,7 +1795,7 @@ pub fn run() {
             start_training_job,
             infer_onnx_verify,
             export_research_report,
-            extract_a1_rar,
+            stage_recording_archive,
             start_eda_correlation_job,
             start_statistical_test_job,
             list_statistics_runs,

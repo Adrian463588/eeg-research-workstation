@@ -10,7 +10,7 @@ import type {
   OnnxInferenceOutcome,
   PersistedModelRow,
   ProbeResult,
-  RarExtractResult,
+  ArchiveStageResult,
   RecordingListRow,
   StatisticsRunBundleDto,
   StatisticsRunSummaryDto,
@@ -208,8 +208,8 @@ export async function runBackendExportDiagnostics(): Promise<{ bundle_path: stri
   return invokeBackend<{ bundle_path: string }>('export_diagnostic_bundle');
 }
 
-export async function extractA1Rar(rarPath: string): Promise<RarExtractResult> {
-  return invokeBackend<RarExtractResult>('extract_a1_rar', { rarPath });
+export async function stageRecordingArchive(archivePath: string): Promise<ArchiveStageResult> {
+  return invokeBackend<ArchiveStageResult>('stage_recording_archive', { archivePath });
 }
 
 export async function startEdaCorrelationJob(params: {

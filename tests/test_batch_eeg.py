@@ -5,7 +5,8 @@ import pytest
 
 
 def test_archive_scan_groups_alternates_and_ignores_nested(tmp_path):
-    from eeg_worker.batch_sources import scan_batch
+    from eeg_worker.batch_sources import scan_batch, stage_recording_archive
+    from eeg_worker.importer import compute_sha256
 
     source = tmp_path / "study.zip"
     with ZipFile(source, "w") as archive:
@@ -18,11 +19,15 @@ def test_archive_scan_groups_alternates_and_ignores_nested(tmp_path):
     assert len(scan["groups"][0]["alternatives"]) == 2
     assert scan["groups"][0]["selected"] is None
     assert scan["ignored"] == {"nested_archive": 1}
+    result = stage_recording_archive(source, tmp_path / "staged")
+    assert result["archive_sha256"] == compute_sha256(source)
+    assert sorted(Path(file["path"]).read_bytes() for file in result["extracted_files"]) == [b"bdf", b"edf"]
+    assert len(list((tmp_path / "staged").rglob("*.*"))) == 2
 
 
 @pytest.mark.parametrize("names", [["../outside.edf"], ["A/CON.edf"], ["A/A.edf", "a/a.EDF"]])
 def test_archive_unsafe_entries_rejected(tmp_path, names):
-    from eeg_worker.batch_sources import scan_batch
+    from eeg_worker.batch_sources import scan_batch, stage_recording_archive
 
     source = tmp_path / "study.zip"
     with ZipFile(source, "w") as archive:
@@ -30,6 +35,9 @@ def test_archive_unsafe_entries_rejected(tmp_path, names):
             archive.writestr(name, b"bytes")
     with pytest.raises(ValueError, match="Unsafe|collision"):
         scan_batch([source])
+    with pytest.raises(ValueError, match="Unsafe|collision"):
+        stage_recording_archive(source, tmp_path / "staged")
+    assert not (tmp_path / "staged").exists()
 
 
 def test_batch_continuous_epochs_features_and_resume(tmp_path, synthetic_fif_file):

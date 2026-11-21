@@ -1,5 +1,7 @@
 # Project completion report: EEG Research Workstation (Windows Offline)
 
+For the current Windows build and the checks rerun on real fixtures, see the [full-system verification record](../specs/full-system-verification/verification.md). This report describes the original delivery.
+
 ## Executive summary
 
 This report documents the completion of engineering delivery for **EEG Research Workstation**, an offline-first Windows desktop application for electroencephalography (EEG) ingestion, multichannel inspection, reversible preprocessing, exploratory feature analysis, subject-disjoint stress classification, and parity-verified ONNX Runtime inference.

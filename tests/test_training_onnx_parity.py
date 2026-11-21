@@ -85,6 +85,14 @@ def test_classical_ml_and_eegnet_cpu_onnx_parity_and_abstain(
     )
     assert ml_onnx["parity_passed"] is True
     assert ml_onnx["max_abs_diff"] <= 1e-5
+    forest_dir = tmp_path / "models" / "forest"
+    manifest_path = Path(snapshot["manifest_path"])
+    if manifest_path.drive:
+        manifest_path = Path("\\\\?\\" + str(manifest_path))
+    train_model(manifest_path, forest_dir, algorithm="random_forest")
+    forest_onnx = export_model_and_verify_parity(forest_dir, parity_tolerance=1e-5)
+    assert forest_onnx["parity_passed"] is True
+    assert forest_onnx["max_abs_diff"] <= 1e-5
 
     # Track B: Deep Learning EEGNet CPU [batch, ch, samples]
     dl_run = train_model(

@@ -306,11 +306,9 @@ export interface CsvMappingDraft {
   consentRef: string;
 }
 
-export interface RarExtractResult {
+export interface ArchiveStageResult {
   status: string;
-  rar_path: string;
-  rar_sha256: string;
-  dest_dir: string;
+  archive_sha256: string;
   extracted_files: Array<{
     relative_entry: string;
     path: string;

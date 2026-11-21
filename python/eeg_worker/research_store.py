@@ -184,7 +184,7 @@ class ResearchWorkspace:
                   "included": count(r for r in rows if r["qc_passed"] and r["review"] == "include")}
         paths = [e["subject"] for e in log if e["event"] == "published"]
         needed = {"erp": "MISSING_VERIFIED_EVENTS", "topomap": "MISSING_VERIFIED_MONTAGE",
-                  "supervised_ml": "BLOCKED_LABELS_REQUIRED" if not approved else "MODEL_NOT_VERIFIED",
+                  "supervised_ml": "BLOCKED_LABELS_REQUIRED",
                   "bids": "VALIDATOR_NOT_RUN", "mixed_models": "DESIGN_NOT_SUPPORTED"}
         return {"workspace": str(self.root), "id": self.config["id"], "batch_id": self.config["batch_id"], "counts": counts,
                 "recordings": rows, "conditions": sorted({r["condition"] for r in approved if r["condition"]}),

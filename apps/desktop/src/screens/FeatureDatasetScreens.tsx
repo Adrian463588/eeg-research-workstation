@@ -122,7 +122,7 @@ export function FeatureExplorerScreen(props: {
     if (!props.session?.epochsFifPath || !props.session.processingRunId || activeJobId) return;
     setFeatError('');
     setExportNotice('');
-    setProgressPct(5);
+    setProgressPct(0);
     setActiveStepMsg('Launching Parquet/CSV feature extractor...');
     try {
       const accepted = await startFeatureExtractionJob({
@@ -420,7 +420,7 @@ export function DatasetsLabelsScreen(props: {
     if (activeJobId) return;
     setActionError('');
     setActionSuccess('');
-    setProgressPct(4);
+    setProgressPct(0);
     setActiveStepMsg('Generating 6 synthetic participant EDFs + features...');
     try {
       const accepted = await startSyntheticStudyJob(6);

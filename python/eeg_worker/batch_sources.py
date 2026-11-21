@@ -5,11 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import stat
 import unicodedata
 from collections import Counter, defaultdict
 from contextlib import ExitStack
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from tempfile import TemporaryDirectory
+from uuid import uuid4
 from zipfile import ZipFile, ZipInfo
 
 import rarfile
@@ -202,3 +205,32 @@ class BatchSources:
 def scan_batch(sources: list[Path]) -> dict:
     with ExitStack() as stack:
         return BatchSources(sources, stack).review()
+
+
+def stage_recording_archive(path: Path, destination: Path) -> dict:
+    path = local_path(path)
+    if path.suffix.lower() not in _ARCHIVES:
+        raise ValueError("Select a local ZIP or RAR archive.")
+    destination = local_path(destination)
+    with ExitStack() as stack:
+        source = BatchSources([path], stack)
+        members = [entry for entry in source.inventory if entry["kind"] == "recording"]
+        if not members:
+            raise ValueError("The archive contains no supported EEG recordings.")
+        destination.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(destination).free < sum(entry["bytes"] for entry in members):
+            raise ValueError("Insufficient disk space to stage these recordings. Use Batch EEG to select fewer files.")
+        target = destination / ("archive-" + uuid4().hex[:12])
+        digest = compute_sha256(path)
+        with TemporaryDirectory(prefix=".staging-", dir=destination) as tmp:
+            stage = Path(tmp)
+            files = []
+            for entry in members:
+                file = source.materialize(entry["ref"], stage)
+                files.append({"relative_entry": entry["path"], "path": str(target.joinpath(*entry["path"].split("/"))),
+                              "format": file.suffix.lower()[1:], "size_bytes": entry["bytes"],
+                              "sha256": compute_sha256(file)})
+            if compute_sha256(path) != digest:
+                raise ValueError("Archive changed while recordings were being staged.")
+            (stage / "archive-0").rename(target)
+    return {"archive_sha256": digest, "extracted_files": files}

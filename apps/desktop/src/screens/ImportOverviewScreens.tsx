@@ -4,7 +4,7 @@ import { CHANNEL_PALETTE } from '../data/fixtures';
 import { ConfirmationDialog } from '../components/WorkstationModals';
 import { EmptyState, MetricCard, PanelCard, QCNotice, SessionHeader, SignalWaveformSvg } from '../components/WorkstationPrimitives';
 import {
-  extractA1Rar,
+  stageRecordingArchive,
   generateSampleFile,
   importRecording,
   isTauriRuntime,
@@ -18,7 +18,7 @@ import type {
   EventMarkerItem,
   PreprocessingOutcome,
   ProbeResult,
-  RarExtractResult,
+  ArchiveStageResult,
   RecordingListRow,
   RecordingSession,
   RouteId,
@@ -106,7 +106,7 @@ export function ImportScreen(props: {
   const [readOnlyCopy, setReadOnlyCopy] = useState(true);
   const [confirmUnlockOpen, setConfirmUnlockOpen] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
-  const [rarExtract, setRarExtract] = useState<RarExtractResult | null>(null);
+  const [archiveStage, setArchiveStage] = useState<ArchiveStageResult | null>(null);
   const [folderFiles, setFolderFiles] = useState<ProbeResult['recording_files']>([]);
 
   const [csvDraft, setCsvDraft] = useState<CsvMappingDraft>({
@@ -130,17 +130,13 @@ export function ImportScreen(props: {
     setShowPreview(false);
     setImportError('');
     if (!keepFileList) {
-      setRarExtract(null);
+      setArchiveStage(null);
       setFolderFiles([]);
     }
     setProbing(true);
     try {
-      if (cleaned.toLowerCase().endsWith('.rar')) {
-        const extracted = await extractA1Rar(cleaned);
-        setRarExtract(extracted);
-        if (extracted.extracted_files.length === 0) {
-          throw new Error('Archive extracted but no .EDF/.BDF files were found.');
-        }
+      if (/\.(rar|zip)$/i.test(cleaned)) {
+        setArchiveStage(await stageRecordingArchive(cleaned));
         return;
       }
       const res = await probeFile(cleaned);
@@ -254,7 +250,7 @@ export function ImportScreen(props: {
   const candidateName = sourcePath.trim() ? sourcePath.trim().split(/[\\/]/).pop() : 'None selected';
   const previewRows = probe?.preview_rows ?? [];
   const previewCols = probe?.columns ?? [];
-  const recordingFiles = rarExtract?.extracted_files ?? folderFiles ?? [];
+  const recordingFiles = archiveStage?.extracted_files ?? folderFiles ?? [];
 
   return (
     <div className="space-y-4">
@@ -333,7 +329,7 @@ export function ImportScreen(props: {
                   onChange={(e) => {
                     setSourcePath(e.target.value);
                     setProbe(null);
-                    setRarExtract(null);
+                    setArchiveStage(null);
                     setFolderFiles([]);
                   }}
                   onKeyDown={(e) => {

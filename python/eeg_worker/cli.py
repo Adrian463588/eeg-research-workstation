@@ -83,6 +83,9 @@ def build_parser() -> argparse.ArgumentParser:
     batch_scan = sub.add_parser("batch-scan")
     batch_scan.add_argument("sources", nargs="*")
     batch_scan.add_argument("--request")
+    archive = sub.add_parser("stage-recording-archive")
+    archive.add_argument("--archive", required=True, type=Path)
+    archive.add_argument("--output", required=True, type=Path)
     batch_run = sub.add_parser("batch-run")
     batch_run.add_argument("--request", required=True)
     research = sub.add_parser("research-command")
@@ -216,6 +219,10 @@ def main(argv: list[str] | None = None) -> int:
 
             request = json.loads(Path(args.request).read_text(encoding="utf-8-sig"))
             return _emit_ok(run_batch(request, _emit_progress))
+        if args.command == "stage-recording-archive":
+            from .batch_sources import stage_recording_archive
+
+            return _emit_ok(stage_recording_archive(args.archive, args.output))
         if args.command == "research-command":
             from .research import execute
 

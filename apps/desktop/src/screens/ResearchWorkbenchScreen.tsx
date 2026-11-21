@@ -139,6 +139,8 @@ export function ResearchWorkbenchScreen() {
   const [table, setTable] = useState<Table>();
   const [exportPath, setExportPath] = useState('');
   const [exported, setExported] = useState('');
+  const [datasetFolder, setDatasetFolder] = useState('');
+  const [datasetExport, setDatasetExport] = useState<{ path: string; recordings: number }>();
   const [job, setJob] = useState('');
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
@@ -171,6 +173,7 @@ export function ResearchWorkbenchScreen() {
     setMetadata(undefined); setMetadataFile(''); setMapping({}); setLevels([]); setStatChannel(channelsAll); setFeatureCondition('');
     setTimelineOnly(false); setWaveformScope(undefined);
     setTrajectory(undefined); setResult(undefined); setFigure(undefined); setTable(undefined); setExported('');
+    setDatasetExport(undefined);
   }
   function loadResult(value: Result) {
     setResult(value); setFigure(undefined); setTable(undefined); setExported('');
@@ -248,6 +251,19 @@ export function ResearchWorkbenchScreen() {
           <div>{act('Open research workspace', () => void task(() => command<Workspace>('overview', { workspace: cleanPath(open) }), loadWorkspace), !open.trim())}</div>
         </div>
       </PanelCard>
+      {workspace && <PanelCard title="Research dataset export" subtitle="QC-reviewed recordings with their measured channel order and sampling rate.">
+        <p className="mb-3 text-sm text-[#F2BC71]">Supervised training · Verified classification labels required.</p>
+        {!workspace.counts.included && <p className="mb-3 text-sm">Include at least one QC-passing recording in QC Review.</p>}
+        <div className="grid gap-3">
+          {pathField('Dataset destination folder', datasetFolder, setDatasetFolder)}
+          <div>{act('Export unlabeled features and epochs', () => void task(
+            () => background<{ path: string; recordings: number }>('dataset_unlabeled', { destination: cleanPath(datasetFolder) }),
+            setDatasetExport), !datasetFolder.trim() || !workspace.counts.included)}</div>
+        </div>
+        {datasetExport && <p className="mt-3 break-all" role="status">
+          Exported {datasetExport.recordings} recordings to {datasetExport.path}
+        </p>}
+      </PanelCard>}
       {workspace && <PanelCard title="Cohort inventory" subtitle={`${workspace.mapped_recordings} mapped recordings · ${workspace.channels.length} measured channels`}>
         <p className="mb-3 text-sm">{Object.entries(workspace.counts).map(([key, count]) => `${display(key)} ${count}`).join(' · ')}</p>
         <DataTable label="Recording inventory" columns={['participant_id', 'session_id', 'recording_id', 'retained_epochs', 'retained_s',

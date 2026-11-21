@@ -283,7 +283,7 @@ export function PreprocessingScreen(props: {
     setPrepError('');
     setSaveNotice('');
     setSaveError('');
-    setProgressPct(2);
+    setProgressPct(0);
     setActiveStepMsg('Queuing background MNE worker...');
 
     const config = {

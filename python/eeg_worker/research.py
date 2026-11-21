@@ -140,6 +140,10 @@ def execute(request, progress=None):
         return {"features": catalog(workspace.overview()["features"])}
     if action == "trajectory":
         return trajectory(workspace, request)
+    if action == "dataset_unlabeled":
+        from .research_dataset import export_unlabeled
+
+        return export_unlabeled(workspace, request["destination"], progress)
     if action in {"timeline_markers", "timeline_review", "timeline_open", "timeline_candidates"}:
         from .timeline import (
             active_timelines,

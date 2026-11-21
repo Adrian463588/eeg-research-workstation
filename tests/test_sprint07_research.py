@@ -22,6 +22,12 @@ def test_research_scan_review_privacy_and_integrity(tmp_path, synthetic_fif_file
     workspace = ResearchWorkspace.create(batch["path"], tmp_path / "research")
     assert workspace.overview()["counts"]["validated"] == 1
     assert workspace.overview()["counts"]["included"] == 0
+    from eeg_worker.research import execute
+    from eeg_worker.trainer import train_model
+
+    request = {"action": "dataset_unlabeled", "workspace": str(workspace.root), "destination": str(tmp_path / "export")}
+    with pytest.raises(ValueError, match="Include at least one"):
+        execute(request)
     mapping = tmp_path / "study.tsv"
     mapping.write_text("subject\tsession_id\trecording_id\tcondition\tsource\n"
                        "restricted-id\tses-01\trec-0001\tBaseline\tApproved log\n", encoding="utf-8")
@@ -32,6 +38,20 @@ def test_research_scan_review_privacy_and_integrity(tmp_path, synthetic_fif_file
     assert workspace.overview()["conditions"] == ["Baseline"]
     workspace.qc({"recording_id": "rec-0001", "decision": "include", "reason": "QC inspected", "actor": "reviewer"})
     assert workspace.overview()["counts"]["included"] == 1
+    exported = execute(request)
+    path = Path(exported["path"])
+    dataset = json.loads((path / "dataset_manifest.json").read_text(encoding="utf-8"))
+    assert dataset["supervision_status"] == "BLOCKED — LABELS REQUIRED"
+    assert dataset["batch_manifest_sha256"] == workspace.config["source_hashes"]["batch"]
+    recording = dataset["recordings"][0]
+    assert np.load(path / recording["epochs_tensor_path"]).shape == tuple(recording["tensor_shape"])
+    features = pd.read_parquet(path / recording["features_table_path"])
+    assert not {"condition", "label", "protocol_stage", "source_hash"}.intersection(features.columns)
+    assert features["participant_id"].unique().tolist() == ["P001"]
+    assert len(features) == recording["feature_rows"]
+    assert "restricted-id" not in json.dumps(dataset)
+    with pytest.raises(ValueError, match="LABELS REQUIRED"):
+        train_model(path / "dataset_manifest.json", tmp_path / "rejected_model")
     manifest = workspace.batch_dir / "batch_manifest.json"
     saved = json.loads(manifest.read_text(encoding="utf-8"))
     manifest.write_text(json.dumps({**saved, "extra": "changed"}), encoding="utf-8")
