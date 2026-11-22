@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eeg-research-workstation.local/schemas/sprint-09/interaction-state.schema.json",
+  "title": "UI Interaction State Contract",
+  "description": "Defines mandatory interactive control states, contrast minimums, and motion tokens for Sprint 09.",
+  "type": "object",
+  "required": ["component", "states", "accessibility", "motion"],
+  "properties": {
+    "component": {
+      "type": "string",
+      "enum": ["Button", "Input", "Select", "Table", "Dialog", "Navigation", "Toast", "Tooltip", "UploadDropzone"]
+    },
+    "states": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "enum": ["default", "hover", "focus-visible", "active", "disabled", "loading", "invalid", "selected", "empty", "no-matches", "error", "read-only"]
+      }
+    },
+    "accessibility": {
+      "type": "object",
+      "required": ["semanticElement", "minContrastNormal", "minTargetPx", "keyboardOperable"],
+      "properties": {
+        "semanticElement": { "type": "string" },
+        "minContrastNormal": { "type": "number", "minimum": 4.5 },
+        "minContrastLarge": { "type": "number", "minimum": 3.0 },
+        "minTargetPx": { "type": "integer", "minimum": 36 },
+        "keyboardOperable": { "type": "boolean", "const": true },
+        "ariaBusyOnLoading": { "type": "boolean" },
+        "disabledReasonSupported": { "type": "boolean" }
+      }
+    },
+    "motion": {
+      "type": "object",
+      "required": ["hoverMs", "pressMs", "panelMs", "reducedMotionRespected"],
+      "properties": {
+        "hoverMs": { "type": "integer", "minimum": 80, "maximum": 150 },
+        "pressMs": { "type": "integer", "minimum": 60, "maximum": 120 },
+        "panelMs": { "type": "integer", "minimum": 120, "maximum": 250 },
+        "reducedMotionRespected": { "type": "boolean", "const": true }
+      }
+    }
+  }
+}

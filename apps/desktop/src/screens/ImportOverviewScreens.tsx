@@ -1,24 +1,34 @@
-import { useEffect, useState } from 'react';
-import { CheckCircle2, FileSpreadsheet, FolderOpen, Lock } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowRight, CheckCircle2, FileSpreadsheet, FolderOpen, History, Lock, UploadCloud } from 'lucide-react';
 import { CHANNEL_PALETTE } from '../data/fixtures';
+import { useToast } from '../components/ToastProvider';
+import {
+  ActionButton,
+  ChartSkeleton,
+  InfoTooltip,
+  OverviewSkeleton,
+  SkeletonBlock,
+} from '../components/UiControls';
 import { ConfirmationDialog } from '../components/WorkstationModals';
 import { EmptyState, MetricCard, PanelCard, QCNotice, SessionHeader, SignalWaveformSvg } from '../components/WorkstationPrimitives';
 import {
-  stageRecordingArchive,
   generateSampleFile,
+  hasTauriEventPlugin,
   importRecording,
   isTauriRuntime,
   pickEegFile,
   probeFile,
   readSignalWindow,
+  stageRecordingArchive,
 } from '../lib/ipc';
 import type {
+  ArchiveStageResult,
   ChannelState,
   CsvMappingDraft,
   EventMarkerItem,
   PreprocessingOutcome,
   ProbeResult,
-  ArchiveStageResult,
+  RecentStudyItem,
   RecordingListRow,
   RecordingSession,
   RouteId,
@@ -97,17 +107,23 @@ export function ImportScreen(props: {
   session: RecordingSession | null;
   onImportComplete: (rec: RecordingSession) => void;
   onNavigate: (route: RouteId) => void;
+  onOpenInBatch?: (sourcePath: string) => void;
 }) {
+  const { pushToast } = useToast();
   const [sourcePath, setSourcePath] = useState('');
+  const [lastInspectedRoot, setLastInspectedRoot] = useState('');
   const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [probing, setProbing] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [generatingKind, setGeneratingKind] = useState<'edf' | 'csv' | 'unknown_dat' | null>(null);
   const [importError, setImportError] = useState('');
   const [readOnlyCopy, setReadOnlyCopy] = useState(true);
   const [confirmUnlockOpen, setConfirmUnlockOpen] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [archiveStage, setArchiveStage] = useState<ArchiveStageResult | null>(null);
   const [folderFiles, setFolderFiles] = useState<ProbeResult['recording_files']>([]);
+  const [dragActive, setDragActive] = useState(false);
+  const inFlightRef = useRef(false);
 
   const [csvDraft, setCsvDraft] = useState<CsvMappingDraft>({
     sourcePath: '',
@@ -124,15 +140,17 @@ export function ImportScreen(props: {
 
   async function inspectLocalPath(targetPath: string, keepFileList = false) {
     const cleaned = targetPath.trim().replace(/^(["'])(.*)\1$/, '$2').trim();
-    if (!cleaned) return;
+    if (!cleaned || inFlightRef.current) return;
+    inFlightRef.current = true;
     setSourcePath(cleaned);
-    setProbe(null);
-    setShowPreview(false);
-    setImportError('');
     if (!keepFileList) {
+      setLastInspectedRoot(cleaned);
       setArchiveStage(null);
       setFolderFiles([]);
     }
+    setProbe(null);
+    setShowPreview(false);
+    setImportError('');
     setProbing(true);
     try {
       if (/\.(rar|zip)$/i.test(cleaned)) {
@@ -163,10 +181,36 @@ export function ImportScreen(props: {
       setImportError(err instanceof Error ? err.message : String(err));
     } finally {
       setProbing(false);
+      inFlightRef.current = false;
     }
   }
 
+  useEffect(() => {
+    if (!hasTauriEventPlugin()) return;
+    let active = true;
+    let unlisten: (() => void) | null = null;
+    void import('@tauri-apps/api/event')
+      .then(({ listen }) =>
+        listen<{ paths?: string[] }>('tauri://drag-drop', (event) => {
+          if (!active) return;
+          const dropped = event.payload?.paths?.[0];
+          setDragActive(false);
+          if (dropped) void inspectLocalPath(dropped);
+        }),
+      )
+      .then((fn) => {
+        if (active) unlisten = fn;
+        else void Promise.resolve(fn()).catch(() => undefined);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      if (unlisten) void Promise.resolve(unlisten()).catch(() => undefined);
+    };
+  }, []);
+
   async function handleBrowseNative() {
+    if (inFlightRef.current) return;
     if (!isTauriRuntime()) {
       setImportError('Tauri desktop runtime is required to browse and ingest local OS files.');
       return;
@@ -183,24 +227,33 @@ export function ImportScreen(props: {
   }
 
   async function handleGenerateDemoSample(kind: 'edf' | 'csv' | 'unknown_dat') {
+    if (inFlightRef.current || probing || importing) return;
     setImportError('');
+    setGeneratingKind(kind);
     try {
       const res = await generateSampleFile(kind);
       setSourcePath(res.path);
       await inspectLocalPath(res.path);
+      pushToast({
+        tone: 'info',
+        title: `Sample ${kind.toUpperCase()} generated`,
+        detail: fileNameFromPath(res.path),
+      });
     } catch (err) {
       setImportError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setGeneratingKind(null);
     }
   }
 
   const isTabular = Boolean(probe?.requires_mapping);
-  const csvValid =
-    !isTabular ||
-    (csvDraft.channelColumns.length > 0 &&
-      csvDraft.unit !== '' &&
-      Number(csvDraft.sfreqHz) > 0 &&
-      Number.isFinite(Number(csvDraft.sfreqHz)));
-  const isBlocked = !probe?.supported || !csvValid || probing || importing;
+  const sfreqNum = Number(csvDraft.sfreqHz);
+  const sfreqInvalid = isTabular && (!csvDraft.sfreqHz.trim() || !Number.isFinite(sfreqNum) || sfreqNum <= 0);
+  const unitInvalid = isTabular && csvDraft.unit === '';
+  const channelsInvalid = isTabular && csvDraft.channelColumns.length === 0;
+  const csvValid = !isTabular || (!sfreqInvalid && !unitInvalid && !channelsInvalid);
+  const busy = probing || importing || Boolean(generatingKind);
+  const isBlocked = !probe?.supported || !csvValid || busy;
 
   const probeError =
     probe && !probe.supported
@@ -216,7 +269,8 @@ export function ImportScreen(props: {
         : null;
 
   async function handleValidateAndImport() {
-    if (isBlocked) return;
+    if (isBlocked || inFlightRef.current) return;
+    inFlightRef.current = true;
     setImportError('');
     setImporting(true);
     try {
@@ -237,13 +291,19 @@ export function ImportScreen(props: {
         mappingJson: mapping,
       });
 
-      const session = buildSessionFromBackendPayload(payload, readOnlyCopy);
-      props.onImportComplete(session);
+      const imported = buildSessionFromBackendPayload(payload, readOnlyCopy);
+      pushToast({
+        tone: 'success',
+        title: 'Recording ingested (SHA-256 locked)',
+        detail: `${imported.fileName} · ${imported.channels.length} ch · ${imported.sfreqHz} Hz`,
+      });
+      props.onImportComplete(imported);
       props.onNavigate('overview');
     } catch (err) {
       setImportError(err instanceof Error ? err.message : String(err));
     } finally {
       setImporting(false);
+      inFlightRef.current = false;
     }
   }
 
@@ -251,6 +311,7 @@ export function ImportScreen(props: {
   const previewRows = probe?.preview_rows ?? [];
   const previewCols = probe?.columns ?? [];
   const recordingFiles = archiveStage?.extracted_files ?? folderFiles ?? [];
+  const batchTargetPath = lastInspectedRoot || sourcePath.trim();
 
   return (
     <div className="space-y-4">
@@ -265,14 +326,37 @@ export function ImportScreen(props: {
               : { label: 'Immutable Raw Policy ON', tone: 'neutral' }
         }
         secondaryActions={[
-          { label: 'Generate Synthetic Sample (.edf)', onClick: () => { void handleGenerateDemoSample('edf'); }, disabled: importing || probing },
-          { label: 'Generate Synthetic Sample (.csv)', onClick: () => { void handleGenerateDemoSample('csv'); }, disabled: importing || probing },
-          { label: 'Test Unknown .dat Binary', onClick: () => { void handleGenerateDemoSample('unknown_dat'); }, disabled: importing || probing },
+          {
+            label: generatingKind === 'edf' ? 'Generating .edf...' : 'Generate Synthetic Sample (.edf)',
+            onClick: () => { void handleGenerateDemoSample('edf'); },
+            disabled: busy,
+            loading: generatingKind === 'edf',
+          },
+          {
+            label: generatingKind === 'csv' ? 'Generating .csv...' : 'Generate Synthetic Sample (.csv)',
+            onClick: () => { void handleGenerateDemoSample('csv'); },
+            disabled: busy,
+            loading: generatingKind === 'csv',
+          },
+          {
+            label: generatingKind === 'unknown_dat' ? 'Generating .dat...' : 'Test Unknown .dat Binary',
+            onClick: () => { void handleGenerateDemoSample('unknown_dat'); },
+            disabled: busy,
+            loading: generatingKind === 'unknown_dat',
+          },
         ]}
         primaryAction={{
           label: importing ? 'Importing...' : 'Validate & Import',
           onClick: () => { void handleValidateAndImport(); },
           disabled: isBlocked,
+          loading: importing,
+          disabledReason: !probe
+            ? 'Probe a supported EEG file first.'
+            : !probe.supported
+              ? 'Selected file failed validation.'
+              : !csvValid
+                ? 'Complete tabular column, unit, and sampling rate mapping.'
+                : undefined,
         }}
       />
 
@@ -288,7 +372,15 @@ export function ImportScreen(props: {
         }}
       />
 
-      {importError && <QCNotice tone="error" title="Import Failed" detail={importError} />}
+      {importError && (
+        <QCNotice
+          tone="error"
+          title="Import Failed"
+          detail={importError}
+          actionLabel={probe?.supported ? 'Retry Import' : undefined}
+          onAction={probe?.supported ? () => { void handleValidateAndImport(); } : undefined}
+        />
+      )}
       {probeError && <QCNotice tone="error" title={probeError.title} detail={probeError.detail} />}
       {probe?.parser_warnings?.map((warning) => (
         <QCNotice
@@ -304,28 +396,60 @@ export function ImportScreen(props: {
           <PanelCard
             title="Raw File Staging & Checksum Verification"
             subtitle="Files are probed locally without modification; validated copies are locked in data/raw/ read-only."
+            rightSlot={
+              <InfoTooltip
+                label="Raw file immutability policy"
+                content="INV-01 copies source files into data/raw/ with read-only permissions and records their SHA-256 digest before parsing."
+              />
+            }
           >
-            <div className="flex flex-col gap-3 rounded-xl border border-dashed border-[#434754] bg-[#0B0C0F] p-5">
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (!busy) setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragActive(false);
+                if (busy) return;
+                const file = e.dataTransfer?.files?.[0] as (File & { path?: string }) | undefined;
+                const droppedPath = file?.path || e.dataTransfer?.getData('text/plain')?.trim();
+                if (droppedPath) {
+                  void inspectLocalPath(droppedPath);
+                } else if (file?.name) {
+                  setImportError(`Browser drop only exposed filename "${file.name}". Use Browse Native File or paste the local full path.`);
+                }
+              }}
+              className={`ws-btn flex flex-col gap-3 rounded-xl border border-dashed p-5 ${
+                dragActive
+                  ? 'border-[#E5484D] bg-[#302024]/45'
+                  : 'border-[#434754] bg-[#0B0C0F]'
+              }`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[13px] font-semibold text-[#F5F5F6]">
-                  Local EEG File or Folder
-                </span>
-                <button
-                  type="button"
+                <div className="flex items-center gap-2">
+                  <UploadCloud className="h-4 w-4 text-[#E5484D]" aria-hidden="true" />
+                  <span className="text-[13px] font-semibold text-[#F5F5F6]">
+                    Local EEG File, Folder, or Drop Here
+                  </span>
+                </div>
+                <ActionButton
+                  variant="secondary"
+                  size="sm"
                   onClick={() => { void handleBrowseNative(); }}
-                  disabled={probing || importing}
-                  className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-[#434754] bg-[#202229] px-3 text-[12px] font-medium text-[#F5F5F6] hover:bg-[#272A34] disabled:opacity-50"
+                  disabled={busy}
+                  icon={<FolderOpen className="h-4 w-4 text-[#E5484D]" aria-hidden="true" />}
                 >
-                  <FolderOpen className="h-4 w-4 text-[#E5484D]" aria-hidden="true" />
                   Browse Native File...
-                </button>
+                </ActionButton>
               </div>
               <div className="flex gap-2">
                 <input
                   aria-label="Local EEG file path"
-                  placeholder="Select a file or paste a file or folder path..."
+                  placeholder="Drop an EEG file or paste a local file, ZIP, RAR, or folder path..."
                   value={sourcePath}
-                  disabled={importing || probing}
+                  disabled={busy}
                   onChange={(e) => {
                     setSourcePath(e.target.value);
                     setProbe(null);
@@ -335,35 +459,50 @@ export function ImportScreen(props: {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') void inspectLocalPath(sourcePath);
                   }}
-                  className="font-mono-tech h-10 flex-1 rounded-lg border border-[#30333C] bg-[#17191E] px-3 text-[12px] text-[#F5F5F6]"
+                  className="font-mono-tech h-10 flex-1 rounded-lg border border-[#30333C] bg-[#17191E] px-3 text-[12px] text-[#F5F5F6] placeholder:text-[#8E939E]"
                 />
-                <button
-                  type="button"
+                <ActionButton
+                  variant="secondary"
+                  size="md"
+                  loading={probing}
+                  loadingLabel="Probing..."
                   onClick={() => { void inspectLocalPath(sourcePath); }}
-                  disabled={!sourcePath.trim() || probing || importing}
-                  className="min-h-10 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] font-medium text-[#F5F5F6] hover:bg-[#272A34] disabled:opacity-50"
+                  disabled={!sourcePath.trim() || busy}
+                  disabledReason="Enter or browse a local path first."
                 >
-                  {probing ? 'Probing...' : 'Probe'}
-                </button>
+                  Probe
+                </ActionButton>
               </div>
             </div>
 
             {recordingFiles.length > 0 && (
               <div className="mt-3 rounded-lg border border-[#30333C] bg-[#202229] p-3 text-[12px]">
-                <p className="font-medium text-[#F5F5F6]">
-                  Select a recording to probe
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-medium text-[#F5F5F6]">
+                    Select a recording to probe ({recordingFiles.length} found)
+                  </p>
+                  {recordingFiles.length > 1 && props.onOpenInBatch && batchTargetPath && (
+                    <ActionButton
+                      variant="primary"
+                      size="sm"
+                      onClick={() => props.onOpenInBatch?.(batchTargetPath)}
+                      icon={<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />}
+                    >
+                      Open All in Batch EEG
+                    </ActionButton>
+                  )}
+                </div>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {recordingFiles.map((item) => (
                     <button
                       key={item.path}
                       type="button"
                       onClick={() => { void inspectLocalPath(item.path, true); }}
-                      disabled={probing || importing}
-                      className={`min-h-11 rounded-lg border px-2.5 font-mono-tech text-[11px] ${
+                      disabled={busy}
+                      className={`ws-btn min-h-10 rounded-lg border px-2.5 font-mono-tech text-[11px] ${
                         sourcePath === item.path
                           ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
-                          : 'border-[#30333C] bg-[#17191E] text-[#A5A8B1]'
+                          : 'border-[#30333C] bg-[#17191E] text-[#A5A8B1] hover:border-[#434754] hover:text-[#F5F5F6]'
                       }`}
                     >
                       {item.relative_entry} ({item.format.toUpperCase()})
@@ -375,30 +514,38 @@ export function ImportScreen(props: {
 
             <div className="mt-4 grid grid-cols-1 gap-3 rounded-lg border border-[#30333C] bg-[#202229] p-3 text-[12px] sm:grid-cols-2">
               <div>
-                <span className="text-[#80848E]">Active Candidate</span>
+                <span className="text-[#8E939E]">Active Candidate</span>
                 <p className="font-mono-tech mt-0.5 truncate text-[#F5F5F6]">{candidateName}</p>
               </div>
               <div>
-                <span className="text-[#80848E]">Detected Signature / Metadata</span>
-                <p className="font-mono-tech mt-0.5 text-[#F5F5F6]">
-                  {!probe
-                    ? 'Awaiting file probe'
-                    : !probe.supported
-                      ? `REJECTED (${probe.error_code ?? probe.format})`
-                      : probe.requires_mapping
-                        ? `Tabular ${probe.format.toUpperCase()} (${probe.columns?.length ?? 0} cols)`
-                        : `${probe.format.toUpperCase()} · ${probe.n_channels ?? '?'} ch · ${probe.sfreq_hz ?? '?'} Hz · ${probe.duration_s ?? '?'} s`}
-                </p>
+                <span className="text-[#8E939E]">Detected Signature / Metadata</span>
+                {probing ? (
+                  <SkeletonBlock className="mt-1 h-4 w-48 bg-[#272A34]" />
+                ) : (
+                  <p className="font-mono-tech mt-0.5 text-[#F5F5F6]">
+                    {!probe
+                      ? 'Awaiting file probe'
+                      : !probe.supported
+                        ? `REJECTED (${probe.error_code ?? probe.format})`
+                        : probe.requires_mapping
+                          ? `Tabular ${probe.format.toUpperCase()} (${probe.columns?.length ?? 0} cols)`
+                          : `${probe.format.toUpperCase()} · ${probe.n_channels ?? '?'} ch · ${probe.sfreq_hz ?? '?'} Hz · ${probe.duration_s ?? '?'} s`}
+                  </p>
+                )}
               </div>
               <div className="sm:col-span-2">
-                <span className="text-[#80848E]">SHA-256 Digest (Pre-Ingest)</span>
-                <p className="font-mono-tech mt-0.5 truncate text-[#A5A8B1]">
-                  {probe?.sha256 ?? 'Not computed yet'}
-                </p>
+                <span className="text-[#8E939E]">SHA-256 Digest (Pre-Ingest)</span>
+                {probing ? (
+                  <SkeletonBlock className="mt-1 h-4 w-72 bg-[#272A34]" />
+                ) : (
+                  <p className="font-mono-tech mt-0.5 truncate text-[#A5A8B1]">
+                    {probe?.sha256 ?? 'Not computed yet'}
+                  </p>
+                )}
               </div>
             </div>
 
-            <label className="mt-3 flex min-h-10 items-center gap-2.5 text-[12px] text-[#A5A8B1]">
+            <label className="mt-3 flex min-h-10 cursor-pointer items-center gap-2.5 text-[12px] text-[#A5A8B1]">
               <input
                 type="checkbox"
                 checked={readOnlyCopy}
@@ -484,9 +631,18 @@ export function ImportScreen(props: {
                         type="number"
                         min={1}
                         value={csvDraft.sfreqHz}
+                        aria-invalid={sfreqInvalid}
+                        aria-describedby={sfreqInvalid ? 'csv-sfreq-err' : undefined}
                         onChange={(e) => setCsvDraft((p) => ({ ...p, sfreqHz: e.target.value }))}
-                        className="tnum mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                        className={`tnum mt-1 h-10 w-full rounded-lg border px-3 text-[#F5F5F6] ${
+                          sfreqInvalid ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#202229]'
+                        }`}
                       />
+                      {sfreqInvalid && (
+                        <p id="csv-sfreq-err" className="mt-1 text-[11px] text-[#F36C70]">
+                          Enter sampling rate &gt; 0 Hz.
+                        </p>
+                      )}
                     </div>
                     <div>
                       <label htmlFor="csv-unit" className="block font-medium text-[#A5A8B1]">
@@ -495,14 +651,23 @@ export function ImportScreen(props: {
                       <select
                         id="csv-unit"
                         value={csvDraft.unit}
+                        aria-invalid={unitInvalid}
+                        aria-describedby={unitInvalid ? 'csv-unit-err' : undefined}
                         onChange={(e) => setCsvDraft((p) => ({ ...p, unit: e.target.value as CsvMappingDraft['unit'] }))}
-                        className="mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                        className={`mt-1 h-10 w-full rounded-lg border px-3 text-[#F5F5F6] ${
+                          unitInvalid ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#202229]'
+                        }`}
                       >
                         <option value="">-- Select Unit --</option>
                         <option value="uV">µV (microvolts)</option>
                         <option value="mV">mV (millivolts)</option>
                         <option value="V">V (volts SI)</option>
                       </select>
+                      {unitInvalid && (
+                        <p id="csv-unit-err" className="mt-1 text-[11px] text-[#F36C70]">
+                          Select an amplitude unit.
+                        </p>
+                      )}
                     </div>
                   </div>
 
@@ -513,37 +678,46 @@ export function ImportScreen(props: {
                     <input
                       id="csv-channels"
                       value={csvDraft.channelColumns.join(', ')}
+                      aria-invalid={channelsInvalid}
+                      aria-describedby={channelsInvalid ? 'csv-channels-err' : undefined}
                       onChange={(e) =>
                         setCsvDraft((p) => ({
                           ...p,
                           channelColumns: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
                         }))
                       }
-                      className="font-mono-tech mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                      className={`font-mono-tech mt-1 h-10 w-full rounded-lg border px-3 text-[#F5F5F6] ${
+                        channelsInvalid ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#202229]'
+                      }`}
                     />
+                    {channelsInvalid && (
+                      <p id="csv-channels-err" className="mt-1 text-[11px] text-[#F36C70]">
+                        Provide at least one EEG channel column.
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap gap-2 pt-1">
-                    <button
-                      type="button"
+                    <ActionButton
+                      variant="secondary"
+                      size="sm"
                       disabled={previewRows.length === 0}
                       onClick={() => setShowPreview((v) => !v)}
-                      className="min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] font-medium text-[#F5F5F6] hover:bg-[#272A34] disabled:opacity-50"
                     >
                       Preview First 50 Rows ({previewRows.length})
-                    </button>
-                    <button
-                      type="button"
+                    </ActionButton>
+                    <ActionButton
+                      variant="secondary"
+                      size="sm"
                       disabled={previewCols.length === 0}
                       onClick={() => {
                         const tCol = previewCols.find((c) => /time|sample/i.test(c)) ?? previewCols[0] ?? 'time_s';
                         const chs = previewCols.filter((c) => c !== tCol && !/trigger|marker|label/i.test(c));
                         setCsvDraft((p) => ({ ...p, timeColumn: tCol, channelColumns: chs, unit: 'uV' }));
                       }}
-                      className="min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] font-medium text-[#A5A8B1] hover:bg-[#272A34] disabled:opacity-50"
                     >
                       Auto-Map CSV Columns
-                    </button>
+                    </ActionButton>
                   </div>
 
                   {showPreview && previewRows.length > 0 && (
@@ -551,7 +725,7 @@ export function ImportScreen(props: {
                       <p className="mb-1.5 font-semibold text-[#A5A8B1]">Tabular File Preview ({previewRows.length} rows)</p>
                       <table className="font-mono-tech w-full border-collapse text-left text-[#F5F5F6]">
                         <thead>
-                          <tr className="border-b border-[#30333C] text-[#80848E]">
+                          <tr className="border-b border-[#30333C] text-[#8E939E]">
                             {previewCols.slice(0, 6).map((c) => (
                               <th key={c} className="px-2 py-1">{c}</th>
                             ))}
@@ -583,23 +757,32 @@ export function OverviewScreen(props: {
   session: RecordingSession | null;
   recordingsList: RecordingListRow[];
   openingRecording: boolean;
+  bootLoading?: boolean;
   recordingError: string;
+  recentStudies?: RecentStudyItem[];
+  onRetryBoot?: () => void;
+  onOpenRecentStudy?: (item: RecentStudyItem) => void;
   onSelectRecording: (recordingId: string) => void;
   onClearSession: () => void;
   onNavigate: (route: RouteId) => void;
 }) {
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [previewWindow, setPreviewWindow] = useState<WaveformWindowPayload | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState('');
+  const [previewRefreshKey, setPreviewRefreshKey] = useState(0);
+  const [highlightedChannel, setHighlightedChannel] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     const canon = props.session?.canonicalRawPath;
     if (!canon || !isTauriRuntime()) {
       setPreviewWindow(null);
+      setPreviewLoading(false);
       return;
     }
     setPreviewError('');
+    setPreviewLoading(true);
     readSignalWindow({
       fifPath: canon,
       startS: 0,
@@ -612,34 +795,81 @@ export function OverviewScreen(props: {
       })
       .catch((err) => {
         if (active) setPreviewError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (active) setPreviewLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [props.session?.recordingId, props.session?.canonicalRawPath, props.session?.durationS]);
+  }, [props.session?.recordingId, props.session?.canonicalRawPath, props.session?.durationS, previewRefreshKey]);
+
+  if ((props.bootLoading || props.openingRecording) && !props.session) {
+    return <OverviewSkeleton />;
+  }
 
   if (!props.session) {
     return (
       <div className="space-y-4">
-        {props.recordingError && <QCNotice tone="error" title="Cannot Open Recording" detail={props.recordingError} />}
+        {props.recordingError && (
+          <QCNotice
+            tone="error"
+            title="Cannot Open Recording"
+            detail={props.recordingError}
+            actionLabel={props.onRetryBoot ? 'Retry Load' : undefined}
+            onAction={props.onRetryBoot}
+          />
+        )}
         {props.recordingsList.length > 0 && (
           <PanelCard title="Saved SQLite Recordings" subtitle="Reopen an existing offline workspace recording">
             <div className="flex flex-wrap gap-2">
               {props.recordingsList.map((r) => (
-                <button
+                <ActionButton
                   key={r.recording_id}
-                  type="button"
+                  variant="secondary"
+                  size="sm"
                   disabled={props.openingRecording}
                   onClick={() => props.onSelectRecording(r.recording_id)}
-                  className="min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] text-[#F5F5F6] hover:border-[#E5484D]"
                 >
                   {fileNameFromPath(r.raw_rel_path)} · {r.participant_id}
+                </ActionButton>
+              ))}
+            </div>
+          </PanelCard>
+        )}
+        {props.recentStudies && props.recentStudies.length > 0 && props.onOpenRecentStudy && (
+          <PanelCard
+            title="Recent Batch & Research Workspaces"
+            subtitle="Reopen a saved Sprint 06/07 study without re-browsing local directories"
+            rightSlot={<History className="h-4 w-4 text-[#A5A8B1]" aria-hidden="true" />}
+          >
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {props.recentStudies.map((item) => (
+                <button
+                  key={item.path}
+                  type="button"
+                  onClick={() => props.onOpenRecentStudy?.(item)}
+                  className="ws-btn flex min-h-11 flex-col items-start justify-center rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2 text-left hover:border-[#E5484D] hover:bg-[#272A34]"
+                >
+                  <span className="text-[12px] font-semibold text-[#F5F5F6]">
+                    {item.kind === 'research' ? 'Research Workspace' : 'Batch Output'} · {item.label}
+                  </span>
+                  <span className="font-mono-tech mt-0.5 max-w-full truncate text-[11px] text-[#8E939E]">
+                    {item.path}
+                  </span>
                 </button>
               ))}
             </div>
           </PanelCard>
         )}
-        <EmptyState onGoImport={() => props.onNavigate('import')} />
+        <EmptyState
+          onGoImport={() => props.onNavigate('import')}
+          extraAction={
+            <ActionButton variant="secondary" onClick={() => props.onNavigate('batch')}>
+              Open Batch EEG
+            </ActionButton>
+          }
+        />
       </div>
     );
   }
@@ -650,18 +880,30 @@ export function OverviewScreen(props: {
   const durationMins = Math.floor(wholeSeconds / 60);
   const durationRem = wholeSeconds % 60;
 
-  const stageReady = [
-    Boolean(props.session),
-    Boolean(previewWindow),
-    Boolean(props.session.epochsFifPath),
-    Boolean(props.session.parquetPath),
+  const stageItems: Array<{ label: string; ready: boolean; route: RouteId }> = [
+    { label: '1. Raw Ingested', ready: Boolean(props.session), route: 'import' },
+    { label: '2. Signal Read', ready: Boolean(previewWindow), route: 'explorer' },
+    { label: '3. Epochs Saved', ready: Boolean(props.session.epochsFifPath), route: 'preprocess' },
+    { label: '4. EDA Features', ready: Boolean(props.session.parquetPath), route: 'features' },
   ];
-  const stageLabels = [
-    '1. Raw Ingested',
-    '2. Signal Read',
-    '3. Epochs Saved',
-    '4. EDA Features',
-  ];
+
+  const nextAction: { message: string; buttonLabel: string; route: RouteId } = !props.session.epochsFifPath
+    ? {
+        message: 'Raw recording verified. Clean & epoch channels in Preprocessing next.',
+        buttonLabel: 'Open Preprocessing',
+        route: 'preprocess',
+      }
+    : !props.session.parquetPath
+      ? {
+          message: 'Cleaned epochs saved. Extract Welch PSD & Parquet features next.',
+          buttonLabel: 'Open Feature Explorer',
+          route: 'features',
+        }
+      : {
+          message: 'Features extracted. Inspect 32-channel EDA, correlations, and guarded tests.',
+          buttonLabel: 'Open Statistics & EDA',
+          route: 'statistics',
+        };
 
   return (
     <div className="space-y-4">
@@ -699,7 +941,7 @@ export function OverviewScreen(props: {
               </option>
             ))}
           </select>
-          {props.openingRecording && <span role="status">Opening selected recording…</span>}
+          {props.openingRecording && <span role="status" className="text-[#A5A8B1]">Opening selected recording…</span>}
         </div>
       )}
 
@@ -715,22 +957,46 @@ export function OverviewScreen(props: {
         }}
       />
 
-      {previewError && <QCNotice tone="error" title="Signal Preview Error" detail={previewError} />}
+      {previewError && (
+        <QCNotice
+          tone="error"
+          title="Signal Preview Error"
+          detail={previewError}
+          actionLabel="Retry Preview"
+          onAction={() => setPreviewRefreshKey((k) => k + 1)}
+        />
+      )}
       {props.recordingError && <QCNotice tone="error" title="Cannot Open Recording" detail={props.recordingError} />}
 
       <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#30333C] bg-[#17191E] p-3 text-[11px] md:grid-cols-4">
-        {stageLabels.map((step, idx) => (
-          <div
-            key={step}
-            className={`rounded-lg border px-2.5 py-2 font-medium ${
-              stageReady[idx]
-                ? 'border-[#45B692]/35 bg-[#182B26] text-[#45B692]'
-                : 'border-[#30333C] bg-[#202229] text-[#A5A8B1]'
+        {stageItems.map((step) => (
+          <button
+            key={step.label}
+            type="button"
+            onClick={() => props.onNavigate(step.route)}
+            className={`ws-btn min-h-9 rounded-lg border px-2.5 py-2 text-left font-medium ${
+              step.ready
+                ? 'border-[#45B692]/35 bg-[#182B26] text-[#45B692] hover:bg-[#1E3730]'
+                : 'border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:border-[#434754] hover:text-[#F5F5F6]'
             }`}
           >
-            {step}
-          </div>
+            {step.label}
+          </button>
         ))}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#45B692]/35 bg-[#182B26]/70 px-4 py-2.5 text-[12px]">
+        <span className="text-[#F5F5F6]">
+          <strong className="text-[#45B692]">Recommended Next Step:</strong> {nextAction.message}
+        </span>
+        <ActionButton
+          variant="secondary"
+          size="sm"
+          onClick={() => props.onNavigate(nextAction.route)}
+          icon={<ArrowRight className="h-3.5 w-3.5 text-[#45B692]" aria-hidden="true" />}
+        >
+          {nextAction.buttonLabel}
+        </ActionButton>
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -744,6 +1010,7 @@ export function OverviewScreen(props: {
           value={`${props.session.sfreqHz}`}
           unit="Hz"
           sublabel={`Nyquist ${(props.session.sfreqHz / 2).toFixed(1)} Hz`}
+          tooltip="Nyquist frequency equals half of the sampling rate; spectral analysis caps below Nyquist."
         />
         <MetricCard
           label="EEG channels"
@@ -766,25 +1033,30 @@ export function OverviewScreen(props: {
             title="Multichannel EEG Preview (µV)"
             subtitle="Recorded signal · Min–max envelope"
             rightSlot={
-              <button
-                type="button"
+              <ActionButton
+                variant="secondary"
+                size="sm"
                 onClick={() => props.onNavigate('explorer')}
-                className="min-h-8 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] text-[#F5F5F6] hover:bg-[#272A34]"
               >
                 Inspect Full Signal →
-              </button>
+              </ActionButton>
             }
           >
-            <SignalWaveformSvg
-              channels={props.session.channels.slice(0, 4)}
-              traces={previewWindow?.traces.slice(0, 4)}
-              events={props.session.events}
-              gainUv={50}
-              offsetS={previewWindow?.start_s ?? 0}
-              windowDurationS={previewWindow ? previewWindow.end_s - previewWindow.start_s : 10}
-              height={260}
-              emptyMessage={previewError ? 'Signal preview unavailable.' : 'Reading the selected recording…'}
-            />
+            {previewLoading && !previewWindow ? (
+              <ChartSkeleton heightClass="h-64" />
+            ) : (
+              <SignalWaveformSvg
+                channels={props.session.channels.slice(0, 4)}
+                traces={previewWindow?.traces.slice(0, 4)}
+                events={props.session.events}
+                gainUv={50}
+                offsetS={previewWindow?.start_s ?? 0}
+                windowDurationS={previewWindow ? previewWindow.end_s - previewWindow.start_s : 10}
+                height={260}
+                highlightedChannel={highlightedChannel}
+                emptyMessage={previewError ? 'Signal preview unavailable.' : 'Reading the selected recording…'}
+              />
+            )}
           </PanelCard>
         </div>
 
@@ -793,9 +1065,18 @@ export function OverviewScreen(props: {
             <div className="space-y-2">
               {props.session.channels.slice(0, 6).map((ch) => {
                 const liveTrace = previewWindow?.traces.find((t) => t.channel === ch.name);
-                const rms = liveTrace ? `${liveTrace.rms_uv.toFixed(1)} µV` : '—';
+                const rms = previewLoading && !liveTrace ? 'Loading...' : liveTrace ? `${liveTrace.rms_uv.toFixed(1)} µV` : '—';
                 return (
-                  <div key={ch.name} className="flex items-center justify-between rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2 text-[12px]">
+                  <div
+                    key={ch.name}
+                    onMouseEnter={() => setHighlightedChannel(ch.name)}
+                    onMouseLeave={() => setHighlightedChannel(null)}
+                    className={`ws-btn flex items-center justify-between rounded-lg border px-3 py-2 text-[12px] ${
+                      highlightedChannel === ch.name
+                        ? 'border-[#E5484D] bg-[#302024]'
+                        : 'border-[#30333C] bg-[#202229]'
+                    }`}
+                  >
                     <span className="font-mono-tech text-[#F5F5F6]">{ch.name}</span>
                     <span className={`tnum ${ch.isBad ? 'text-[#F36C70]' : 'text-[#45B692]'}`}>{rms}</span>
                   </div>
@@ -806,7 +1087,7 @@ export function OverviewScreen(props: {
 
           <PanelCard title="Annotations Timeline" subtitle="Synchronized protocol markers">
             {props.session.events.length === 0 ? (
-              <p className="text-[12px] text-[#80848E]">No markers stored in file/database yet.</p>
+              <p className="text-[12px] text-[#8E939E]">No markers stored in file/database yet.</p>
             ) : (
               <ul className="space-y-2 text-[12px]">
                 {props.session.events.map((ev) => (

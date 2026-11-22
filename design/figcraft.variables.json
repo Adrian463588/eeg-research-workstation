@@ -37,7 +37,13 @@
           "VariableID:19",
           "VariableID:20",
           "VariableID:21",
-          "VariableID:31"
+          "VariableID:31",
+          "VariableID:32",
+          "VariableID:33",
+          "VariableID:34",
+          "VariableID:35",
+          "VariableID:36",
+          "VariableID:37"
         ]
       },
       "VariableCollectionId:2": {
@@ -62,7 +68,11 @@
           "VariableID:27",
           "VariableID:28",
           "VariableID:29",
-          "VariableID:30"
+          "VariableID:30",
+          "VariableID:38",
+          "VariableID:39",
+          "VariableID:40",
+          "VariableID:41"
         ]
       }
     },
@@ -572,6 +582,172 @@
         },
         "variableCollectionId": "VariableCollectionId:1"
       },
+      "VariableID:32": {
+        "codeSyntax": {},
+        "description": "WCAG 2.2 AA (>=5.3:1) filled crimson primary CTA button fill",
+        "hiddenFromPublishing": false,
+        "id": "VariableID:32",
+        "key": "VariableID:32",
+        "name": "accent/cta",
+        "remote": false,
+        "resolvedType": "COLOR",
+        "scopes": [
+          "ALL_SCOPES"
+        ],
+        "valuesByMode": {
+          "VariableCollectionId:1/mode1": {
+            "a": 1.0,
+            "b": 0.21960784494876862,
+            "g": 0.20000000298023224,
+            "r": 0.7764706015586853
+          }
+        },
+        "variableCollectionId": "VariableCollectionId:1"
+      },
+      "VariableID:33": {
+        "codeSyntax": {},
+        "description": "Primary CTA hover fill (>=4.8:1)",
+        "hiddenFromPublishing": false,
+        "id": "VariableID:33",
+        "key": "VariableID:33",
+        "name": "accent/cta-hover",
+        "remote": false,
+        "resolvedType": "COLOR",
+        "scopes": [
+          "ALL_SCOPES"
+        ],
+        "valuesByMode": {
+          "VariableCollectionId:1/mode1": {
+            "a": 1.0,
+            "b": 0.26274511218070984,
+            "g": 0.24313725531101227,
+            "r": 0.8392156958580017
+          }
+        },
+        "variableCollectionId": "VariableCollectionId:1"
+      },
+      "VariableID:34": {
+        "codeSyntax": {},
+        "description": "Primary CTA active press fill (>=6.7:1)",
+        "hiddenFromPublishing": false,
+        "id": "VariableID:34",
+        "key": "VariableID:34",
+        "name": "accent/cta-active",
+        "remote": false,
+        "resolvedType": "COLOR",
+        "scopes": [
+          "ALL_SCOPES"
+        ],
+        "valuesByMode": {
+          "VariableCollectionId:1/mode1": {
+            "a": 1.0,
+            "b": 0.18039216101169586,
+            "g": 0.16078431904315948,
+            "r": 0.658823549747467
+          }
+        },
+        "variableCollectionId": "VariableCollectionId:1"
+      },
+      "VariableID:35": {
+        "codeSyntax": {},
+        "description": "Keyboard focus-visible outline color",
+        "hiddenFromPublishing": false,
+        "id": "VariableID:35",
+        "key": "VariableID:35",
+        "name": "focus/ring",
+        "remote": false,
+        "resolvedType": "COLOR",
+        "scopes": [
+          "ALL_SCOPES"
+        ],
+        "valuesByMode": {
+          "VariableCollectionId:1/mode1": {
+            "a": 1.0,
+            "b": 0.38823530077934265,
+            "g": 0.37254902720451355,
+            "r": 0.9490196108818054
+          }
+        },
+        "variableCollectionId": "VariableCollectionId:1"
+      },
+      "VariableID:36": {
+        "codeSyntax": {},
+        "description": "Interactive surface hover fill",
+        "hiddenFromPublishing": false,
+        "id": "VariableID:36",
+        "key": "VariableID:36",
+        "name": "bg/hover",
+        "remote": false,
+        "resolvedType": "COLOR",
+        "scopes": [
+          "ALL_SCOPES"
+        ],
+        "valuesByMode": {
+          "VariableCollectionId:1/mode1": {
+            "a": 1.0,
+            "b": 0.20392157137393951,
+            "g": 0.16470588743686676,
+            "r": 0.15294118225574493
+          }
+        },
+        "variableCollectionId": "VariableCollectionId:1"
+      },
+      "VariableID:37": {
+        "codeSyntax": {},
+        "description": "Strong interactive border color",
+        "hiddenFromPublishing": false,
+        "id": "VariableID:37",
+        "key": "VariableID:37",
+        "name": "border/strong",
+        "remote": false,
+        "resolvedType": "COLOR",
+        "scopes": [
+          "ALL_SCOPES"
+        ],
+        "valuesByMode": {
+          "VariableCollectionId:1/mode1": {
+            "a": 1.0,
+            "b": 0.3294117748737335,
+            "g": 0.27843138575553894,
+            "r": 0.26274511218070984
+          }
+        },
+        "variableCollectionId": "VariableCollectionId:1"
+      },
+      "VariableID:38": {
+        "codeSyntax": {},
+        "description": "Hover transition duration (ms)",
+        "hiddenFromPublishing": false,
+        "id": "VariableID:38",
+        "key": "VariableID:38",
+        "name": "motion/hover-ms",
+        "remote": false,
+        "resolvedType": "FLOAT",
+        "scopes": [
+          "ALL_SCOPES"
+        ],
+        "valuesByMode": {
+          "VariableCollectionId:2/mode1": 120.0
+        },
+        "variableCollectionId": "VariableCollectionId:2"
+      },
+      "VariableID:39": {
+        "codeSyntax": {},
+        "description": "Active button press transition duration (ms)",
+        "hiddenFromPublishing": false,
+        "id": "VariableID:39",
+        "key": "VariableID:39",
+        "name": "motion/press-ms",
+        "remote": false,
+        "resolvedType": "FLOAT",
+        "scopes": [
+          "ALL_SCOPES"
+        ],
+        "valuesByMode": {
+          "VariableCollectionId:2/mode1": 90.0
+        },
+        "variableCollectionId": "VariableCollectionId:2"
+      },
       "VariableID:4": {
         "codeSyntax": {},
         "description": "Raised table headers, inputs, secondary buttons",
@@ -593,6 +769,40 @@
           }
         },
         "variableCollectionId": "VariableCollectionId:1"
+      },
+      "VariableID:40": {
+        "codeSyntax": {},
+        "description": "Panel/tab transition duration (ms)",
+        "hiddenFromPublishing": false,
+        "id": "VariableID:40",
+        "key": "VariableID:40",
+        "name": "motion/panel-ms",
+        "remote": false,
+        "resolvedType": "FLOAT",
+        "scopes": [
+          "ALL_SCOPES"
+        ],
+        "valuesByMode": {
+          "VariableCollectionId:2/mode1": 180.0
+        },
+        "variableCollectionId": "VariableCollectionId:2"
+      },
+      "VariableID:41": {
+        "codeSyntax": {},
+        "description": "Modal/toast overlay transition duration (ms)",
+        "hiddenFromPublishing": false,
+        "id": "VariableID:41",
+        "key": "VariableID:41",
+        "name": "motion/overlay-ms",
+        "remote": false,
+        "resolvedType": "FLOAT",
+        "scopes": [
+          "ALL_SCOPES"
+        ],
+        "valuesByMode": {
+          "VariableCollectionId:2/mode1": 200.0
+        },
+        "variableCollectionId": "VariableCollectionId:2"
       },
       "VariableID:5": {
         "codeSyntax": {},
@@ -675,9 +885,9 @@
         "valuesByMode": {
           "VariableCollectionId:1/mode1": {
             "a": 1.0,
-            "b": 0.5568627715110779,
-            "g": 0.5176470875740051,
-            "r": 0.501960813999176
+            "b": 0.6196078658103943,
+            "g": 0.5764706134796143,
+            "r": 0.5568627715110779
           }
         },
         "variableCollectionId": "VariableCollectionId:1"

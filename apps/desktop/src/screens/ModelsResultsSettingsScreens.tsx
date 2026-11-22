@@ -1,5 +1,12 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { RESEARCH_DISCLAIMER } from '../data/fixtures';
+import { useToast } from '../components/ToastProvider';
+import {
+  ExportArtifactPanel,
+  InfoTooltip,
+  SkeletonBlock,
+  TableSkeleton,
+} from '../components/UiControls';
 import { ReportExportModal } from '../components/WorkstationModals';
 import {
   JobProgress,
@@ -19,9 +26,11 @@ import {
   startTrainingJob,
   trackJobProgress,
 } from '../lib/ipc';
+import type { ReportJobStateFn } from '../lib/workspaceCache';
 import type {
   DatasetSnapshotOutcome,
   OnnxInferenceOutcome,
+  OperationStatus,
   PersistedModelRow,
   RouteId,
 } from '../types/eeg';
@@ -49,28 +58,48 @@ function parseMetrics(jsonText: string): ParsedLosoMetrics {
 export function ModelsWorkbenchScreen(props: {
   datasetSnapshot: DatasetSnapshotOutcome | null;
   models: PersistedModelRow[];
+  reportJobState?: ReportJobStateFn;
   onRefreshModels: () => Promise<void>;
+  onInspectModel?: (modelId: string) => void;
   onNavigate: (route: RouteId) => void;
 }) {
+  const { pushToast } = useToast();
   const [trackFilter, setTrackFilter] = useState<'all' | 'classical_ml' | 'deep_learning'>('all');
   const [algorithmChoice, setAlgorithmChoice] = useState<'eegnet' | 'svm_rbf' | 'random_forest' | 'lda'>('svm_rbf');
   const [compute, setCompute] = useState<'CPU Baseline (Offline)' | 'Optional CUDA'>('CPU Baseline (Offline)');
+  const [starting, setStarting] = useState(false);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
-  const [progressPct, setProgressPct] = useState(0);
+  const [jobStatus, setJobStatus] = useState<OperationStatus>('IDLE');
+  const [cancelRequested, setCancelRequested] = useState(false);
+  const [progressPct, setProgressPct] = useState<number | null>(null);
   const [activeStepMsg, setActiveStepMsg] = useState('');
   const [trainError, setTrainError] = useState('');
   const [trainNotice, setTrainNotice] = useState('');
+  const inFlightRef = useRef(false);
 
   const visibleExperiments = props.models.filter((m) => trackFilter === 'all' || m.track === trackFilter);
   const latestMetrics = visibleExperiments[0] ? parseMetrics(visibleExperiments[0].loso_metrics_json) : null;
   const historyPts = latestMetrics?.history ?? [];
+  const training = starting || Boolean(activeJobId);
 
   async function handleStartTrain() {
-    if (!props.datasetSnapshot || activeJobId) return;
+    if (!props.datasetSnapshot || training || inFlightRef.current) return;
+    inFlightRef.current = true;
+    setStarting(true);
+    setCancelRequested(false);
     setTrainError('');
     setTrainNotice('');
-    setProgressPct(0);
+    setJobStatus('QUEUED');
+    setProgressPct(null);
     setActiveStepMsg('Spawning subject-disjoint Python training worker...');
+    props.reportJobState?.('models', {
+      jobId: 'pending',
+      route: 'models',
+      label: `Training ${algorithmChoice}`,
+      status: 'QUEUED',
+      pct: null,
+      indeterminate: true,
+    });
 
     const track = algorithmChoice === 'eegnet' ? 'deep_learning' : 'classical_ml';
     try {
@@ -83,24 +112,57 @@ export function ModelsWorkbenchScreen(props: {
         preferCuda: compute === 'Optional CUDA',
       });
       setActiveJobId(accepted.job_id);
-      await trackJobProgress(accepted.job_id, (pct, msg) => {
+      setStarting(false);
+      await trackJobProgress(accepted.job_id, (pct, msg, detail) => {
         setProgressPct(pct);
         setActiveStepMsg(msg);
+        const st = detail?.status ?? 'RUNNING';
+        setJobStatus(st);
+        props.reportJobState?.('models', {
+          jobId: accepted.job_id,
+          route: 'models',
+          label: `Training ${algorithmChoice}`,
+          status: st,
+          pct,
+          indeterminate: detail?.indeterminate,
+        });
       }).promise;
-      setActiveJobId(null);
+      setJobStatus('COMPLETED');
       await props.onRefreshModels();
-      setTrainNotice(`Trained ${algorithmChoice} across ${props.datasetSnapshot.n_folds} folds. ONNX parity passed.`);
+      const msg = `Trained ${algorithmChoice} across ${props.datasetSnapshot.n_folds} folds. ONNX parity passed.`;
+      setTrainNotice(msg);
+      pushToast({ tone: 'success', title: 'Model Trained & Exported to ONNX', detail: `${algorithmChoice} (${props.datasetSnapshot.n_folds} folds)` });
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/cancel/i.test(msg)) {
+        setJobStatus('CANCELLED');
+        setTrainError('Training job canceled safely.');
+      } else {
+        setJobStatus('FAILED');
+        setTrainError(msg);
+      }
+    } finally {
+      props.reportJobState?.('models', null);
+      setStarting(false);
       setActiveJobId(null);
-      setTrainError(err instanceof Error ? err.message : String(err));
+      setCancelRequested(false);
+      inFlightRef.current = false;
     }
   }
 
   async function handleCancel() {
-    if (!activeJobId) return;
-    const id = activeJobId;
-    setActiveJobId(null);
-    await cancelJob(id).catch(() => undefined);
+    if (!activeJobId || cancelRequested) return;
+    setCancelRequested(true);
+    try {
+      const ok = await cancelJob(activeJobId);
+      if (!ok) {
+        setCancelRequested(false);
+        setTrainError('Could not confirm training cancellation.');
+      }
+    } catch (err) {
+      setCancelRequested(false);
+      setTrainError(err instanceof Error ? err.message : String(err));
+    }
   }
 
   const lossPath =
@@ -121,12 +183,19 @@ export function ModelsWorkbenchScreen(props: {
         subtitle="Train Track A Classical ML (features Parquet) & Track B EEGNet ([epochs, channels, samples]) on built snapshots."
         statusBadge={{ label: compute, tone: 'neutral' }}
         secondaryActions={[
-          { label: 'View Results & ONNX', onClick: () => props.onNavigate('results'), disabled: props.models.length === 0 },
+          {
+            label: 'View Results & ONNX',
+            onClick: () => props.onNavigate('results'),
+            disabled: props.models.length === 0,
+            disabledReason: 'Train at least one model first.',
+          },
         ]}
         primaryAction={{
-          label: activeJobId ? 'Training...' : 'Train Model',
+          label: training ? 'Training...' : 'Train Model',
           onClick: () => { void handleStartTrain(); },
-          disabled: !props.datasetSnapshot || Boolean(activeJobId),
+          disabled: !props.datasetSnapshot || training,
+          loading: training,
+          disabledReason: !props.datasetSnapshot ? 'Build a labeled dataset snapshot in Datasets & Labels first.' : undefined,
         }}
       />
 
@@ -141,18 +210,40 @@ export function ModelsWorkbenchScreen(props: {
       )}
       {props.datasetSnapshot && (
         <p className="text-[12px] text-[#A5A8B1]">
-          {props.datasetSnapshot.synthetic ? 'Synthetic benchmark' : 'Research snapshot'} · {props.datasetSnapshot.n_subjects} participants · {props.datasetSnapshot.n_folds} folds
+          {props.datasetSnapshot.synthetic ? 'Synthetic benchmark' : 'Research snapshot'} · {props.datasetSnapshot.n_subjects} participants ·{' '}
+          {props.datasetSnapshot.n_folds} folds · Subject leakage: {props.datasetSnapshot.audit.shared_subjects_count} shared
         </p>
       )}
 
-      {trainError && <QCNotice tone="error" title="Training Failed / Blocked" detail={trainError} />}
-      {trainNotice && <QCNotice tone="success" title="Model Trained & Registered in SQLite" detail={trainNotice} />}
+      {trainError && (
+        <QCNotice
+          tone={jobStatus === 'CANCELLED' ? 'warning' : 'error'}
+          title={jobStatus === 'CANCELLED' ? 'Training Canceled' : 'Training Failed / Blocked'}
+          detail={trainError}
+          actionLabel={props.datasetSnapshot && !training ? 'Retry Training' : undefined}
+          onAction={props.datasetSnapshot && !training ? () => { void handleStartTrain(); } : undefined}
+        />
+      )}
+      {trainNotice && (
+        <QCNotice
+          tone="success"
+          title="Model Trained & Registered in SQLite"
+          detail={trainNotice}
+          actionLabel="Open Results & ONNX"
+          onAction={() => props.onNavigate('results')}
+        />
+      )}
 
-      {activeJobId && (
+      {training && (
         <JobProgress
           title={`Training ${algorithmChoice} (${compute})`}
-          activeStep={activeStepMsg}
+          activeStep={cancelRequested ? 'Waiting for worker to cancel…' : activeStepMsg}
           progressPct={progressPct}
+          indeterminate={progressPct === null}
+          status={jobStatus}
+          jobId={activeJobId ?? undefined}
+          canceling={cancelRequested}
+          cancelDisabled={!activeJobId || cancelRequested}
           onCancel={() => { void handleCancel(); }}
         />
       )}
@@ -167,11 +258,12 @@ export function ModelsWorkbenchScreen(props: {
             <button
               key={t.id}
               type="button"
+              aria-pressed={trackFilter === t.id}
               onClick={() => setTrackFilter(t.id)}
-              className={`min-h-9 rounded-lg border px-3 font-medium ${
+              className={`ws-btn min-h-9 rounded-lg border px-3 font-medium ${
                 trackFilter === t.id
                   ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
-                  : 'border-[#30333C] bg-[#202229] text-[#A5A8B1]'
+                  : 'border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:border-[#434754] hover:text-[#F5F5F6]'
               }`}
             >
               {t.label}
@@ -182,6 +274,7 @@ export function ModelsWorkbenchScreen(props: {
         <select
           aria-label="Hardware compute backend"
           value={compute}
+          disabled={training}
           onChange={(e) => setCompute(e.target.value as typeof compute)}
           className="h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] text-[#F5F5F6]"
         >
@@ -192,7 +285,16 @@ export function ModelsWorkbenchScreen(props: {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="lg:col-span-5">
-          <PanelCard title="Model & Hyperparameter Configurator" subtitle="Seeded, subject-disjoint cross-validation">
+          <PanelCard
+            title="Model & Hyperparameter Configurator"
+            subtitle="Seeded, subject-disjoint cross-validation"
+            rightSlot={
+              <InfoTooltip
+                label="About training tracks"
+                content="Track A trains classical ML on exported Parquet features; Track B trains PyTorch EEGNet directly on raw epoch tensors and exports verified ONNX."
+              />
+            }
+          >
             <div className="space-y-3 text-[12px]">
               <div>
                 <label htmlFor="algo-picker" className="block font-medium text-[#A5A8B1]">
@@ -201,6 +303,7 @@ export function ModelsWorkbenchScreen(props: {
                 <select
                   id="algo-picker"
                   value={algorithmChoice}
+                  disabled={training}
                   onChange={(e) => setAlgorithmChoice(e.target.value as typeof algorithmChoice)}
                   className="mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
                 >
@@ -212,11 +315,11 @@ export function ModelsWorkbenchScreen(props: {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="rounded-lg border border-[#30333C] bg-[#202229] p-2.5">
-                  <span className="text-[#80848E]">Random Seed</span>
+                  <span className="text-[#8E939E]">Random Seed</span>
                   <p className="tnum mt-0.5 font-semibold text-[#F5F5F6]">42 (Locked)</p>
                 </div>
                 <div className="rounded-lg border border-[#30333C] bg-[#202229] p-2.5">
-                  <span className="text-[#80848E]">Class Weighting</span>
+                  <span className="text-[#8E939E]">Class Weighting</span>
                   <p className="mt-0.5 font-semibold text-[#45B692]">Balanced</p>
                 </div>
               </div>
@@ -241,7 +344,7 @@ export function ModelsWorkbenchScreen(props: {
                 </text>
               </svg>
             ) : (
-              <div className="flex min-h-32 items-center justify-center rounded-lg bg-[#0B0C0F] text-[12px] text-[#80848E]">
+              <div className="flex min-h-32 items-center justify-center rounded-lg bg-[#0B0C0F] text-[12px] text-[#8E939E]">
                 No trained model curve yet. Train a model on a built dataset snapshot.
               </div>
             )}
@@ -249,7 +352,7 @@ export function ModelsWorkbenchScreen(props: {
 
           <PanelCard title="Experiment Leaderboard (SQLite Registered Models)" subtitle="Zero fake entries — populated strictly from trained models">
             {visibleExperiments.length === 0 ? (
-              <p className="text-[12px] text-[#80848E]">No trained models saved in SQLite yet.</p>
+              <p className="text-[12px] text-[#8E939E]">No trained models saved in SQLite yet.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-left text-[12px]">
@@ -261,13 +364,14 @@ export function ModelsWorkbenchScreen(props: {
                       <th className="px-3 py-2">Balanced Acc</th>
                       <th className="px-3 py-2">ECE</th>
                       <th className="px-3 py-2">ONNX Diff</th>
+                      <th className="px-3 py-2">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#30333C]">
                     {visibleExperiments.map((exp) => {
                       const m = parseMetrics(exp.loso_metrics_json);
                       return (
-                        <tr key={exp.id}>
+                        <tr key={exp.id} className="hover:bg-[#202229]/60">
                           <td className="px-3 py-2 font-semibold text-[#F5F5F6]">{exp.model_name}</td>
                           <td className="px-3 py-2 text-[#A5A8B1]">
                             {exp.track === 'deep_learning' ? 'Track B (DL)' : 'Track A (ML)'}
@@ -281,8 +385,22 @@ export function ModelsWorkbenchScreen(props: {
                           <td className="tnum px-3 py-2 text-[#A5A8B1]">
                             {m.ece !== undefined ? m.ece.toFixed(3) : '--'}
                           </td>
-                          <td className="tnum font-mono-tech px-3 py-2 text-[#80848E]">
-                            {exp.parity_max_diff.toExponential(1)}
+                          <td className="tnum font-mono-tech px-3 py-2 text-[#8E939E]">
+                            {typeof exp.parity_max_diff === 'number' && Number.isFinite(exp.parity_max_diff)
+                              ? exp.parity_max_diff.toExponential(1)
+                              : '--'}
+                          </td>
+                          <td className="px-3 py-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (props.onInspectModel) props.onInspectModel(exp.id);
+                                else props.onNavigate('results');
+                              }}
+                              className="ws-btn min-h-8 rounded border border-[#434754] bg-[#202229] px-2.5 text-[11px] font-medium text-[#F5F5F6] hover:border-[#E5484D] hover:bg-[#272A34]"
+                            >
+                              Inspect in Results →
+                            </button>
                           </td>
                         </tr>
                       );
@@ -300,23 +418,34 @@ export function ModelsWorkbenchScreen(props: {
 
 export function ResultsOnnxScreen(props: {
   models: PersistedModelRow[];
+  selectedModelId?: string;
+  onSelectModelId?: (id: string) => void;
   onNavigate: (route: RouteId) => void;
 }) {
-  const [selectedModelId, setSelectedModelId] = useState('');
+  const { pushToast } = useToast();
+  const [localModelId, setLocalModelId] = useState('');
+  const activeModelId = props.selectedModelId ?? localModelId;
+  const setActiveModelId = props.onSelectModelId ?? setLocalModelId;
+
   const [inference, setInference] = useState<{ modelId: string; outcome: OnnxInferenceOutcome } | null>(null);
   const [inferring, setInferring] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [inferError, setInferError] = useState('');
   const [reportNotice, setReportNotice] = useState('');
+  const [reportPaths, setReportPaths] = useState<Array<{ label: string; path: string }>>([]);
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  const inFlightRef = useRef(false);
 
-  const selectedModel = props.models.find((model) => model.id === selectedModelId) ?? props.models[0] ?? null;
+  const selectedModel = props.models.find((model) => model.id === activeModelId) ?? props.models[0] ?? null;
   const inferenceOutcome = inference && inference.modelId === selectedModel?.id ? inference.outcome : null;
   const metrics = selectedModel ? parseMetrics(selectedModel.loso_metrics_json) : null;
   const cm = metrics?.confusion_matrix;
-  const strategyLabel = metrics?.split_strategy === 'group_kfold' ? 'GroupKFold' : metrics?.split_strategy === 'loso' ? 'LOSO' : 'Subject-disjoint CV';
+  const strategyLabel =
+    metrics?.split_strategy === 'group_kfold' ? 'GroupKFold' : metrics?.split_strategy === 'loso' ? 'LOSO' : 'Subject-disjoint CV';
 
   async function runInference(simulateMismatch: boolean) {
-    if (!selectedModel) return;
+    if (!selectedModel || inferring || inFlightRef.current) return;
+    inFlightRef.current = true;
     setInferError('');
     setInference(null);
     setInferring(true);
@@ -327,16 +456,23 @@ export function ResultsOnnxScreen(props: {
         simulateMismatch,
       });
       setInference({ modelId: selectedModel.id, outcome: res });
+      pushToast({
+        tone: res.status === 'ABSTAIN' ? 'warning' : 'success',
+        title: `ONNX ${res.status}`,
+        detail: res.status === 'ABSTAIN' ? res.abstain_reason : `Predicted: ${res.predicted_label}`,
+      });
     } catch (err) {
       setInferError(err instanceof Error ? err.message : String(err));
     } finally {
       setInferring(false);
+      inFlightRef.current = false;
     }
   }
 
   async function handleExportReport(studyTitle: string) {
-    if (!selectedModel) return;
-    setExportModalOpen(false);
+    if (!selectedModel || exporting || inFlightRef.current) return;
+    inFlightRef.current = true;
+    setExporting(true);
     setInferError('');
     try {
       const preds = inferenceOutcome
@@ -347,9 +483,20 @@ export function ResultsOnnxScreen(props: {
         losoMetricsJson: selectedModel.loso_metrics_json,
         predictionsJson: JSON.stringify(preds),
       });
+      setExportModalOpen(false);
       setReportNotice(`Exported PDF: ${res.pdf_path} | CSV: ${res.csv_path} | Parquet: ${res.parquet_path}`);
+      setReportPaths([
+        { label: 'Research Report (PDF)', path: res.pdf_path },
+        { label: 'Metrics & Predictions (CSV)', path: res.csv_path },
+        { label: 'Predictions Table (Parquet)', path: res.parquet_path },
+      ]);
+      pushToast({ tone: 'success', title: 'Research Report Exported', detail: 'PDF, CSV, and Parquet written' });
     } catch (err) {
+      setExportModalOpen(false);
       setInferError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExporting(false);
+      inFlightRef.current = false;
     }
   }
 
@@ -373,24 +520,42 @@ export function ResultsOnnxScreen(props: {
             : { label: 'No Verified Model', tone: 'neutral' }
         }
         secondaryActions={[
-          { label: inferring ? 'Testing ONNX…' : 'Run Reference Sample Test', onClick: () => { void runInference(false); }, disabled: !parityPass || inferring },
-          { label: 'Simulate Channel Mismatch', onClick: () => { void runInference(true); }, disabled: !parityPass || inferring },
+          {
+            label: inferring ? 'Testing ONNX…' : 'Run Reference Sample Test',
+            onClick: () => { void runInference(false); },
+            disabled: !parityPass || inferring || exporting,
+            loading: inferring,
+            disabledReason: !parityPass ? 'Requires an ONNX model passing <= 1e-5 parity.' : undefined,
+          },
+          {
+            label: 'Simulate Channel Mismatch',
+            onClick: () => { void runInference(true); },
+            disabled: !parityPass || inferring || exporting,
+          },
         ]}
         primaryAction={{
-          label: 'Export Research Report (PDF / CSV / Parquet)',
+          label: exporting ? 'Exporting...' : 'Export Research Report (PDF / CSV / Parquet)',
           onClick: () => setExportModalOpen(true),
-          disabled: !selectedModel,
+          disabled: !selectedModel || exporting,
+          loading: exporting,
+          disabledReason: !selectedModel ? 'Train a model first to export research reports.' : undefined,
         }}
       />
 
       <ReportExportModal
         open={exportModalOpen}
-        onClose={() => setExportModalOpen(false)}
-        onConfirm={(studyTitle) => { void handleExportReport(studyTitle); }}
+        submitting={exporting}
+        onClose={() => {
+          if (!exporting) setExportModalOpen(false);
+        }}
+        onConfirm={(studyTitle) => {
+          void handleExportReport(studyTitle);
+        }}
       />
 
       {inferError && <QCNotice tone="error" title="ONNX / Report Error" detail={inferError} />}
       {reportNotice && <QCNotice tone="success" title="Research Report Exported" detail={reportNotice} />}
+      {reportPaths.length > 0 && <ExportArtifactPanel title="Exported Research Report Bundle" paths={reportPaths} />}
 
       {!selectedModel ? (
         <QCNotice
@@ -404,15 +569,16 @@ export function ResultsOnnxScreen(props: {
         <>
           {props.models.length > 1 && (
             <div className="flex items-center gap-3 text-[12px]">
-              <span className="text-[#80848E]">Evaluated Model:</span>
+              <span className="text-[#8E939E]">Evaluated Model:</span>
               <select
                 aria-label="Evaluated Model"
                 value={selectedModel.id}
                 onChange={(e) => {
-                  setSelectedModelId(e.target.value);
+                  setActiveModelId(e.target.value);
                   setInference(null);
                   setInferError('');
                   setReportNotice('');
+                  setReportPaths([]);
                 }}
                 className="h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
               >
@@ -441,6 +607,7 @@ export function ResultsOnnxScreen(props: {
               label="ECE Calibration"
               value={metrics?.ece !== undefined ? metrics.ece.toFixed(3) : '--'}
               sublabel="10-bin calibration error"
+              tooltip="Expected Calibration Error (10 bins) measures agreement between predicted probability and observed accuracy."
             />
             <MetricCard
               label="ONNX Parity"
@@ -474,7 +641,7 @@ export function ResultsOnnxScreen(props: {
                     </div>
                   </div>
                 ) : (
-                  <p className="text-[12px] text-[#80848E]">Confusion matrix unavailable.</p>
+                  <p className="text-[12px] text-[#8E939E]">Confusion matrix unavailable.</p>
                 )}
               </PanelCard>
             </div>
@@ -482,7 +649,9 @@ export function ResultsOnnxScreen(props: {
             <div className="lg:col-span-7">
               <PanelCard title="ONNX Bundle & Local Inference Sandbox" subtitle={selectedModel.onnx_path}>
                 <div role="status" aria-live="polite" className="space-y-3 text-[12px]">
-                  {!inferenceOutcome ? (
+                  {inferring ? (
+                    <TableSkeleton rows={2} />
+                  ) : !inferenceOutcome ? (
                     <div className="rounded-xl border border-[#30333C] bg-[#202229] p-4 text-[#A5A8B1]">
                       Run a reference sample test or simulate a channel mismatch.
                     </div>
@@ -518,11 +687,22 @@ export function ResultsOnnxScreen(props: {
 }
 
 export function SettingsScreen() {
+  const { pushToast } = useToast();
   const [diagMessage, setDiagMessage] = useState<string>('');
   const [diagError, setDiagError] = useState<string>('');
   const [diagDetails, setDiagDetails] = useState<Record<string, unknown> | null>(null);
+  const [savedArtifact, setSavedArtifact] = useState<Array<{ label: string; path: string }>>([]);
+  const [runningDiag, setRunningDiag] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
+  const [exportingBundle, setExportingBundle] = useState(false);
+  const inFlightRef = useRef(false);
+
+  const busy = runningDiag || backingUp || exportingBundle;
 
   async function handleRunDiagnostics() {
+    if (busy || inFlightRef.current) return;
+    inFlightRef.current = true;
+    setRunningDiag(true);
     setDiagError('');
     setDiagMessage('');
     try {
@@ -531,28 +711,48 @@ export function SettingsScreen() {
       const pyVer = String(live.health?.python_version ?? 'unknown');
       const recCount = String(live.workspace?.recordingsCount ?? 0);
       setDiagMessage(`Diagnostics PASS: Python ${pyVer} · SQLite Recordings=${recCount} · Offline Mode=true.`);
+      pushToast({ tone: 'success', title: 'Diagnostics Passed', detail: `Python ${pyVer} · Offline Mode OK` });
     } catch (err) {
       setDiagError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRunningDiag(false);
+      inFlightRef.current = false;
     }
   }
 
   async function handleBackupDb() {
+    if (busy || inFlightRef.current) return;
+    inFlightRef.current = true;
+    setBackingUp(true);
     setDiagError('');
     try {
       const res = await runBackendBackupDb();
       setDiagMessage(`SQLite backup written: ${res.backup_path} (${res.size_bytes} bytes).`);
+      setSavedArtifact([{ label: 'SQLite Backup', path: res.backup_path }]);
+      pushToast({ tone: 'success', title: 'SQLite Backup Saved', detail: `${res.size_bytes} bytes` });
     } catch (err) {
       setDiagError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBackingUp(false);
+      inFlightRef.current = false;
     }
   }
 
   async function handleExportDiagBundle() {
+    if (busy || inFlightRef.current) return;
+    inFlightRef.current = true;
+    setExportingBundle(true);
     setDiagError('');
     try {
       const res = await runBackendExportDiagnostics();
       setDiagMessage(`Diagnostic bundle exported: ${res.bundle_path}.`);
+      setSavedArtifact([{ label: 'Diagnostic Bundle', path: res.bundle_path }]);
+      pushToast({ tone: 'success', title: 'Diagnostic Bundle Exported', detail: res.bundle_path });
     } catch (err) {
       setDiagError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExportingBundle(false);
+      inFlightRef.current = false;
     }
   }
 
@@ -563,17 +763,38 @@ export function SettingsScreen() {
         subtitle="Verify isolated Python .venv sidecar, SQLite provenance database, read-only raw storage, and zero cloud calls."
         statusBadge={{ label: 'Zero External Network Calls Verified', tone: 'success' }}
         secondaryActions={[
-          { label: 'Backup SQLite DB', onClick: () => { void handleBackupDb(); } },
-          { label: 'Export Diagnostic Bundle', onClick: () => { void handleExportDiagBundle(); } },
+          {
+            label: backingUp ? 'Backing up...' : 'Backup SQLite DB',
+            onClick: () => { void handleBackupDb(); },
+            disabled: busy,
+            loading: backingUp,
+          },
+          {
+            label: exportingBundle ? 'Exporting...' : 'Export Diagnostic Bundle',
+            onClick: () => { void handleExportDiagBundle(); },
+            disabled: busy,
+            loading: exportingBundle,
+          },
         ]}
         primaryAction={{
-          label: 'Run Diagnostics',
+          label: runningDiag ? 'Running Diagnostics...' : 'Run Diagnostics',
           onClick: () => { void handleRunDiagnostics(); },
+          disabled: busy,
+          loading: runningDiag,
         }}
       />
 
-      {diagError && <QCNotice tone="error" title="Diagnostics Error" detail={diagError} />}
+      {diagError && (
+        <QCNotice
+          tone="error"
+          title="Diagnostics Error"
+          detail={diagError}
+          actionLabel={!busy ? 'Retry Diagnostics' : undefined}
+          onAction={!busy ? () => { void handleRunDiagnostics(); } : undefined}
+        />
+      )}
       {diagMessage && <QCNotice tone="success" title="Diagnostics Result" detail={diagMessage} />}
+      {savedArtifact.length > 0 && <ExportArtifactPanel title="Workspace Backup & Diagnostic Output" paths={savedArtifact} />}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <PanelCard title="Workspace Directories & Privacy Boundaries" subtitle="Canonical sandboxed paths inside local project folder">
@@ -587,29 +808,37 @@ export function SettingsScreen() {
             ].map(([path, desc]) => (
               <div key={path} className="rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2">
                 <dt className="font-mono-tech font-semibold text-[#F5F5F6]">{path}</dt>
-                <dd className="text-[#80848E]">{desc}</dd>
+                <dd className="text-[#8E939E]">{desc}</dd>
               </div>
             ))}
           </dl>
         </PanelCard>
 
         <PanelCard title="Live Runtime Matrix" subtitle="CPU-only default offline execution">
-          <div className="space-y-2.5 text-[12px]">
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5">
-              <span className="font-medium text-[#F5F5F6]">Python Exe</span>
-              <span className="font-mono-tech truncate text-[11px] text-[#45B692]">
-                {diagDetails?.pythonExe ? String(diagDetails.pythonExe) : 'Click Run Diagnostics to probe'}
-              </span>
+          {runningDiag ? (
+            <div className="space-y-2.5">
+              <SkeletonBlock className="h-10 w-full" />
+              <SkeletonBlock className="h-10 w-full" />
+              <SkeletonBlock className="h-10 w-full" />
             </div>
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5">
-              <span className="font-medium text-[#F5F5F6]">Desktop Host</span>
-              <span className="font-mono-tech text-[11px] text-[#45B692]">Tauri v2 · Rust Core · Edge WebView2</span>
+          ) : (
+            <div className="space-y-2.5 text-[12px]">
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5">
+                <span className="font-medium text-[#F5F5F6]">Python Exe</span>
+                <span className="font-mono-tech truncate text-[11px] text-[#45B692]">
+                  {diagDetails?.pythonExe ? String(diagDetails.pythonExe) : 'Click Run Diagnostics to probe'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5">
+                <span className="font-medium text-[#F5F5F6]">Desktop Host</span>
+                <span className="font-mono-tech text-[11px] text-[#45B692]">Tauri v2 · Rust Core · Edge WebView2</span>
+              </div>
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5">
+                <span className="font-medium text-[#F5F5F6]">Live Hardware (P2)</span>
+                <span className="font-mono-tech text-[11px] text-[#E0AF5A]">Deferred pending device/SDK confirmation</span>
+              </div>
             </div>
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5">
-              <span className="font-medium text-[#F5F5F6]">Live Hardware (P2)</span>
-              <span className="font-mono-tech text-[11px] text-[#E0AF5A]">Deferred pending device/SDK confirmation</span>
-            </div>
-          </div>
+          )}
         </PanelCard>
       </div>
     </div>

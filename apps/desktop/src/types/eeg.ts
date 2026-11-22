@@ -250,6 +250,33 @@ export interface JobAccepted {
   status: 'queued' | 'running' | 'completed' | 'failed' | 'canceled';
 }
 
+export type OperationStatus =
+  | 'IDLE'
+  | 'QUEUED'
+  | 'RUNNING'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'CANCELLED'
+  | 'REVIEW_REQUIRED';
+
+export interface JobProgressUpdate {
+  jobId: string;
+  status: OperationStatus;
+  pct: number | null;
+  indeterminate: boolean;
+  stage: string;
+  completedUnits: number;
+  totalUnits: number;
+  message: string;
+}
+
+export interface RecentStudyItem {
+  path: string;
+  kind: 'research' | 'batch';
+  label: string;
+  updatedAt: string;
+}
+
 export interface JobOutcome {
   job_id: string;
   status: 'queued' | 'running' | 'completed' | 'failed' | 'canceled';

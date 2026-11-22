@@ -243,6 +243,53 @@ async fn cancel_job(state: tauri::State<'_, AppState>, job_id: String) -> Result
 }
 
 #[tauri::command]
+async fn list_jobs(state: tauri::State<'_, AppState>) -> Result<Vec<JobSnapshot>, String> {
+    Ok(state.jobs.list_jobs())
+}
+
+fn resolve_local_folder_target(raw: &str) -> Result<PathBuf, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Folder path is empty.".into());
+    }
+    if trimmed.starts_with(r"\\") || trimmed.starts_with("//") {
+        return Err("UNC network paths are blocked by offline security policy.".into());
+    }
+    let candidate = Path::new(trimmed);
+    if candidate.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return Err("Parent directory traversal ('..') is not allowed.".into());
+    }
+    let canonical = candidate.canonicalize().map_err(|e| format!("Path not found: {e}"))?;
+    let dir = if canonical.is_file() {
+        canonical
+            .parent()
+            .ok_or_else(|| "Cannot resolve parent directory.".to_string())?
+            .to_path_buf()
+    } else {
+        canonical
+    };
+    if !dir.is_dir() {
+        return Err("Target path is not an accessible directory.".into());
+    }
+    Ok(dir)
+}
+
+#[tauri::command]
+async fn open_local_folder(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = resolve_local_folder_target(&path)?;
+        #[cfg(windows)]
+        let program = "explorer.exe";
+        #[cfg(not(windows))]
+        let program = "xdg-open";
+        Command::new(program).arg(&dir).spawn().map_err(|e| e.to_string())?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn pick_batch_paths(kind: String) -> Result<Vec<String>, String> {
     let dialog = rfd::AsyncFileDialog::new();
     let files = match kind.as_str() {
@@ -1775,6 +1822,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_job_status,
             cancel_job,
+            list_jobs,
+            open_local_folder,
             pick_batch_paths,
             scan_batch_sources,
             start_batch_job,
@@ -1818,4 +1867,31 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running EEG Research Workstation");
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use super::resolve_local_folder_target;
+
+    #[test]
+    fn resolves_existing_dir_and_file_parent_and_rejects_unsafe_paths() {
+        let dir = std::env::temp_dir().join(format!("eeg_folder_test_{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sample.csv");
+        fs::write(&file, "a,b\n1,2\n").unwrap();
+
+        let resolved_dir = resolve_local_folder_target(&dir.to_string_lossy()).unwrap();
+        assert!(resolved_dir.is_dir());
+
+        let resolved_from_file = resolve_local_folder_target(&file.to_string_lossy()).unwrap();
+        assert_eq!(resolved_from_file, resolved_dir);
+
+        assert!(resolve_local_folder_target("").is_err());
+        assert!(resolve_local_folder_target(r"\\server\share\folder").is_err());
+        assert!(resolve_local_folder_target("../escape").is_err());
+        assert!(resolve_local_folder_target(&dir.join("missing_child").to_string_lossy()).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

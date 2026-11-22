@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eeg-research-workstation.local/schemas/sprint-09/async-job-ui.schema.json",
+  "title": "Async Job UI State Contract",
+  "description": "Maps Rust JobManager and Python worker states truthfully to UI progress, cancellation, and retry.",
+  "type": "object",
+  "required": ["jobId", "status", "indeterminate", "stage", "message", "canCancel", "canRetry"],
+  "properties": {
+    "jobId": { "type": ["string", "null"] },
+    "status": {
+      "type": "string",
+      "enum": ["IDLE", "QUEUED", "RUNNING", "COMPLETED", "FAILED", "CANCELLED", "REVIEW_REQUIRED"]
+    },
+    "progressPct": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Must be null when progress is indeterminate or queued without unit telemetry; never fabricated."
+    },
+    "indeterminate": { "type": "boolean" },
+    "stage": { "type": "string" },
+    "completedUnits": { "type": "integer", "minimum": 0 },
+    "totalUnits": { "type": "integer", "minimum": 0 },
+    "message": { "type": "string" },
+    "canceling": { "type": "boolean" },
+    "canCancel": { "type": "boolean" },
+    "canRetry": { "type": "boolean" },
+    "errorDetail": { "type": ["string", "null"] }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "indeterminate": { "const": true } } },
+      "then": { "properties": { "progressPct": { "const": null } } }
+    }
+  ]
+}

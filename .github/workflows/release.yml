@@ -108,17 +108,17 @@ jobs:
           awk '{print $2}' SHA256SUMS.txt | sort | diff - <(printf '%s\n' "$setup" "$portable" | sort)
           sha256sum --check SHA256SUMS.txt
           cat > release-notes.md <<'EOF'
-          ## Full Experiment Workbench · Windows 11 x64
+          ## Sprint 09 UI/UX Hardening & Accessibility · Windows 11 x64
 
-          Import study folders, ZIP and RAR, review participant visits and EEG32 timelines, export cleaned recordings and approved phases, and reuse compatible ONNX models offline.
+          Hardened desktop micro-interactions, truthful backend job progress/cancellation/retry UX, structured skeletons, WCAG 2.2 AA accessibility (keyboard navigation, focus traps, contrast, reduced-motion), virtualized data tables, session/route caching, and full offline experiment workflows.
 
           - **Offline portable ZIP** includes bundled Python and scientific dependencies. Extract it and run `Run-EEG-Workstation.bat`. Windows needs WebView2 x64.
           - **NSIS setup EXE** installs the app and Python worker sources. Provision the locked Python environment via `run-workstation.ps1` after installation.
           - **SHA256SUMS.txt** verifies both downloads.
 
-          Participant and timeline approval is required for phase analysis. This workstation is for research use.
+          Participant and timeline approval is required for phase analysis. This workstation is for research use only.
           EOF
           gh release create "$GITHUB_REF_NAME" "$setup" "$portable" SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
-            --title "EEG Research Workstation $GITHUB_REF_NAME — Full Experiment Workbench" \
+            --title "EEG Research Workstation $GITHUB_REF_NAME — Hardened Desktop Workstation" \
             --notes-file release-notes.md

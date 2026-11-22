@@ -1,7 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { UploadCloud } from 'lucide-react';
+import { useToast } from '../components/ToastProvider';
+import {
+  ActionButton,
+  ExportArtifactPanel,
+  InfoTooltip,
+  TableSkeleton,
+} from '../components/UiControls';
+import { JobProgress, PanelCard, QCNotice, SessionHeader } from '../components/WorkstationPrimitives';
 import { cancelJob, invokeBackend, isTauriRuntime, trackJobProgress } from '../lib/ipc';
-import { PanelCard, QCNotice, SessionHeader } from '../components/WorkstationPrimitives';
-import type { JobAccepted } from '../types/eeg';
+import type { ReportJobStateFn } from '../lib/workspaceCache';
+import type { JobAccepted, OperationStatus, RecentStudyItem } from '../types/eeg';
 
 interface ReviewRow {
   id: string;
@@ -39,8 +48,8 @@ interface BatchResult {
   records: { recording_id: string; participant_id: string; session_id: string; status: string; detail?: string }[];
 }
 
-const field = 'min-h-11 w-full rounded-lg border border-[#434754] bg-[#202229] px-3 text-sm text-[#F5F5F6]';
-const button = 'min-h-11 rounded-lg border border-[#434754] bg-[#202229] px-3 text-sm font-medium hover:bg-[#272A34] disabled:opacity-50';
+const field = 'min-h-11 w-full rounded-lg border border-[#434754] bg-[#202229] px-3 text-sm text-[#F5F5F6] placeholder:text-[#8E939E]';
+const button = 'ws-btn min-h-11 rounded-lg border border-[#434754] bg-[#202229] px-3 text-sm font-medium text-[#F5F5F6] hover:bg-[#272A34] active:bg-[#191B21] disabled:cursor-not-allowed disabled:opacity-50';
 const folderKey = (row: ReviewRow) => [row.source_name, row.folder.split('/')[0]].filter(Boolean).join(' / ');
 
 interface StudyOverview {
@@ -54,8 +63,21 @@ interface StudyOverview {
     unmatched: number; phases: string[]; reason?: string }[];
 }
 
-export function BatchScreen({ openResearch }: { openResearch?: (batch: string, sources: string[]) => void }) {
-  const [source, setSource] = useState('');
+const PAGE_SIZE = 25;
+
+export function BatchScreen({
+  openResearch,
+  initialSource,
+  onRecordRecentStudy,
+  reportJobState,
+}: {
+  openResearch?: (batch: string, sources: string[]) => void;
+  initialSource?: string;
+  onRecordRecentStudy?: (item: RecentStudyItem) => void;
+  reportJobState?: ReportJobStateFn;
+}) {
+  const { pushToast } = useToast();
+  const [source, setSource] = useState(initialSource ?? '');
   const [picked, setPicked] = useState<string[]>([]);
   const [review, setReview] = useState<BatchReview | null>(null);
   const [study, setStudy] = useState<StudyOverview | null>(null);
@@ -73,19 +95,52 @@ export function BatchScreen({ openResearch }: { openResearch?: (batch: string, s
   const [approved, setApproved] = useState(false);
   const [working, setWorking] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [measuringStudy, setMeasuringStudy] = useState(false);
   const [canceling, setCanceling] = useState(false);
   const [jobId, setJobId] = useState('');
+  const [jobStatus, setJobStatus] = useState<OperationStatus>('IDLE');
+  const [progressPct, setProgressPct] = useState<number | null>(null);
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
   const [result, setResult] = useState<BatchResult | null>(null);
+  const [lastRequest, setLastRequest] = useState<Record<string, unknown> | null>(null);
+
+  const [groupSearch, setGroupSearch] = useState('');
+  const [groupFilter, setGroupFilter] = useState<'all' | 'unresolved' | 'included' | 'excluded'>('all');
+  const [page, setPage] = useState(0);
+  const [showAllGroups, setShowAllGroups] = useState(false);
+  const [recordFilter, setRecordFilter] = useState<'all' | 'SUCCEEDED' | 'FAILED' | 'SKIPPED' | 'REUSED'>('all');
+  const [recordSearch, setRecordSearch] = useState('');
+  const [dragActive, setDragActive] = useState(false);
+
+  const inFlightRef = useRef(false);
   const desktop = isTauriRuntime();
   const busy = scanning || working;
 
-  const invalidateReview = () => { setReview(null); setStudy(null); setApproved(false); setResult(null); };
+  useEffect(() => {
+    if (initialSource && initialSource !== source) {
+      setSource(initialSource);
+      setPicked([]);
+      setReview(null);
+      setStudy(null);
+      setApproved(false);
+      setResult(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSource]);
+
+  const invalidateReview = () => {
+    setReview(null);
+    setStudy(null);
+    setApproved(false);
+    setResult(null);
+    setPage(0);
+  };
   const pick = (kind: 'folder' | 'sources' | 'labels') => invokeBackend<string[]>('pick_batch_paths', { kind });
   const showError = (err: unknown) => setError(err instanceof Error ? err.message : String(err));
 
   async function browseSource(kind: 'folder' | 'sources') {
+    if (inFlightRef.current) return;
     try {
       const paths = await pick(kind);
       if (!paths.length) return;
@@ -93,10 +148,14 @@ export function BatchScreen({ openResearch }: { openResearch?: (batch: string, s
       setPicked(combined);
       setSource(combined.length === 1 ? combined[0] : '');
       invalidateReview();
-    } catch (err) { showError(err); }
+    } catch (err) {
+      showError(err);
+    }
   }
 
   async function scan() {
+    if (inFlightRef.current || busy) return;
+    inFlightRef.current = true;
     setScanning(true);
     setError('');
     invalidateReview();
@@ -104,234 +163,973 @@ export function BatchScreen({ openResearch }: { openResearch?: (batch: string, s
       const sources = picked.length ? picked : [source.trim().replace(/^['"]|['"]$/g, '')];
       const inventory = await invokeBackend<BatchReview>('scan_batch_sources', { sources });
       setReview(inventory);
-      if (inventory.groups.length) await measureStudy(inventory);
-    } catch (err) { showError(err); }
-    finally { setScanning(false); }
+      if (inventory.groups.length) {
+        inFlightRef.current = false;
+        await measureStudy(inventory);
+      }
+    } catch (err) {
+      showError(err);
+    } finally {
+      setScanning(false);
+      inFlightRef.current = false;
+    }
   }
 
   function amend(groupId: string, values: Partial<ReviewRow>) {
-    setReview((current) => current && ({ ...current, groups: current.groups.map((row) =>
-      row.id === groupId ? { ...row, ...values } : row) }));
+    setReview((current) =>
+      current && {
+        ...current,
+        groups: current.groups.map((row) => (row.id === groupId ? { ...row, ...values } : row)),
+      },
+    );
     setApproved(false);
   }
 
   async function run(request: Record<string, unknown>) {
+    if (inFlightRef.current || working) return;
+    inFlightRef.current = true;
+    setLastRequest(request);
     setWorking(true);
     setCanceling(false);
     setError('');
     setResult(null);
+    setJobStatus('QUEUED');
+    setProgressPct(null);
     setProgress('Starting background worker…');
+    reportJobState?.('batch', {
+      jobId: 'pending',
+      route: 'batch',
+      label: 'Batch EEG',
+      status: 'QUEUED',
+      pct: null,
+      indeterminate: true,
+    });
     try {
       const accepted = await invokeBackend<JobAccepted>('start_batch_job', { request });
       setJobId(accepted.job_id);
-      const outcome = await trackJobProgress(accepted.job_id, (_, message) => setProgress(message)).promise;
-      setResult(outcome.result as unknown as BatchResult);
+      const outcome = await trackJobProgress(accepted.job_id, (pct, message, detail) => {
+        setProgressPct(pct);
+        setProgress(message);
+        const status = detail?.status ?? 'RUNNING';
+        setJobStatus(status);
+        reportJobState?.('batch', {
+          jobId: accepted.job_id,
+          route: 'batch',
+          label: 'Batch EEG',
+          status,
+          pct,
+          indeterminate: detail?.indeterminate,
+        });
+      }).promise;
+      const res = outcome.result as unknown as BatchResult;
+      setResult(res);
+      setJobStatus('COMPLETED');
       setProgress('');
+      setProgressPct(null);
+      if (res?.path) {
+        onRecordRecentStudy?.({
+          path: res.path,
+          kind: 'batch',
+          label: res.path.split(/[\\/]/).pop() || res.path,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      pushToast({
+        tone: res.failed > 0 ? 'warning' : 'success',
+        title: `Batch ${res.state.replaceAll('_', ' ')}`,
+        detail: `Batch outputs saved (${res.succeeded} ok, ${res.failed} err, ${res.reused} cached).`,
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      setProgress(/cancel/i.test(message) ? 'Batch canceled. Resume from its saved output folder.' : '');
-      if (!/cancel/i.test(message)) showError(err);
+      if (/cancel/i.test(message)) {
+        setJobStatus('CANCELLED');
+        setProgress('Batch canceled. Resume from its saved output folder.');
+      } else {
+        setJobStatus('FAILED');
+        setProgress('');
+        showError(err);
+      }
     } finally {
+      reportJobState?.('batch', null);
       setJobId('');
       setCanceling(false);
       setWorking(false);
+      inFlightRef.current = false;
     }
   }
 
   async function measureStudy(inventory = review) {
-    if (!inventory) return;
-    setWorking(true); setCanceling(false); setError(''); setProgress('Reading research sources…');
+    if (!inventory || inFlightRef.current) return;
+    inFlightRef.current = true;
+    setWorking(true);
+    setMeasuringStudy(true);
+    setCanceling(false);
+    setError('');
+    setJobStatus('QUEUED');
+    setProgressPct(null);
+    setProgress('Reading research sources…');
     try {
-      const job = await invokeBackend<JobAccepted>('start_research_job', { request: { action: 'experiment_overview', sources: inventory.sources } });
+      const job = await invokeBackend<JobAccepted>('start_research_job', {
+        request: { action: 'experiment_overview', sources: inventory.sources },
+      });
       setJobId(job.job_id);
-      const response = await trackJobProgress(job.job_id, (_, message) => setProgress(message)).promise;
+      const response = await trackJobProgress(job.job_id, (pct, message, detail) => {
+        setProgressPct(pct);
+        setProgress(message);
+        setJobStatus(detail?.status ?? 'RUNNING');
+      }).promise;
       const value = response.result as unknown as StudyOverview;
       if (value.signature !== inventory.signature) throw new Error('The source inventory changed. Scan it again.');
       setStudy(value);
-    } catch (err) { showError(err); }
-    finally { setWorking(false); setJobId(''); setProgress(''); setCanceling(false); }
+      setJobStatus('COMPLETED');
+    } catch (err) {
+      setJobStatus('FAILED');
+      showError(err);
+    } finally {
+      setWorking(false);
+      setMeasuringStudy(false);
+      setJobId('');
+      setProgress('');
+      setProgressPct(null);
+      setCanceling(false);
+      inFlightRef.current = false;
+    }
   }
 
   async function browseRunFolder(resume: boolean) {
+    if (inFlightRef.current) return;
     try {
       const [folder] = await pick('folder');
       if (!folder) return;
       if (resume) await run({ resume: folder });
-      else { setOutput(folder); setApproved(false); }
-    } catch (err) { showError(err); }
+      else {
+        setOutput(folder);
+        setApproved(false);
+      }
+    } catch (err) {
+      showError(err);
+    }
   }
 
-  const ready = Boolean(review?.groups.some((row) => !row.excluded) && review.groups.every((row) =>
-    /^[a-z0-9][a-z0-9_-]{0,31}$/i.test(row.participant) && (row.excluded || (row.selected &&
-      ((!row.study_group && !row.visit) || (/^[a-z0-9][a-z0-9_-]{0,31}$/.test(row.study_group ?? '') && row.visit))))))
-    && Boolean(output && approved) && Number(seconds) >= 1 && Number(seconds) <= 30
-    && Number(overlap) >= 0 && Number(overlap) <= 75 && (design !== 'one_sample_t' || reference !== '');
+  const unresolvedCount = review?.groups.filter((row) => !row.excluded && !row.selected).length ?? 0;
+  const invalidParticipantCount =
+    review?.groups.filter((row) => !/^[a-z0-9][a-z0-9_-]{0,31}$/i.test(row.participant)).length ?? 0;
+  const invalidGroupPairCount =
+    review?.groups.filter(
+      (row) =>
+        !row.excluded &&
+        Boolean(row.study_group || row.visit) &&
+        !(/^[a-z0-9][a-z0-9_-]{0,31}$/.test(row.study_group ?? '') && Boolean(row.visit)),
+    ).length ?? 0;
+  const includedCount = review?.groups.filter((row) => !row.excluded).length ?? 0;
+  const secondsNum = Number(seconds);
+  const overlapNum = Number(overlap);
+  const boundsValid = secondsNum >= 1 && secondsNum <= 30 && overlapNum >= 0 && overlapNum <= 75;
+  const refValid = design !== 'one_sample_t' || reference.trim() !== '';
+
+  const blockers: string[] = [];
+  if (includedCount === 0) blockers.push('Include at least 1 recording');
+  if (unresolvedCount > 0) blockers.push(`${unresolvedCount} unresolved EDF/BDF pair(s)`);
+  if (invalidParticipantCount > 0) blockers.push(`${invalidParticipantCount} invalid participant pseudonym(s)`);
+  if (invalidGroupPairCount > 0) blockers.push(`${invalidGroupPairCount} incomplete study group/visit pair(s)`);
+  if (!output.trim()) blockers.push('Select an output folder');
+  if (!boundsValid) blockers.push('Epoch duration (1–30s) or overlap (0–75%) out of bounds');
+  if (!refValid) blockers.push('Reference mean required for one-sample t-test');
+  if (!approved) blockers.push('Confirm approval checkbox');
+
+  const ready = blockers.length === 0;
 
   const start = () => {
-    if (!ready || !review || busy) return;
-    void run({ sources: review.sources, signature: review.signature, output, preset, labels_path: labels,
-      selections: review.groups.map(({ id, participant, selected, excluded, study_group, visit }) =>
-        ({ id, participant, selected, excluded, study_group, visit })),
-      epoch_duration_s: Number(seconds), epoch_overlap: Number(overlap) / 100,
-      statistics: { design, feature, reference_mean: Number(reference) } });
+    if (!ready || !review || busy || inFlightRef.current) return;
+    void run({
+      sources: review.sources,
+      signature: review.signature,
+      output,
+      preset,
+      labels_path: labels,
+      selections: review.groups.map(({ id, participant, selected, excluded, study_group, visit }) => ({
+        id,
+        participant,
+        selected,
+        excluded,
+        study_group,
+        visit,
+      })),
+      epoch_duration_s: secondsNum,
+      epoch_overlap: overlapNum / 100,
+      statistics: { design, feature, reference_mean: Number(reference) },
+    });
   };
 
   const open = (report: boolean) => {
     if (result) void invokeBackend('open_batch_result', { folder: result.path, report }).catch(showError);
   };
 
+  const filteredGroups = useMemo(() => {
+    const groups = review?.groups ?? [];
+    const q = groupSearch.trim().toLowerCase();
+    return groups.filter((row) => {
+      if (groupFilter === 'unresolved' && (row.excluded || Boolean(row.selected))) return false;
+      if (groupFilter === 'included' && row.excluded) return false;
+      if (groupFilter === 'excluded' && !row.excluded) return false;
+      if (!q) return true;
+      return (
+        row.id.toLowerCase().includes(q) ||
+        row.participant.toLowerCase().includes(q) ||
+        row.folder.toLowerCase().includes(q) ||
+        row.stem.toLowerCase().includes(q) ||
+        (row.study_group ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [review?.groups, groupSearch, groupFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredGroups.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages - 1);
+  const displayedGroups = showAllGroups
+    ? filteredGroups
+    : filteredGroups.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+
+  const filteredRecords = useMemo(() => {
+    const records = result?.records ?? [];
+    const q = recordSearch.trim().toLowerCase();
+    return records.filter((row) => {
+      if (recordFilter !== 'all' && row.status !== recordFilter) return false;
+      if (!q) return true;
+      return (
+        row.participant_id.toLowerCase().includes(q) ||
+        row.recording_id.toLowerCase().includes(q) ||
+        (row.detail ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [result?.records, recordFilter, recordSearch]);
+
   return (
     <div className="space-y-4">
-      <SessionHeader title="Batch EEG" subtitle="Review local recordings and process each acquisition independently."
-        secondaryActions={[{ label: 'Resume saved batch', disabled: !desktop || busy, onClick: () => { void browseRunFolder(true); } }]} />
-      {!desktop && <p role="status">Open the Windows app to scan and run a batch.</p>}
-      {error && <QCNotice tone="error" title="Batch action failed" detail={error} />}
-      <PanelCard title="Source folders and archives">
-        <div className="flex flex-wrap items-end gap-2">
-          <label className="min-w-0 basis-full text-sm lg:flex-1">
-            Local source path
-            <input className={field} value={source} disabled={busy} placeholder="Folder, ZIP, RAR, or EEG file"
-              onChange={(event) => { setSource(event.target.value); setPicked([]); invalidateReview(); }} />
-          </label>
-          <button className={button} type="button" disabled={!desktop || busy} onClick={() => { void browseSource('sources'); }}>Browse recordings or archive</button>
-          <button className={button} type="button" disabled={!desktop || busy} onClick={() => { void browseSource('folder'); }}>Browse folder</button>
-          <button className={button} type="button" disabled={!desktop || busy || (!source.trim() && !picked.length)} onClick={() => { void scan(); }}>Scan sources</button>
+      <SessionHeader
+        title="Batch EEG"
+        subtitle="Review local recordings and process each acquisition independently."
+        statusBadge={
+          working
+            ? { label: jobStatus, tone: 'warning' }
+            : result
+              ? { label: result.state.replaceAll('_', ' '), tone: result.failed > 0 ? 'warning' : 'success' }
+              : undefined
+        }
+        secondaryActions={[
+          {
+            label: 'Resume saved batch',
+            disabled: !desktop || busy,
+            onClick: () => { void browseRunFolder(true); },
+          },
+        ]}
+      />
+      {!desktop && <p role="status" className="text-sm text-[#A5A8B1]">Open the Windows app to scan and run a batch.</p>}
+      {error && (
+        <QCNotice
+          tone="error"
+          title="Batch action failed"
+          detail={error}
+          actionLabel={lastRequest && !busy ? 'Retry Batch' : undefined}
+          onAction={lastRequest && !busy ? () => { void run(lastRequest); } : undefined}
+        />
+      )}
+      {jobStatus === 'CANCELLED' && !working && (
+        <QCNotice
+          tone="warning"
+          title="Batch canceled"
+          detail="Worker stopped cleanly. Resume from the saved output folder or retry."
+          actionLabel={lastRequest && !busy ? 'Retry Batch' : undefined}
+          onAction={lastRequest && !busy ? () => { void run(lastRequest); } : undefined}
+        />
+      )}
+
+      <PanelCard
+        title="Source folders and archives"
+        subtitle="Drag and drop a folder, ZIP, RAR, or EEG file, or browse locally."
+      >
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!busy) setDragActive(true);
+          }}
+          onDragLeave={() => setDragActive(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragActive(false);
+            if (busy) return;
+            const files = Array.from(e.dataTransfer?.files ?? []) as Array<File & { path?: string }>;
+            const paths = files.map((f) => f.path).filter((p): p is string => Boolean(p));
+            if (paths.length) {
+              setPicked(paths);
+              setSource(paths.length === 1 ? paths[0] : '');
+              invalidateReview();
+            } else {
+              const textPath = e.dataTransfer?.getData('text/plain')?.trim();
+              if (textPath) {
+                setSource(textPath);
+                setPicked([]);
+                invalidateReview();
+              }
+            }
+          }}
+          className={`ws-btn rounded-xl border border-dashed p-3 ${
+            dragActive ? 'border-[#E5484D] bg-[#302024]/40' : 'border-transparent p-0'
+          }`}
+        >
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="min-w-0 basis-full text-sm text-[#A5A8B1] lg:flex-1">
+              <span className="inline-flex items-center gap-1.5">
+                <UploadCloud className="h-3.5 w-3.5 text-[#E5484D]" aria-hidden="true" />
+                Local source path
+              </span>
+              <input
+                className={`${field} mt-1`}
+                value={source}
+                disabled={busy}
+                placeholder="Folder, ZIP, RAR, or EEG file"
+                onChange={(event) => {
+                  setSource(event.target.value);
+                  setPicked([]);
+                  invalidateReview();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && desktop && !busy && (source.trim() || picked.length)) {
+                    void scan();
+                  }
+                }}
+              />
+            </label>
+            <button className={button} type="button" disabled={!desktop || busy} onClick={() => { void browseSource('sources'); }}>
+              Browse recordings or archive
+            </button>
+            <button className={button} type="button" disabled={!desktop || busy} onClick={() => { void browseSource('folder'); }}>
+              Browse folder
+            </button>
+            <ActionButton
+              variant="primary"
+              loading={scanning}
+              loadingLabel="Scanning..."
+              disabled={!desktop || busy || (!source.trim() && !picked.length)}
+              onClick={() => { void scan(); }}
+              className="min-h-11"
+            >
+              Scan sources
+            </ActionButton>
+          </div>
+          {picked.length > 1 && (
+            <div className="mt-2 flex items-center gap-2 text-sm">
+              <p className="text-[#A5A8B1]">{picked.length} local sources selected.</p>
+              <button
+                type="button"
+                className={button}
+                disabled={busy}
+                onClick={() => {
+                  setPicked([]);
+                  setSource('');
+                  invalidateReview();
+                }}
+              >
+                Clear selected sources
+              </button>
+            </div>
+          )}
+          {scanning && (
+            <div className="mt-3 space-y-2" role="status">
+              <p className="text-sm text-[#A5A8B1]">Reading source inventory…</p>
+              <TableSkeleton rows={3} />
+            </div>
+          )}
         </div>
-        {picked.length > 1 && <div className="mt-2 flex items-center gap-2 text-sm">
-          <p>{picked.length} local sources selected.</p>
-          <button type="button" className={button} disabled={busy} onClick={() => {
-            setPicked([]); setSource(''); invalidateReview();
-          }}>Clear selected sources</button></div>}
-        {scanning && <p className="mt-2" role="status">Reading source inventory…</p>}
       </PanelCard>
 
-      {review && <PanelCard title="Review recording sources" subtitle={`${review.member_count} files · ${(review.expanded_bytes / 1024 ** 2).toFixed(1)} MiB declared · ${review.groups.length} acquisitions`}>
-        {Object.entries(review.ignored).map(([type, count]) => <p key={type} className="text-sm text-[#A5A8B1]">{count} {type.replaceAll('_', ' ')} entries skipped.</p>)}
-        {!review.groups.length && <p role="status">No supported recordings found. Select a folder or archive containing EDF, BDF or FIF recordings.</p>}
-        {review.groups.some((row) => row.alternatives.length > 1) && (
+      {(working || progress) && (
+        <JobProgress
+          title={measuringStudy ? 'Measuring Research Overview' : 'Running Batch EEG Pipeline'}
+          activeStep={canceling ? 'Waiting for cancellation…' : progress || 'Processing recordings…'}
+          progressPct={progressPct}
+          indeterminate={progressPct === null}
+          status={jobStatus}
+          jobId={jobId || undefined}
+          canceling={canceling}
+          cancelDisabled={!jobId || canceling}
+          onCancel={
+            working
+              ? () => {
+                  setCanceling(true);
+                  void cancelJob(jobId).catch((err: unknown) => {
+                    showError(err);
+                    setCanceling(false);
+                  });
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {review && (
+        <PanelCard
+          title="Review recording sources"
+          subtitle={`${review.member_count} files · ${(review.expanded_bytes / 1024 ** 2).toFixed(1)} MiB declared · ${review.groups.length} acquisitions`}
+          rightSlot={
+            <InfoTooltip
+              label="Batch disambiguation policy"
+              content="Duplicate EDF/BDF pairs for the same acquisition require selecting one authoritative source before batch processing."
+            />
+          }
+        >
+          {Object.entries(review.ignored).map(([type, count]) => (
+            <p key={type} className="text-sm text-[#A5A8B1]">
+              {count} {type.replaceAll('_', ' ')} entries skipped.
+            </p>
+          ))}
+          {!review.groups.length && (
+            <p role="status" className="text-sm text-[#A5A8B1]">
+              No supported recordings found. Select a folder or archive containing EDF, BDF or FIF recordings.
+            </p>
+          )}
+          {review.groups.some((row) => row.alternatives.length > 1) && (
+            <div className="my-3 flex flex-wrap gap-2">
+              {['BDF', 'EDF'].map((ext) => (
+                <button
+                  key={ext}
+                  type="button"
+                  className={button}
+                  disabled={busy}
+                  onClick={() => {
+                    setReview({
+                      ...review,
+                      groups: review.groups.map((row) => {
+                        const matching = row.alternatives.filter((entry) =>
+                          entry.path.toUpperCase().endsWith(`.${ext}`),
+                        );
+                        return !row.selected && matching.length === 1 ? { ...row, selected: matching[0].ref } : row;
+                      }),
+                    });
+                    setApproved(false);
+                  }}
+                >
+                  Choose {ext} for unresolved pairs
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="grid gap-2 pb-3">
+            <ActionButton
+              variant="secondary"
+              size="sm"
+              loading={measuringStudy}
+              loadingLabel="Measuring..."
+              disabled={busy}
+              onClick={() => { void measureStudy(); }}
+              className="justify-self-start"
+            >
+              Measure research overview
+            </ActionButton>
+            {study && (
+              <div className="grid gap-2 rounded-lg border border-[#30333C] bg-[#111216] p-3 text-sm">
+                <p className="font-medium text-[#45B692]">
+                  {study.validated_recordings} / {study.recordings.length} valid recording headers · {study.channels.length} EEG channel labels · {(study.duration_s / 60).toFixed(1)} acquisition minutes
+                </p>
+                <p className="break-words text-[#A5A8B1]">
+                  {Object.entries(study.source_folders)
+                    .map(([name, count]) => name + ' · ' + count)
+                    .join(' | ')}
+                </p>
+                <ul className="divide-y divide-[#30333C]">
+                  {study.workbooks.map((book) => (
+                    <li className="break-words py-2 text-[#F5F5F6]" key={book.name}>
+                      {book.name} · {book.worksheets} sheets · {book.interval_rows} remark rows · {book.unique_candidates} unique candidates · {book.ambiguous} ambiguous · {book.unmatched} unmatched
+                      {book.reason && <p className="text-xs text-[#E0AF5A]">{book.reason}</p>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <p className="text-sm text-[#A5A8B1]">
+              To establish a pair, enter the same participant pseudonym and study group for each reviewed pre/post recording.
+            </p>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="grid gap-1 text-sm text-[#A5A8B1]">
+                Source folder
+                <select className={field} disabled={busy} value={scopeFolder} onChange={(e) => setScopeFolder(e.target.value)}>
+                  <option value="">Choose a folder</option>
+                  {[...new Set(review.groups.map(folderKey))].map((key) => (
+                    <option value={key} key={key}>
+                      {key}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="grid gap-1 text-sm text-[#A5A8B1]">
+                Folder study group
+                <input className={field} disabled={busy} value={scopeGroup} onChange={(e) => setScopeGroup(e.target.value)} />
+              </label>
+              <label className="grid gap-1 text-sm text-[#A5A8B1]">
+                Folder visit
+                <select className={field} disabled={busy} value={scopeVisit} onChange={(e) => setScopeVisit(e.target.value as ReviewRow['visit'])}>
+                  <option value="">Choose visit</option>
+                  <option value="pre">Pre</option>
+                  <option value="post">Post</option>
+                </select>
+              </label>
+              <button
+                type="button"
+                className={button}
+                disabled={busy || !scopeFolder || !scopeVisit || !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(scopeGroup)}
+                onClick={() => {
+                  setReview((current) =>
+                    current && {
+                      ...current,
+                      groups: current.groups.map((row) =>
+                        folderKey(row) === scopeFolder && !row.excluded
+                          ? { ...row, study_group: scopeGroup, visit: scopeVisit }
+                          : row,
+                      ),
+                    },
+                  );
+                  setApproved(false);
+                }}
+              >
+                Assign group and visit to folder
+              </button>
+            </div>
+          </div>
+
+          {review.groups.length > 0 && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-y border-[#30333C] py-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: `All (${review.groups.length})` },
+                    { id: 'unresolved', label: `Unresolved pairs (${unresolvedCount})` },
+                    { id: 'included', label: `Included (${includedCount})` },
+                    { id: 'excluded', label: `Excluded (${review.groups.length - includedCount})` },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={groupFilter === tab.id}
+                    onClick={() => {
+                      setGroupFilter(tab.id);
+                      setPage(0);
+                    }}
+                    className={`ws-btn min-h-8 rounded-md border px-2.5 font-medium ${
+                      groupFilter === tab.id
+                        ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
+                        : 'border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:text-[#F5F5F6]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <input
+                aria-label="Filter acquisitions"
+                value={groupSearch}
+                onChange={(e) => {
+                  setGroupSearch(e.target.value);
+                  setPage(0);
+                }}
+                placeholder="Search participant, folder, stem..."
+                className="h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-xs text-[#F5F5F6] placeholder:text-[#8E939E]"
+              />
+            </div>
+          )}
+
+          {filteredGroups.length === 0 && review.groups.length > 0 ? (
+            <div className="flex items-center justify-between rounded-lg border border-[#30333C] bg-[#111216] p-3 text-sm">
+              <span className="text-[#A5A8B1]">No acquisitions match the current filter.</span>
+              <ActionButton
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setGroupFilter('all');
+                  setGroupSearch('');
+                }}
+              >
+                Reset Filter
+              </ActionButton>
+            </div>
+          ) : (
+            <ul className="divide-y divide-[#30333C]">
+              {displayedGroups.map((row) => (
+                <li
+                  key={row.id}
+                  className="grid items-end gap-2 py-3 text-sm md:grid-cols-[minmax(0,1fr)_minmax(0,10rem)_minmax(0,2fr)_auto]"
+                >
+                  <p className="break-all">
+                    {row.id} · {row.source_name && `${row.source_name} · `}
+                    {row.folder} · {row.stem}
+                  </p>
+                  <label>
+                    Participant
+                    <input
+                      className={field}
+                      disabled={busy}
+                      value={row.participant}
+                      onChange={(e) => amend(row.id, { participant: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    Recording source
+                    <select
+                      className={field}
+                      disabled={busy || row.excluded}
+                      value={row.selected ?? ''}
+                      onChange={(e) => amend(row.id, { selected: e.target.value || null })}
+                    >
+                      <option value="">Choose one source</option>
+                      {row.alternatives.map((entry) => (
+                        <option key={entry.ref} value={entry.ref}>
+                          {entry.path}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex min-h-11 items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(row.excluded)}
+                      disabled={busy}
+                      onChange={(e) => amend(row.id, { excluded: e.target.checked })}
+                    />
+                    Exclude
+                  </label>
+                  <label>
+                    Study group
+                    <input
+                      className={field}
+                      disabled={busy || row.excluded}
+                      value={row.study_group ?? ''}
+                      onChange={(e) => amend(row.id, { study_group: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    Measurement visit
+                    <select
+                      className={field}
+                      disabled={busy || row.excluded}
+                      value={row.visit ?? ''}
+                      onChange={(e) => amend(row.id, { visit: e.target.value as ReviewRow['visit'] })}
+                    >
+                      <option value="">Unassigned</option>
+                      <option value="pre">Pre</option>
+                      <option value="post">Post</option>
+                    </select>
+                  </label>
+                  {study?.recordings
+                    .filter((recording) => recording.recording_id === row.id)
+                    .map((recording) => (
+                      <p key={recording.recording_id} className="break-words text-xs text-[#A5A8B1]">
+                        {recording.reason ??
+                          [recording.channels?.length + ' ch', recording.sfreq_hz + ' Hz', recording.duration_s?.toFixed(1) + ' s'].join(' · ')}
+                      </p>
+                    ))}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {filteredGroups.length > PAGE_SIZE && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#30333C] pt-3 text-xs text-[#A5A8B1]">
+              <span className="tnum">
+                {showAllGroups
+                  ? `Showing all ${filteredGroups.length} acquisitions`
+                  : `Page ${safePage + 1} of ${totalPages} (${filteredGroups.length} acquisitions)`}
+              </span>
+              <div className="flex items-center gap-2">
+                {!showAllGroups && (
+                  <>
+                    <ActionButton
+                      variant="secondary"
+                      size="sm"
+                      disabled={safePage === 0}
+                      onClick={() => setPage((p) => Math.max(0, p - 1))}
+                    >
+                      Previous
+                    </ActionButton>
+                    <ActionButton
+                      variant="secondary"
+                      size="sm"
+                      disabled={safePage + 1 >= totalPages}
+                      onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+                    >
+                      Next
+                    </ActionButton>
+                  </>
+                )}
+                <ActionButton
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setShowAllGroups((v) => !v)}
+                >
+                  {showAllGroups ? 'Paginate (25/page)' : 'Show all'}
+                </ActionButton>
+              </div>
+            </div>
+          )}
+        </PanelCard>
+      )}
+
+      {review && review.groups.length > 0 && (
+        <PanelCard title="Output and processing">
+          <fieldset disabled={busy} className="space-y-3">
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="min-w-0 basis-full text-sm lg:flex-1">
+                Output folder
+                <input
+                  className={field}
+                  value={output}
+                  onChange={(e) => {
+                    setOutput(e.target.value);
+                    setApproved(false);
+                  }}
+                />
+              </label>
+              <button type="button" className={button} onClick={() => { void browseRunFolder(false); }}>
+                Choose output folder
+              </button>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <label>
+                Cleaning preset
+                <select
+                  className={field}
+                  value={preset}
+                  onChange={(e) => {
+                    setPreset(e.target.value);
+                    setApproved(false);
+                  }}
+                >
+                  <option value="research">Research default</option>
+                  <option value="strict">Strict amplitude QC</option>
+                </select>
+              </label>
+              <label>
+                Epoch duration (seconds)
+                <input
+                  className={field}
+                  type="number"
+                  min="1"
+                  max="30"
+                  value={seconds}
+                  onChange={(e) => {
+                    setSeconds(e.target.value);
+                    setApproved(false);
+                  }}
+                />
+              </label>
+              <label>
+                Epoch overlap (%)
+                <input
+                  className={field}
+                  type="number"
+                  min="0"
+                  max="75"
+                  value={overlap}
+                  onChange={(e) => {
+                    setOverlap(e.target.value);
+                    setApproved(false);
+                  }}
+                />
+              </label>
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="min-w-0 basis-full text-sm lg:flex-1">
+                Verified condition mapping (CSV/XLSX, optional)
+                <input
+                  className={field}
+                  value={labels}
+                  onChange={(e) => {
+                    setLabels(e.target.value);
+                    setApproved(false);
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                className={button}
+                onClick={() => {
+                  void pick('labels')
+                    .then(([path]) => {
+                      if (path) {
+                        setLabels(path);
+                        setApproved(false);
+                      }
+                    })
+                    .catch(showError);
+                }}
+              >
+                Browse mapping
+              </button>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <label>
+                Study test
+                <select
+                  className={field}
+                  value={design}
+                  onChange={(e) => {
+                    setDesign(e.target.value);
+                    setApproved(false);
+                  }}
+                >
+                  <option value="">Descriptives and correlations</option>
+                  <option value="one_sample_t">One-sample t-test</option>
+                  <option value="welch_t">Welch independent t-test</option>
+                  <option value="paired_t">Paired t-test</option>
+                  <option value="one_way_anova">One-way ANOVA</option>
+                  <option value="welch_anova">Welch ANOVA</option>
+                  <option value="rm_anova">Repeated-measures ANOVA</option>
+                </select>
+              </label>
+              {design && (
+                <label>
+                  Feature
+                  <select
+                    className={field}
+                    value={feature}
+                    onChange={(e) => {
+                      setFeature(e.target.value);
+                      setApproved(false);
+                    }}
+                  >
+                    <option value="rms_uv">RMS</option>
+                    <option value="mean_uv">Mean amplitude</option>
+                    <option value="alpha_abs_uv2">Alpha power</option>
+                  </select>
+                </label>
+              )}
+              {design === 'one_sample_t' && (
+                <label>
+                  Reference mean
+                  <input
+                    className={field}
+                    type="number"
+                    step="any"
+                    value={reference}
+                    onChange={(e) => {
+                      setReference(e.target.value);
+                      setApproved(false);
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+
+            {blockers.length > 0 && (
+              <div className="rounded-lg border border-[#E0AF5A]/40 bg-[#2E2618]/50 px-3 py-2 text-xs text-[#E0AF5A]">
+                <strong>Approval requirements remaining:</strong> {blockers.join(' · ')}
+              </div>
+            )}
+
+            <label className="flex min-h-11 cursor-pointer items-center gap-2">
+              <input type="checkbox" checked={approved} onChange={(e) => setApproved(e.target.checked)} />
+              Approve participant mappings, sources and processing settings
+            </label>
+            <ActionButton
+              variant="primary"
+              loading={working && !measuringStudy}
+              loadingLabel="Running batch..."
+              disabled={!ready || busy}
+              disabledReason={blockers[0]}
+              onClick={start}
+              className="min-h-11"
+            >
+              Run approved batch
+            </ActionButton>
+          </fieldset>
+        </PanelCard>
+      )}
+
+      {result && (
+        <PanelCard
+          title={result.state.replaceAll('_', ' ')}
+          subtitle={`${result.succeeded} succeeded · ${result.failed} failed · ${result.skipped} skipped · ${result.reused} reused · ${result.elapsed_s} s`}
+        >
+          <ExportArtifactPanel
+            title="Batch Output Directory"
+            paths={[{ label: 'Batch Output Root', path: result.path }]}
+          />
           <div className="my-3 flex flex-wrap gap-2">
-            {['BDF', 'EDF'].map((ext) => <button key={ext} type="button" className={button} disabled={busy} onClick={() => {
-              setReview({ ...review, groups: review.groups.map((row) => {
-                const matching = row.alternatives.filter((entry) => entry.path.toUpperCase().endsWith(`.${ext}`));
-                return !row.selected && matching.length === 1 ? { ...row, selected: matching[0].ref } : row;
-              }) });
-              setApproved(false);
-            }}>Choose {ext} for unresolved pairs</button>)}
+            <button className={button} type="button" onClick={() => open(false)}>
+              Open output folder
+            </button>
+            <button className={button} type="button" onClick={() => open(true)}>
+              Open batch report
+            </button>
+            {openResearch && result.succeeded > 0 && (
+              <ActionButton
+                variant="primary"
+                onClick={() => openResearch(result.path, review?.sources ?? [])}
+                className="min-h-11"
+              >
+                Continue to Research Workbench
+              </ActionButton>
+            )}
           </div>
-        )}
-        <div className="grid gap-2 pb-3">
-          <button className={button + ' justify-self-start'} disabled={busy} onClick={() => { void measureStudy(); }}>Measure research overview</button>
-          {study && <div className="grid gap-2 text-sm">
-            <p>{study.validated_recordings} / {study.recordings.length} valid recording headers · {study.channels.length} EEG channel labels · {(study.duration_s / 60).toFixed(1)} acquisition minutes</p>
-            <p className="break-words">{Object.entries(study.source_folders).map(([name, count]) => name + ' · ' + count).join(' | ')}</p>
-            <ul className="divide-y divide-[#30333C]">{study.workbooks.map((book) => <li className="break-words py-2" key={book.name}>
-              {book.name} · {book.worksheets} sheets · {book.interval_rows} remark rows · {book.unique_candidates} unique candidates · {book.ambiguous} ambiguous · {book.unmatched} unmatched
-              {book.reason && <p>{book.reason}</p>}
-            </li>)}</ul>
-          </div>}
-          <p className="text-sm text-[#A5A8B1]">To establish a pair, enter the same participant pseudonym and study group for each reviewed pre/post recording.</p>
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="grid gap-1 text-sm">Source folder<select className={field} disabled={busy} value={scopeFolder} onChange={(e) => setScopeFolder(e.target.value)}>
-              <option value="">Choose a folder</option>{[...new Set(review.groups.map(folderKey))].map((key) => <option value={key} key={key}>{key}</option>)}
-            </select></label>
-            <label className="grid gap-1 text-sm">Folder study group<input className={field} disabled={busy} value={scopeGroup} onChange={(e) => setScopeGroup(e.target.value)} /></label>
-            <label className="grid gap-1 text-sm">Folder visit<select className={field} disabled={busy} value={scopeVisit} onChange={(e) => setScopeVisit(e.target.value as ReviewRow['visit'])}>
-              <option value="">Choose visit</option><option value="pre">Pre</option><option value="post">Post</option>
-            </select></label>
-            <button className={button} disabled={busy || !scopeFolder || !scopeVisit || !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(scopeGroup)}
-              onClick={() => {
-                setReview((current) => current && ({ ...current, groups: current.groups.map((row) =>
-                  folderKey(row) === scopeFolder && !row.excluded ? { ...row, study_group: scopeGroup, visit: scopeVisit } : row) }));
-                setApproved(false);
-              }}>Assign group and visit to folder</button>
-          </div>
-        </div>
-        <ul className="divide-y divide-[#30333C]">
-          {review.groups.map((row) => <li key={row.id} className="grid items-end gap-2 py-3 text-sm md:grid-cols-[minmax(0,1fr)_minmax(0,10rem)_minmax(0,2fr)_auto]">
-            <p className="break-all">{row.id} · {row.source_name && `${row.source_name} · `}{row.folder} · {row.stem}</p>
-            <label>Participant<input className={field} disabled={busy} value={row.participant} onChange={(e) => amend(row.id, { participant: e.target.value })} /></label>
-            <label>Recording source<select className={field} disabled={busy || row.excluded} value={row.selected ?? ''}
-              onChange={(e) => amend(row.id, { selected: e.target.value || null })}>
-              <option value="">Choose one source</option>
-              {row.alternatives.map((entry) => <option key={entry.ref} value={entry.ref}>{entry.path}</option>)}
-            </select></label>
-            <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={Boolean(row.excluded)} disabled={busy}
-              onChange={(e) => amend(row.id, { excluded: e.target.checked })} />Exclude</label>
-            <label>Study group<input className={field} disabled={busy || row.excluded} value={row.study_group ?? ''}
-              onChange={(e) => amend(row.id, { study_group: e.target.value })} /></label>
-            <label>Measurement visit<select className={field} disabled={busy || row.excluded} value={row.visit ?? ''}
-              onChange={(e) => amend(row.id, { visit: e.target.value as ReviewRow['visit'] })}>
-              <option value="">Unassigned</option><option value="pre">Pre</option><option value="post">Post</option>
-            </select></label>
-            {study?.recordings.filter((recording) => recording.recording_id === row.id).map((recording) =>
-              <p key={recording.recording_id} className="break-words">{recording.reason ??
-                [recording.channels?.length + ' ch', recording.sfreq_hz + ' Hz', recording.duration_s?.toFixed(1) + ' s'].join(' · ')}</p>)}
-          </li>)}
-        </ul>
-      </PanelCard>}
+          {result.statistics && (
+            <p className="text-sm">
+              Study tests {result.statistics.status.replaceAll('_', ' ')}. {result.statistics.reason}
+            </p>
+          )}
+          {result.cross_participant_waveform && (
+            <p className="text-sm">
+              Cross-participant waveform correlation {result.cross_participant_waveform.status.replaceAll('_', ' ')}.{' '}
+              {result.cross_participant_waveform.reason}
+            </p>
+          )}
+          {result.supervised_ml && (
+            <p className="text-sm">
+              Supervised ML {result.supervised_ml.status.replaceAll('_', ' ')}. {result.supervised_ml.reason}
+            </p>
+          )}
 
-      {review && review.groups.length > 0 && <PanelCard title="Output and processing">
-        <fieldset disabled={busy} className="space-y-3">
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="min-w-0 basis-full text-sm lg:flex-1">Output folder
-              <input className={field} value={output} onChange={(e) => { setOutput(e.target.value); setApproved(false); }} />
-            </label>
-            <button type="button" className={button} onClick={() => { void browseRunFolder(false); }}>Choose output folder</button>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-3">
-            <label>Cleaning preset<select className={field} value={preset} onChange={(e) => { setPreset(e.target.value); setApproved(false); }}>
-              <option value="research">Research default</option><option value="strict">Strict amplitude QC</option>
-            </select></label>
-            <label>Epoch duration (seconds)<input className={field} type="number" min="1" max="30" value={seconds} onChange={(e) => { setSeconds(e.target.value); setApproved(false); }} /></label>
-            <label>Epoch overlap (%)<input className={field} type="number" min="0" max="75" value={overlap} onChange={(e) => { setOverlap(e.target.value); setApproved(false); }} /></label>
-          </div>
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="min-w-0 basis-full text-sm lg:flex-1">Verified condition mapping (CSV/XLSX, optional)
-              <input className={field} value={labels} onChange={(e) => { setLabels(e.target.value); setApproved(false); }} />
-            </label>
-            <button type="button" className={button} onClick={() => { void pick('labels').then(([path]) => {
-              if (path) { setLabels(path); setApproved(false); }
-            }).catch(showError); }}>Browse mapping</button>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-3">
-            <label>Study test<select className={field} value={design} onChange={(e) => { setDesign(e.target.value); setApproved(false); }}>
-              <option value="">Descriptives and correlations</option><option value="one_sample_t">One-sample t-test</option>
-              <option value="welch_t">Welch independent t-test</option><option value="paired_t">Paired t-test</option>
-              <option value="one_way_anova">One-way ANOVA</option><option value="welch_anova">Welch ANOVA</option>
-              <option value="rm_anova">Repeated-measures ANOVA</option>
-            </select></label>
-            {design && <label>Feature<select className={field} value={feature} onChange={(e) => { setFeature(e.target.value); setApproved(false); }}>
-              <option value="rms_uv">RMS</option><option value="mean_uv">Mean amplitude</option><option value="alpha_abs_uv2">Alpha power</option>
-            </select></label>}
-            {design === 'one_sample_t' && <label>Reference mean<input className={field} type="number" step="any" value={reference} onChange={(e) => { setReference(e.target.value); setApproved(false); }} /></label>}
-          </div>
-          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={approved} onChange={(e) => setApproved(e.target.checked)} />Approve participant mappings, sources and processing settings</label>
-          <button type="button" className={`${button} border-[#E5484D] bg-[#B7353B]`} disabled={!ready || busy} onClick={start}>Run approved batch</button>
-        </fieldset>
-      </PanelCard>}
-
-      {(working || progress) && <PanelCard title="Batch progress">
-        <p role="status" className="text-sm">{canceling ? 'Waiting for cancellation…' : progress}</p>
-        {working && <button type="button" className={`${button} mt-2`} disabled={!jobId || canceling} onClick={() => {
-          setCanceling(true);
-          void cancelJob(jobId).catch((err: unknown) => { showError(err); setCanceling(false); });
-        }}>Cancel batch</button>}
-      </PanelCard>}
-      {result && <PanelCard title={result.state.replaceAll('_', ' ')} subtitle={`${result.succeeded} succeeded · ${result.failed} failed · ${result.skipped} skipped · ${result.reused} reused · ${result.elapsed_s} s`}>
-        <p className="break-all text-sm text-[#A5A8B1]">{result.path}</p>
-        <div className="my-3 flex flex-wrap gap-2">
-          <button className={button} type="button" onClick={() => open(false)}>Open output folder</button>
-          <button className={button} type="button" onClick={() => open(true)}>Open batch report</button>
-          {openResearch && result.succeeded > 0 && <button className={button} type="button"
-            onClick={() => openResearch(result.path, review?.sources ?? [])}>Continue to Research Workbench</button>}
-        </div>
-        {result.statistics && <p className="text-sm">Study tests {result.statistics.status.replaceAll('_', ' ')}. {result.statistics.reason}</p>}
-        {result.cross_participant_waveform && <p className="text-sm">Cross-participant waveform correlation {result.cross_participant_waveform.status.replaceAll('_', ' ')}. {result.cross_participant_waveform.reason}</p>}
-        {result.supervised_ml && <p className="text-sm">Supervised ML {result.supervised_ml.status.replaceAll('_', ' ')}. {result.supervised_ml.reason}</p>}
-        <ul className="mt-3 divide-y divide-[#30333C] text-sm">
-          {result.records.map((row) => <li className="break-words py-2" key={row.recording_id}>{row.participant_id} · {row.session_id} · {row.status}{row.detail && ` · ${row.detail}`}</li>)}
-        </ul>
-      </PanelCard>}
+          {result.records.length > 0 && (
+            <div className="mt-4 space-y-2 border-t border-[#30333C] pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap gap-1.5">
+                  {(['all', 'SUCCEEDED', 'FAILED', 'SKIPPED', 'REUSED'] as const).map((st) => (
+                    <button
+                      key={st}
+                      type="button"
+                      aria-pressed={recordFilter === st}
+                      onClick={() => setRecordFilter(st)}
+                      className={`ws-btn min-h-8 rounded-md border px-2.5 font-medium ${
+                        recordFilter === st
+                          ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
+                          : 'border-[#30333C] bg-[#202229] text-[#A5A8B1]'
+                      }`}
+                    >
+                      {st === 'all' ? `All (${result.records.length})` : st}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  aria-label="Filter batch records"
+                  value={recordSearch}
+                  onChange={(e) => setRecordSearch(e.target.value)}
+                  placeholder="Filter participant or status..."
+                  className="h-8 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 text-xs text-[#F5F5F6]"
+                />
+              </div>
+              {filteredRecords.length === 0 ? (
+                <p className="text-xs text-[#8E939E]">No batch records match this filter.</p>
+              ) : (
+                <ul className="max-h-72 divide-y divide-[#30333C] overflow-y-auto text-sm">
+                  {filteredRecords.map((row) => (
+                    <li className="break-words py-2" key={row.recording_id}>
+                      {row.participant_id} · {row.session_id} · {row.status}
+                      {row.detail && ` · ${row.detail}`}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </PanelCard>
+      )}
     </div>
   );
 }

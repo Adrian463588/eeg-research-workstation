@@ -1,14 +1,23 @@
-import type { ReactNode } from 'react';
-import { AlertTriangle, CheckCircle2, FileUp, ShieldAlert, XCircle } from 'lucide-react';
+import { memo, useMemo, type ReactNode } from 'react';
+import { AlertTriangle, CheckCircle2, FileUp, Loader2, ShieldAlert, XCircle } from 'lucide-react';
 import { RESEARCH_DISCLAIMER } from '../data/fixtures';
-import type { ChannelState, EventMarkerItem, WaveformTrace } from '../types/eeg';
+import type { ChannelState, EventMarkerItem, OperationStatus, WaveformTrace } from '../types/eeg';
+import { InfoTooltip, OperationStatusBadge } from './UiControls';
+
+export interface HeaderAction {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  loading?: boolean;
+  disabledReason?: string;
+}
 
 export function SessionHeader(props: {
   title: string;
   subtitle: string;
   statusBadge?: { label: string; tone: 'success' | 'warning' | 'error' | 'neutral' };
-  primaryAction?: { label: string; onClick: () => void; disabled?: boolean };
-  secondaryActions?: Array<{ label: string; onClick: () => void; disabled?: boolean }>;
+  primaryAction?: HeaderAction;
+  secondaryActions?: HeaderAction[];
 }) {
   const badgeClasses = {
     success: 'bg-[#182B26] text-[#45B692] border-[#45B692]/35',
@@ -34,25 +43,38 @@ export function SessionHeader(props: {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        {props.secondaryActions?.map((action) => (
-          <button
-            key={action.label}
-            type="button"
-            disabled={action.disabled}
-            onClick={action.onClick}
-            className="min-h-10 rounded-lg border border-[#30333C] bg-[#202229] px-3.5 text-[13px] font-medium text-[#F5F5F6] transition hover:border-[#434754] hover:bg-[#272A34] disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {action.label}
-          </button>
-        ))}
+        {props.secondaryActions?.map((action) => {
+          const isDisabled = Boolean(action.disabled || action.loading);
+          return (
+            <button
+              key={action.label}
+              type="button"
+              disabled={isDisabled}
+              aria-busy={action.loading || undefined}
+              title={isDisabled && action.disabledReason ? action.disabledReason : undefined}
+              onClick={action.onClick}
+              className="ws-btn inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-[#434754] bg-[#202229] px-3.5 text-[13px] font-medium text-[#F5F5F6] hover:border-[#62687A] hover:bg-[#272A34] active:bg-[#191B21] disabled:cursor-not-allowed disabled:border-[#30333C] disabled:bg-[#1A1C22] disabled:text-[#8E939E]"
+            >
+              {action.loading && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+              <span>{action.label}</span>
+            </button>
+          );
+        })}
         {props.primaryAction && (
           <button
             type="button"
-            disabled={props.primaryAction.disabled}
+            disabled={Boolean(props.primaryAction.disabled || props.primaryAction.loading)}
+            aria-busy={props.primaryAction.loading || undefined}
+            title={
+              (props.primaryAction.disabled || props.primaryAction.loading) && props.primaryAction.disabledReason
+                ? props.primaryAction.disabledReason
+                : undefined
+            }
             onClick={props.primaryAction.onClick}
-            className="min-h-10 rounded-lg bg-[#E5484D] px-4 text-[13px] font-semibold text-white transition hover:bg-[#F25F63] disabled:cursor-not-allowed disabled:bg-[#302024] disabled:text-[#80848E]"
+            className="ws-btn inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-[#C63338] px-4 text-[13px] font-semibold text-white hover:bg-[#D63E43] active:bg-[#A8292E] disabled:cursor-not-allowed disabled:bg-[#272124] disabled:text-[#8E939E]"
           >
-            {props.primaryAction.label}
+            {props.primaryAction.loading && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+            <span>{props.primaryAction.label}</span>
           </button>
         )}
       </div>
@@ -66,6 +88,7 @@ export function MetricCard(props: {
   unit?: string;
   sublabel: string;
   accent?: 'default' | 'success' | 'warning';
+  tooltip?: string;
 }) {
   const valTone =
     props.accent === 'success'
@@ -75,12 +98,15 @@ export function MetricCard(props: {
         : 'text-[#F5F5F6]';
   return (
     <div className="flex min-h-24 flex-col justify-between rounded-xl border border-[#30333C] bg-[#17191E] p-4">
-      <span className="text-[11px] font-medium tracking-wide text-[#A5A8B1] uppercase">{props.label}</span>
+      <div className="flex items-center justify-between gap-1.5">
+        <span className="text-[11px] font-medium tracking-wide text-[#A5A8B1] uppercase">{props.label}</span>
+        {props.tooltip && <InfoTooltip label={`About ${props.label}`} content={props.tooltip} />}
+      </div>
       <div className="mt-1.5 flex items-baseline gap-1.5">
         <span className={`tnum text-[20px] font-semibold ${valTone}`}>{props.value}</span>
-        {props.unit && <span className="text-[12px] text-[#80848E]">{props.unit}</span>}
+        {props.unit && <span className="text-[12px] text-[#8E939E]">{props.unit}</span>}
       </div>
-      <span className="mt-1 text-[11px] text-[#80848E]">{props.sublabel}</span>
+      <span className="mt-1 text-[11px] text-[#8E939E]">{props.sublabel}</span>
     </div>
   );
 }
@@ -114,20 +140,20 @@ export function QCNotice(props: {
     <div
       role={styles.role}
       aria-live={props.tone === 'error' ? 'assertive' : 'polite'}
-      className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${styles.wrap}`}
+      className={`ws-panel-enter flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${styles.wrap}`}
     >
-      <div className="flex items-start gap-2.5">
+      <div className="flex min-w-0 items-start gap-2.5">
         <div className="mt-0.5">{styles.icon}</div>
-        <div>
+        <div className="min-w-0">
           <p className="text-[13px] font-semibold">{props.title}</p>
-          <p className="text-[12px] text-[#A5A8B1]">{props.detail}</p>
+          <p className="break-words text-[12px] text-[#A5A8B1]">{props.detail}</p>
         </div>
       </div>
       {props.actionLabel && props.onAction && (
         <button
           type="button"
           onClick={props.onAction}
-          className="min-h-9 rounded-lg border border-[#434754] bg-[#202229] px-3 text-[12px] font-medium text-[#F5F5F6] hover:bg-[#272A34]"
+          className="ws-btn min-h-9 rounded-lg border border-[#434754] bg-[#202229] px-3 text-[12px] font-medium text-[#F5F5F6] hover:bg-[#272A34]"
         >
           {props.actionLabel}
         </button>
@@ -148,44 +174,83 @@ export function NonDiagnosticBanner() {
 export function JobProgress(props: {
   title: string;
   activeStep: string;
-  progressPct: number;
-  onCancel: () => void;
+  progressPct: number | null;
+  indeterminate?: boolean;
+  status?: OperationStatus;
+  jobId?: string;
+  canceling?: boolean;
+  onCancel?: () => void;
   cancelDisabled?: boolean;
+  onRetry?: () => void;
 }) {
+  const showIndeterminate = props.indeterminate || props.progressPct === null;
+
   return (
     <div
       role="status"
       aria-live="polite"
-      className="rounded-xl border border-[#434754] bg-[#17191E] p-4"
+      className="ws-panel-enter rounded-xl border border-[#434754] bg-[#17191E] p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-[13px] font-semibold text-[#F5F5F6]">{props.title}</p>
-          <p className="text-[12px] text-[#A5A8B1]">Active step: {props.activeStep}</p>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-[13px] font-semibold text-[#F5F5F6]">{props.title}</p>
+            {props.status && <OperationStatusBadge status={props.status} />}
+            {props.jobId && (
+              <span className="font-mono-tech text-[11px] text-[#8E939E]">{props.jobId}</span>
+            )}
+          </div>
+          <p className="mt-0.5 text-[12px] text-[#A5A8B1]">Active step: {props.activeStep}</p>
         </div>
         <div className="flex items-center gap-3">
-          <span className="tnum text-[13px] font-semibold text-[#F5F5F6]">{props.progressPct}%</span>
-          <button
-            type="button"
-            onClick={props.onCancel}
-            disabled={props.cancelDisabled}
-            className="min-h-11 rounded-lg border border-[#F36C70]/50 bg-[#351B1E] px-3 text-[12px] font-medium text-[#F36C70] hover:bg-[#492226] disabled:opacity-50"
-          >
-            Cancel Job
-          </button>
+          <span className="tnum text-[13px] font-semibold text-[#F5F5F6]">
+            {showIndeterminate ? 'In progress' : `${props.progressPct}%`}
+          </span>
+          {props.onCancel && (
+            <button
+              type="button"
+              onClick={props.onCancel}
+              disabled={props.cancelDisabled || props.canceling}
+              aria-busy={props.canceling || undefined}
+              className="ws-btn inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[#F36C70]/50 bg-[#351B1E] px-3 text-[12px] font-medium text-[#F36C70] hover:bg-[#492226] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {props.canceling && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
+              <span>{props.canceling ? 'Canceling…' : 'Cancel Job'}</span>
+            </button>
+          )}
+          {props.onRetry && (
+            <button
+              type="button"
+              onClick={props.onRetry}
+              className="ws-btn min-h-10 rounded-lg border border-[#434754] bg-[#202229] px-3 text-[12px] font-medium text-[#F5F5F6] hover:bg-[#272A34]"
+            >
+              Retry
+            </button>
+          )}
         </div>
       </div>
-      <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#202229]">
-        <div
-          className="h-full rounded-full bg-[#E5484D] transition-all"
-          style={{ width: `${Math.max(2, Math.min(100, props.progressPct))}%` }}
-        />
+      <div
+        role="progressbar"
+        aria-label={props.title}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={showIndeterminate ? undefined : (props.progressPct ?? 0)}
+        className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#202229]"
+      >
+        {showIndeterminate ? (
+          <div className="ws-indeterminate-bar h-full rounded-full bg-[#E5484D]" />
+        ) : (
+          <div
+            className="h-full rounded-full bg-[#E5484D] transition-all"
+            style={{ width: `${Math.max(2, Math.min(100, props.progressPct ?? 0))}%` }}
+          />
+        )}
       </div>
     </div>
   );
 }
 
-export function EmptyState(props: { onGoImport: () => void }) {
+export function EmptyState(props: { onGoImport: () => void; extraAction?: ReactNode }) {
   return (
     <section className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#434754] bg-[#17191E] px-6 py-16 text-center">
       <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[#30333C] bg-[#202229]">
@@ -195,13 +260,16 @@ export function EmptyState(props: { onGoImport: () => void }) {
       <p className="mt-2 max-w-lg text-[13px] text-[#A5A8B1]">
         Import an offline local recording before inspecting signals or running QC. Zero synthetic telemetry is displayed until real data is loaded. Supported formats: <span className="font-mono-tech text-[#F5F5F6]">.edf, .bdf, .vhdr, .set, .fif</span> and explicitly mapped <span className="font-mono-tech text-[#F5F5F6]">.csv / .xlsx</span>.
       </p>
-      <button
-        type="button"
-        onClick={props.onGoImport}
-        className="mt-6 min-h-10 rounded-lg bg-[#E5484D] px-5 text-[13px] font-semibold text-white hover:bg-[#F25F63]"
-      >
-        Import Recording
-      </button>
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+        <button
+          type="button"
+          onClick={props.onGoImport}
+          className="ws-btn min-h-10 rounded-lg bg-[#C63338] px-5 text-[13px] font-semibold text-white hover:bg-[#D63E43] active:bg-[#A8292E]"
+        >
+          Import Recording
+        </button>
+        {props.extraAction}
+      </div>
     </section>
   );
 }
@@ -213,8 +281,6 @@ function traceEnvelopePath(trace: WaveformTrace, width: number, centerY: number,
   const clampY = (value: number) =>
     centerY - Math.max(-rowHalfPx * 0.95, Math.min(rowHalfPx * 0.95, value * scale));
 
-  // Interleave min/max vertical excursions along a single open stroke so dense
-  // decimated windows never outline separate upper/lower "double" borders.
   const cmds: string[] = [];
   for (let i = 0; i < n; i += 1) {
     const x = ((i * width) / Math.max(1, n - 1)).toFixed(2);
@@ -232,7 +298,7 @@ function traceEnvelopePath(trace: WaveformTrace, width: number, centerY: number,
   return cmds.join(' ');
 }
 
-export function SignalWaveformSvg(props: {
+export const SignalWaveformSvg = memo(function SignalWaveformSvg(props: {
   channels: ChannelState[];
   traces?: WaveformTrace[];
   compareTraces?: WaveformTrace[];
@@ -243,26 +309,42 @@ export function SignalWaveformSvg(props: {
   mode?: 'continuous' | 'raw-vs-clean';
   height?: number;
   emptyMessage?: string;
+  highlightedChannel?: string | null;
 }) {
   const winDur = props.windowDurationS ?? 10;
   const height = props.height ?? 340;
   const width = 760;
 
-  // Match visible channel filter when channel names match (or show all montage-derived bipolar traces)
-  const hiddenSet = new Set(props.channels.filter((c) => !c.visible).map((c) => c.name));
-  const colorByName = new Map(props.channels.map((c) => [c.name, c.color]));
-  const tracesToShow = (props.traces ?? []).filter((t) => !hiddenSet.has(t.channel));
+  const { tracesToShow, colorByName, computedPaths } = useMemo(() => {
+    const hiddenSet = new Set(props.channels.filter((c) => !c.visible).map((c) => c.name));
+    const colors = new Map(props.channels.map((c) => [c.name, c.color]));
+    const visibleTraces = (props.traces ?? []).filter((t) => !hiddenSet.has(t.channel));
+    const rowHeight = visibleTraces.length > 0 ? height / visibleTraces.length : height;
+    const palette = ['#7DC8F0', '#B89BFA', '#79CCAA', '#F2C579'];
+
+    const paths = visibleTraces.map((tr, idx) => {
+      const cy = rowHeight * idx + rowHeight / 2;
+      const color = colors.get(tr.channel) ?? palette[idx % palette.length];
+      const compareMatch = props.compareTraces?.find((c) => c.channel === tr.channel);
+      const dMain = traceEnvelopePath(tr, width - 66, cy, props.gainUv, rowHeight * 0.44);
+      const dCompare = compareMatch
+        ? traceEnvelopePath(compareMatch, width - 66, cy, props.gainUv, rowHeight * 0.44)
+        : '';
+      return { tr, cy, color, dMain, dCompare };
+    });
+
+    return { tracesToShow: visibleTraces, colorByName: colors, computedPaths: paths };
+  }, [props.channels, props.traces, props.compareTraces, props.gainUv, height]);
+
+  void colorByName;
 
   if (tracesToShow.length === 0) {
     return (
-      <div className="flex min-h-44 flex-col items-center justify-center rounded-xl border border-dashed border-[#30333C] bg-[#0B0C0F] p-6 text-center text-[12px] text-[#80848E]">
+      <div className="flex min-h-44 flex-col items-center justify-center rounded-xl border border-dashed border-[#30333C] bg-[#0B0C0F] p-6 text-center text-[12px] text-[#8E939E]">
         <span>{props.emptyMessage ?? 'No real signal window loaded for this recording yet.'}</span>
       </div>
     );
   }
-
-  const rowHeight = height / tracesToShow.length;
-  const palette = ['#7DC8F0', '#B89BFA', '#79CCAA', '#F2C579'];
 
   return (
     <div className="w-full overflow-hidden rounded-xl border border-[#30333C] bg-[#0B0C0F] p-2">
@@ -302,14 +384,9 @@ export function SignalWaveformSvg(props: {
             );
           })}
 
-        {tracesToShow.map((tr, idx) => {
-          const cy = rowHeight * idx + rowHeight / 2;
-          const color = colorByName.get(tr.channel) ?? palette[idx % palette.length];
-          const compareMatch = props.compareTraces?.find((c) => c.channel === tr.channel);
-          const dMain = traceEnvelopePath(tr, width - 66, cy, props.gainUv, rowHeight * 0.44);
-          const dCompare = compareMatch
-            ? traceEnvelopePath(compareMatch, width - 66, cy, props.gainUv, rowHeight * 0.44)
-            : '';
+        {computedPaths.map(({ tr, cy, color, dMain, dCompare }) => {
+          const dimmed = Boolean(props.highlightedChannel && props.highlightedChannel !== tr.channel);
+          const strokeOp = dimmed ? 0.28 : tr.is_bad ? 0.55 : 0.95;
 
           return (
             <g key={tr.channel}>
@@ -318,6 +395,7 @@ export function SignalWaveformSvg(props: {
                 x={8}
                 y={cy + 4}
                 fill={tr.is_bad ? '#F36C70' : color}
+                fillOpacity={dimmed ? 0.45 : 1}
                 fontSize="11"
                 fontFamily="Cascadia Mono, monospace"
               >
@@ -328,8 +406,8 @@ export function SignalWaveformSvg(props: {
                   d={dCompare}
                   transform="translate(62,0)"
                   fill="none"
-                  stroke="#80848E"
-                  strokeOpacity={0.45}
+                  stroke="#8E939E"
+                  strokeOpacity={dimmed ? 0.2 : 0.45}
                   strokeDasharray="3 2"
                   strokeWidth={1.15}
                   strokeLinecap="round"
@@ -342,8 +420,8 @@ export function SignalWaveformSvg(props: {
                   transform="translate(62,0)"
                   fill="none"
                   stroke={tr.is_bad ? '#F36C70' : color}
-                  strokeOpacity={tr.is_bad ? 0.55 : 0.95}
-                  strokeWidth={1.3}
+                  strokeOpacity={strokeOp}
+                  strokeWidth={props.highlightedChannel === tr.channel ? 1.7 : 1.3}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
@@ -352,7 +430,7 @@ export function SignalWaveformSvg(props: {
           );
         })}
       </svg>
-      <div className="mt-1 flex items-center justify-between px-2 text-[11px] text-[#80848E]">
+      <div className="mt-1 flex items-center justify-between px-2 text-[11px] text-[#8E939E]">
         <span>Scale: ±{props.gainUv} µV/div</span>
         <span className="tnum">
           Window: {props.offsetS.toFixed(1)} s – {(props.offsetS + winDur).toFixed(1)} s
@@ -360,7 +438,7 @@ export function SignalWaveformSvg(props: {
       </div>
     </div>
   );
-}
+});
 
 export function PanelCard(props: { title: string; subtitle?: string; rightSlot?: ReactNode; children: ReactNode }) {
   return (
@@ -368,7 +446,7 @@ export function PanelCard(props: { title: string; subtitle?: string; rightSlot?:
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-[14px] font-semibold text-[#F5F5F6]">{props.title}</h2>
-          {props.subtitle && <p className="text-[12px] text-[#80848E]">{props.subtitle}</p>}
+          {props.subtitle && <p className="text-[12px] text-[#A5A8B1]">{props.subtitle}</p>}
         </div>
         {props.rightSlot}
       </div>

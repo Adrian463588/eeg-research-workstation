@@ -33,14 +33,14 @@ Unduhan tersedia di [**GitHub Releases**](https://github.com/Adrian463588/eeg-re
 ### Opsi 1 — Download Langsung Portable App (Paling Mudah, Tanpa Rust / Node.js)
 
 1. Unduh portable Windows x64:
-   - [**Download `EEG-Research-Workstation-v0.4.0-win64-offline-portable.zip`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.4.0/EEG-Research-Workstation-v0.4.0-win64-offline-portable.zip)
+   - [**Download `EEG-Research-Workstation-v0.5.0-win64-offline-portable.zip`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.5.0/EEG-Research-Workstation-v0.5.0-win64-offline-portable.zip)
    - [*Checksums (`SHA256SUMS.txt`)*](https://github.com/Adrian463588/eeg-research-workstation/releases/latest/download/SHA256SUMS.txt) · [*Semua Release*](https://github.com/Adrian463588/eeg-research-workstation/releases)
 2. Ekstrak folder ZIP ke lokasi kerja Anda (misalnya `Desktop` atau `Documents`).
 3. Klik ganda **`Run-EEG-Workstation.bat`**. Paket menyertakan Python 3.12 dan dependensi ilmiah yang dikunci. Windows perlu WebView2 x64 agar aplikasi dapat dibuka.
 
 ### Opsi 2 — Windows Installer (`.exe` Setup)
 
-1. [**Download `EEG-Research-Workstation-v0.4.0-win64-setup.exe`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.4.0/EEG-Research-Workstation-v0.4.0-win64-setup.exe)
+1. [**Download `EEG-Research-Workstation-v0.5.0-win64-setup.exe`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.5.0/EEG-Research-Workstation-v0.5.0-win64-setup.exe)
 2. Klik ganda installer `.exe` dan ikuti wizard (`Next -> Install`). Bundel source sidecar Python ikut terpasang di folder aplikasi (`resources/python/eeg_worker/`).
 3. Jalankan `run-workstation.ps1` dari folder instalasi untuk menyiapkan dependensi Python. Jika dependensi belum tersedia di cache lokal, tahap ini membutuhkan jaringan.
 

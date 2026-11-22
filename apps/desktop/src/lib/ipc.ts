@@ -6,8 +6,10 @@ import type {
   JobAccepted,
   JobOutcome,
   JobProgressPayload,
+  JobProgressUpdate,
   JobSnapshot,
   OnnxInferenceOutcome,
+  OperationStatus,
   PersistedModelRow,
   ProbeResult,
   ArchiveStageResult,
@@ -24,6 +26,17 @@ export function isTauriRuntime(): boolean {
   return (
     typeof window !== 'undefined' &&
     Boolean((window as unknown as Record<string, unknown>).__TAURI_INTERNALS__)
+  );
+}
+
+export function hasTauriEventPlugin(): boolean {
+  if (!isTauriRuntime()) return false;
+  const win = window as unknown as Record<string, unknown>;
+  const internals = win.__TAURI_INTERNALS__ as { transformCallback?: unknown } | undefined;
+  const evtInternals = win.__TAURI_EVENT_PLUGIN_INTERNALS__ as { unregisterListener?: unknown } | undefined;
+  return (
+    typeof internals?.transformCallback === 'function' &&
+    typeof evtInternals?.unregisterListener === 'function'
   );
 }
 
@@ -189,6 +202,47 @@ export async function cancelJob(jobId: string): Promise<boolean> {
   return invokeBackend<boolean>('cancel_job', { jobId });
 }
 
+export async function listJobs(): Promise<JobSnapshot[]> {
+  return invokeBackend<JobSnapshot[]>('list_jobs');
+}
+
+export async function openLocalFolder(path: string): Promise<void> {
+  return invokeBackend<void>('open_local_folder', { path });
+}
+
+export function mapBackendJobStatus(status?: string): OperationStatus {
+  switch ((status ?? '').toLowerCase()) {
+    case 'queued':
+      return 'QUEUED';
+    case 'running':
+      return 'RUNNING';
+    case 'completed':
+      return 'COMPLETED';
+    case 'failed':
+      return 'FAILED';
+    case 'canceled':
+    case 'cancelled':
+      return 'CANCELLED';
+    case 'review_required':
+      return 'REVIEW_REQUIRED';
+    default:
+      return 'IDLE';
+  }
+}
+
+export function computeJobProgress(
+  status: OperationStatus,
+  completedUnits: number,
+  totalUnits: number,
+): { pct: number | null; indeterminate: boolean } {
+  if (status === 'QUEUED' || (completedUnits <= 0 && totalUnits <= 1)) {
+    return { pct: null, indeterminate: true };
+  }
+  const safeTotal = Math.max(1, totalUnits);
+  const pct = Math.min(99, Math.max(0, Math.round((completedUnits / safeTotal) * 100)));
+  return { pct, indeterminate: false };
+}
+
 export async function runBackendDiagnostics(): Promise<{
   workspace?: Record<string, unknown>;
   health?: Record<string, unknown>;
@@ -259,7 +313,7 @@ export async function exportStatisticsReport(
 
 export function trackJobProgress(
   jobId: string,
-  onProgress: (pct: number, stepLabel: string) => void,
+  onProgress: (pct: number | null, stepLabel: string, detail?: JobProgressUpdate) => void,
 ): { promise: Promise<JobOutcome>; stop: () => void } {
   let stopped = false;
   let unlistenFn: (() => unknown) | null = null;
@@ -292,11 +346,32 @@ export function trackJobProgress(
       }
     };
 
+    const emitUpdate = (
+      statusRaw: string,
+      stage: string,
+      done: number,
+      tot: number,
+      message: string,
+    ) => {
+      const opStatus = mapBackendJobStatus(statusRaw);
+      const { pct, indeterminate } = computeJobProgress(opStatus, done, tot);
+      const detail: JobProgressUpdate = {
+        jobId,
+        status: opStatus,
+        pct,
+        indeterminate,
+        stage,
+        completedUnits: done,
+        totalUnits: tot,
+        message,
+      };
+      onProgress(pct, message, detail);
+    };
+
+    let eventListenerAttached = false;
     try {
-      const win = window as unknown as Record<string, unknown>;
-      const internals = win.__TAURI_INTERNALS__ as { transformCallback?: unknown } | undefined;
-      const evtInternals = win.__TAURI_EVENT_PLUGIN_INTERNALS__ as { unregisterListener?: unknown } | undefined;
-      if (typeof internals?.transformCallback === 'function' && typeof evtInternals?.unregisterListener === 'function') {
+      if (hasTauriEventPlugin()) {
+        eventListenerAttached = true;
         void listen<JobProgressPayload>('job-progress', (ev) => {
           if (stopped || ev.payload.job_id !== jobId) return;
           if (ev.payload.outcome) {
@@ -304,9 +379,14 @@ export function trackJobProgress(
             return;
           }
           const done = ev.payload.completed_units ?? 0;
-          const tot = Math.max(1, ev.payload.total_units ?? 1);
-          const pct = Math.min(99, Math.max(2, Math.round((done / tot) * 100)));
-          onProgress(pct, ev.payload.message || ev.payload.stage || 'Running');
+          const tot = Math.max(0, ev.payload.total_units ?? 0);
+          emitUpdate(
+            ev.payload.status,
+            ev.payload.stage || 'running',
+            done,
+            tot,
+            ev.payload.message || ev.payload.stage || 'Running',
+          );
         })
           .then((unsub) => {
             if (stopped) void Promise.resolve(unsub()).catch(() => undefined);
@@ -324,8 +404,15 @@ export function trackJobProgress(
         const snap = await getJobStatus(jobId);
         if (stopped || !snap) return;
         if (snap.progress) {
-          const pct = Math.min(99, Math.max(2, Math.round((snap.progress.completed_units / Math.max(1, snap.progress.total_units)) * 100)));
-          onProgress(pct, snap.progress.message || snap.progress.stage);
+          emitUpdate(
+            snap.status,
+            snap.progress.stage,
+            snap.progress.completed_units,
+            snap.progress.total_units,
+            snap.progress.message || snap.progress.stage,
+          );
+        } else if (snap.status === 'queued') {
+          emitUpdate('queued', 'queued', 0, 1, 'Queued for background worker...');
         }
         if (snap.status === 'completed' || snap.status === 'failed' || snap.status === 'canceled') {
           if (snap.outcome) {
@@ -346,7 +433,7 @@ export function trackJobProgress(
     void pollOnce();
     timer = setInterval(() => {
       void pollOnce();
-    }, 120);
+    }, eventListenerAttached ? 500 : 120);
   });
 
   return { promise, stop: cleanup };
