@@ -75,25 +75,31 @@ Skrip `install-latest.ps1` otomatis mengunduh release terbaru, memverifikasi int
 
 ```mermaid
 flowchart TD
-    Start(["Buka Aplikasi<br/>.exe / Run-Workstation"]) --> Mode{"Pilih Alur<br/>Kerja Riset"}
+    Start(["Buka Aplikasi\neeg-research-workstation.exe / Run-EEG-Workstation.bat"]) --> Boot["Hidrasi Offline SQLite WAL\nOverviewSkeleton + Pulihkan Rute & Riwayat Terakhir"]
+    Boot --> Shell{"Global Shell Navigation\nBack / Alt+Left · Breadcrumb · Active Job Pill"}
 
-    Mode -->|"Rekaman Tunggal"| S1["01 Import<br/>EDF, BDF, FIF, CSV, XLSX"]
-    S1 --> S2["Validasi & Read-Only<br/>SHA-256 & Preview 50 Baris"]
-    S2 --> S3["02 Overview<br/>KPI, Stepper & Preview"]
-    S3 --> S4["03 Signal Explorer<br/>Montage, Bad Ch & Event"]
-    S4 --> S5["04 Preprocessing<br/>QC, Filter, ICA & Epoch"]
-    S5 -->|"Opsional"| Exp["Export Clean EEG<br/>FIF, uV Tensor & ZIP"]
-    S5 --> S6["05 Feature Explorer<br/>Welch PSD & Parquet/CSV"]
-    S6 --> S7["06 Statistics & EDA<br/>Korelasi 32x32 & ANOVA"]
-    S6 --> S8["07 Datasets & Labels<br/>Label PSS & Kunci LOSO"]
-    S8 --> S9["08 Models Workbench<br/>SVM, RF, LDA & EEGNet"]
-    S9 --> S10["09 Results & Guard<br/>Paritas ONNX & ABSTAIN"]
-    S3 --> Sys["10 Settings<br/>Sandbox, Diagnostik & DB"]
+    Shell -->|"Rekaman Tunggal"| S1["01 Import\nDrag-and-Drop / Browse EDF, BDF, VHDR, SET, FIF, CSV, XLSX, RAR / Sampel"]
+    S1 -->|"> 1 File di Folder / Arsip"| B1
+    S1 --> S2["Probe & SHA-256 Read-Only Lock\nWizard Mapping CSV/XLSX 50 Baris"]
+    S2 --> S3["02 Overview\nPipeline Stepper · Recommended Next Step\nRecent Workspaces & Saved Recording Switcher"]
+    S3 --> S4["03 Signal Explorer\nWindow 5s/10s/20s · Scrubber · Gain · Montage\nToggle Bad Channel & Modal Anotasi"]
+    S4 --> S5["04 Preprocessing\nStack 7-Step MNE Reversibel\nJobProgress Cancel / Retry · Before vs After"]
+    S5 -->|"Opsional QC Pass"| ExpClean["Export Clean EEG Package\nFIF, NPY Epoch & ZIP + Open Folder"]
+    S5 --> S6["05 Feature Explorer\nWelch PSD Ter-Cache · Time-Domain Stats\nParquet/CSV Schema & Export + Open Folder"]
+    S6 --> S7["06 Statistics & EDA\nEDA Ter-Cache · Heatmap 32x32 · Uji Guarded NOT_ESTIMABLE\nExport CSV / XLSX / PDF / HTML + Open Folder"]
+    S6 --> S8["07 Datasets & Labels\nSkor PSS & Tahap / 6-Subjek Demo\nAudit Split LOSO / GroupKFold (0 Shared Subjects)"]
 
-    Mode -->|"Batch Multi-Subjek"| B1["Batch EEG<br/>Scan Folder, ZIP / RAR"]
-    B1 --> B2["Review Inventaris<br/>Pilih Pair EDF / BDF"]
-    B2 --> B3["Worker & Resume<br/>Clean FIF, QC & Parquet"]
-    B3 --> B4["Cohort Aggregation<br/>EDA Subjek & Guarded ML"]
+    Shell -->|"Batch Multi-Subjek"| B1["Batch EEG\nDrag-and-Drop / Browse Folder, ZIP / RAR · Scan Headers & Excel"]
+    B1 --> B2["Review Inventaris\nFilter/Pagination 25 Baris · Disambiguasi EDF/BDF\nChecklist Persetujuan"]
+    B2 --> B3["Run Approved / Resume Saved Batch\nJobProgress Cancel & Retry\nClean FIF, QC & Agregasi Cohort"]
+    B3 --> RW["Research Workbench\nOverview · Timeline Mapping & Approval · Metadata\nQC Review · Features · Statistics/ANOVA · Figures · Report"]
+    RW -->|"Apply Existing ONNX"| InfExt["Evaluasi Model Eksternal\nPREDICTED / ABSTAIN Guard"]
+    RW -->|"Build Phase Dataset"| S9
+
+    S8 --> S9["08 Models Workbench\nTrack A SVM-RBF / RF / LDA · Track B EEGNet-v4\nLeaderboard & Inspect in Results"]
+    S9 --> S10["09 Results & Guard\nBanner Non-Diagnostik · Paritas ONNX <= 1e-5\nRef Test PREDICTED / Mismatch ABSTAIN · PDF/CSV/Parquet + Open Folder"]
+
+    Shell -->|"Diagnostik & DB"| Sys["10 Settings\nSidecar Python/MNE/ORT · Diagnostik Bundle\nBackup SQLite DB + Open Folder"]
 ```
 
 ---
@@ -106,7 +112,7 @@ Aplikasi dibagi ke dalam tiga lapisan terisolasi dengan batas kontrak yang jelas
 flowchart TD
     subgraph Desktop["Lapisan 1: Desktop Host (Windows 11 x64)"]
         direction LR
-        UI["React 19 + TS + Tailwind<br/>11 Halaman Workstation"] <--> IPC["Tauri v2 IPC<br/>Command & JobProgress"]
+        UI["React 19 + TS + Tailwind<br/>12 Halaman Workstation"] <--> IPC["Tauri v2 IPC<br/>Command & JobProgress"]
     end
 
     subgraph RustCore["Lapisan 2: Rust Control Plane (crates/core & src-tauri)"]
@@ -225,9 +231,9 @@ EEGPROJECT/
 ├── apps/desktop/
 │   ├── src/
 │   │   ├── components/             # Komponen SVG waveform, modal & primitif UI
-│   │   ├── data/                   # Konfigurasi navigasi 11 layar & preset pipeline
-│   │   ├── lib/                    # Wrapper Tauri IPC & job progress tracker
-│   │   ├── screens/                # 11 halaman aplikasi (01 Import, Batch EEG, 02..10)
+│   │   ├── data/                   # Konfigurasi navigasi 12 layar & preset pipeline
+│   │   ├── lib/                    # Wrapper Tauri IPC, cache sesi & job progress tracker
+│   │   ├── screens/                # 12 halaman aplikasi (01 Import, Batch EEG, 02..06, Research Workbench, 07..10)
 │   │   ├── types/                  # Kontrak tipe TypeScript EEG/Jobs/Stats/Models
 │   │   └── __tests__/              # Unit & integration test Vitest (React Testing Library)
 │   └── src-tauri/                  # Host Tauri v2, konfigurasi bundle & command IPC Rust
