@@ -28,6 +28,9 @@ Aplikasi desktop riset EEG **offline-first** untuk Windows 11 x64 yang mencakup 
 
 ## Install & Rilis Terbaru (1-Klik — Windows 11 x64)
 
+> **Rilis Terbaru — [`v0.5.0` (`EEG Research Workstation v0.5.0 — Hardened Desktop Workstation`)](https://github.com/Adrian463588/eeg-research-workstation/releases/tag/v0.5.0)** · [*Catatan Rilis (`CHANGELOG.md`)*](CHANGELOG.md)
+> - **Pembaruan v0.5.0 (Sprint 09):** Micro-interaction & button state yang konsisten (`#C63338`, `:focus-visible`, `prefers-reduced-motion`), *loading skeleton* terstruktur, status job backend jujur (`IDLE / QUEUED / RUNNING / COMPLETED / FAILED / CANCELLED / REVIEW_REQUIRED`) dengan guard anti-duplikat klik & cancel/retry yang menunggu konfirmasi worker, navigasi *Breadcrumb* + `Back` (`Alt+Left`) + *Active Job Pill*, tabel tervirtualisasi, cache sesi (`Feature Explorer` & `Statistics & EDA`), `Open Folder`, audit WCAG 2.2 AA (`0` pelanggaran kritis/serius via `axe-core` di Chromium & WebView2), serta verifikasi E2E Windows offline + cold restart.
+
 Unduhan tersedia di [**GitHub Releases**](https://github.com/Adrian463588/eeg-research-workstation/releases/latest) untuk akun yang memiliki akses ke repositori privat.
 
 ### Opsi 1 — Download Langsung Portable App (Paling Mudah, Tanpa Rust / Node.js)
@@ -75,31 +78,41 @@ Skrip `install-latest.ps1` otomatis mengunduh release terbaru, memverifikasi int
 
 ```mermaid
 flowchart TD
-    Start(["Buka Aplikasi\neeg-research-workstation.exe / Run-EEG-Workstation.bat"]) --> Boot["Hidrasi Offline SQLite WAL\nOverviewSkeleton + Pulihkan Rute & Riwayat Terakhir"]
-    Boot --> Shell{"Global Shell Navigation\nBack / Alt+Left · Breadcrumb · Active Job Pill"}
+    Start(["Entry Point<br/>eeg-research-workstation.exe / Run-EEG-Workstation.bat<br/>main.rs -> lib.rs::run -> App.tsx"]) --> Boot["Hidrasi Offline SQLite WAL<br/>OverviewSkeleton + Pulihkan Rute & Riwayat Terakhir"]
+    Boot --> EmptyOrSession{"SQLite Punya Rekaman<br/>atau Rute Tersimpan?"}
 
-    Shell -->|"Rekaman Tunggal"| S1["01 Import\nDrag-and-Drop / Browse EDF, BDF, VHDR, SET, FIF, CSV, XLSX, RAR / Sampel"]
-    S1 -->|"> 1 File di Folder / Arsip"| B1
-    S1 --> S2["Probe & SHA-256 Read-Only Lock\nWizard Mapping CSV/XLSX 50 Baris"]
-    S2 --> S3["02 Overview\nPipeline Stepper · Recommended Next Step\nRecent Workspaces & Saved Recording Switcher"]
-    S3 --> S4["03 Signal Explorer\nWindow 5s/10s/20s · Scrubber · Gain · Montage\nToggle Bad Channel & Modal Anotasi"]
-    S4 --> S5["04 Preprocessing\nStack 7-Step MNE Reversibel\nJobProgress Cancel / Retry · Before vs After"]
-    S5 -->|"Opsional QC Pass"| ExpClean["Export Clean EEG Package\nFIF, NPY Epoch & ZIP + Open Folder"]
-    S5 --> S6["05 Feature Explorer\nWelch PSD Ter-Cache · Time-Domain Stats\nParquet/CSV Schema & Export + Open Folder"]
-    S6 --> S7["06 Statistics & EDA\nEDA Ter-Cache · Heatmap 32x32 · Uji Guarded NOT_ESTIMABLE\nExport CSV / XLSX / PDF / HTML + Open Folder"]
-    S6 --> S8["07 Datasets & Labels\nSkor PSS & Tahap / 6-Subjek Demo\nAudit Split LOSO / GroupKFold (0 Shared Subjects)"]
+    EmptyOrSession -->|"Kosong / EmptyState / Recent"| EntryChoice["Pilih Titik Masuk<br/>01 Import · Batch EEG · Reopen Recent Workspace"]
+    EmptyOrSession -->|"Terisi / Sesi Aktif"| S3["02 Overview<br/>Pipeline Stepper · Recommended Next Step<br/>Saved Recording Switcher & Clear Session"]
 
-    Shell -->|"Batch Multi-Subjek"| B1["Batch EEG\nDrag-and-Drop / Browse Folder, ZIP / RAR · Scan Headers & Excel"]
-    B1 --> B2["Review Inventaris\nFilter/Pagination 25 Baris · Disambiguasi EDF/BDF\nChecklist Persetujuan"]
-    B2 --> B3["Run Approved / Resume Saved Batch\nJobProgress Cancel & Retry\nClean FIF, QC & Agregasi Cohort"]
-    B3 --> RW["Research Workbench\nOverview · Timeline Mapping & Approval · Metadata\nQC Review · Features · Statistics/ANOVA · Figures · Report"]
-    RW -->|"Apply Existing ONNX"| InfExt["Evaluasi Model Eksternal\nPREDICTED / ABSTAIN Guard"]
+    EntryChoice -->|"Rekaman Tunggal / Folder"| S1["01 Import<br/>Drag-and-Drop / Browse EDF, BDF, VHDR, SET, FIF, CSV, XLSX, RAR / Sampel"]
+    EntryChoice -->|"Multi-Subjek / Reopen Batch"| B1["Batch EEG<br/>Drag-and-Drop / Browse Folder, ZIP / RAR · Scan Headers & Excel"]
+    EntryChoice -->|"Reopen Research"| RW["Research Workbench<br/>Overview · Timeline Mapping & Approval · Metadata<br/>QC Review · Features · Statistics/ANOVA · Figures · Report"]
+
+    S1 -->|"> 1 File / Folder"| B1
+    S1 --> S2["Probe & SHA-256 Read-Only Lock<br/>Wizard Mapping CSV/XLSX 50 Baris"]
+    S2 --> S3
+
+    Nav(["Global Shell Navigation<br/>Sidebar 12 Layar · Back / Alt+Left · Breadcrumb · Active Job Pill"]) -.-> S1
+    Nav -.-> S3
+    Nav -.-> B1
+    Nav -.-> RW
+    Nav -.-> Sys["10 Settings<br/>Sidecar Python/MNE/ORT · Diagnostik Bundle<br/>Backup SQLite DB + Open Folder"]
+
+    S3 -->|"Recommended / Tab"| S4["03 Signal Explorer<br/>Window 5s/10s/20s · Scrubber · Gain · Montage<br/>Toggle Bad Channel & Modal Anotasi"]
+    S4 --> S5["04 Preprocessing<br/>Stack 7-Step MNE Reversibel<br/>JobProgress Cancel / Retry · Before vs After"]
+    S5 -->|"Opsional QC Pass"| ExpClean["Export Clean EEG Package<br/>FIF, NPY Epoch & ZIP + Open Folder"]
+    S5 --> S6["05 Feature Explorer<br/>Welch PSD Ter-Cache · Time-Domain Stats<br/>Parquet/CSV Schema & Export + Open Folder"]
+    S6 --> S7["06 Statistics & EDA<br/>EDA Ter-Cache · Heatmap 32x32 · Uji Guarded NOT_ESTIMABLE<br/>Export CSV / XLSX / PDF / HTML + Open Folder"]
+    S6 --> S8["07 Datasets & Labels<br/>Skor PSS & Tahap / 6-Subjek Demo<br/>Audit Split LOSO / GroupKFold 0 Shared Subjects"]
+
+    B1 --> B2["Review Inventaris<br/>Filter/Pagination 25 Baris · Disambiguasi EDF/BDF<br/>Approval Readiness Checklist"]
+    B2 --> B3["Run Approved / Resume Saved Batch<br/>JobProgress Cancel & Retry<br/>Clean FIF, QC & Agregasi Cohort"]
+    B3 -->|"Buka Studi Terproses"| RW
+    RW -->|"Apply Existing ONNX"| InfExt["Evaluasi Model Eksternal<br/>PREDICTED / ABSTAIN Guard"]
     RW -->|"Build Phase Dataset"| S9
 
-    S8 --> S9["08 Models Workbench\nTrack A SVM-RBF / RF / LDA · Track B EEGNet-v4\nLeaderboard & Inspect in Results"]
-    S9 --> S10["09 Results & Guard\nBanner Non-Diagnostik · Paritas ONNX <= 1e-5\nRef Test PREDICTED / Mismatch ABSTAIN · PDF/CSV/Parquet + Open Folder"]
-
-    Shell -->|"Diagnostik & DB"| Sys["10 Settings\nSidecar Python/MNE/ORT · Diagnostik Bundle\nBackup SQLite DB + Open Folder"]
+    S8 -->|"Proceed to Model Training"| S9["08 Models Workbench<br/>Track A SVM-RBF / RF / LDA · Track B EEGNet-v4<br/>Leaderboard SQLite & Inspect in Results"]
+    S9 --> S10["09 Results & Guard<br/>Banner Non-Diagnostik · Paritas ONNX <= 1e-5<br/>Ref Test PREDICTED / Mismatch ABSTAIN · PDF/CSV/Parquet + Open Folder"]
 ```
 
 ---
