@@ -65,3 +65,16 @@ Queried live from the Windows font registry inside FigCraft MCP (`text.fonts`):
 - Exported FigCraft local variables: `design/figcraft.variables.json` (`20,270` bytes) + W3C tokens `design/tokens.json` (`1,972` bytes)
 - Prototype flow: `"End-to-End EEG Pipeline Flow"` starting at `01 / Import` (`node 341`) with click-navigate dissolve transitions (`200 ms`) across all 9 desktop screens.
 - Gate `G1` Visual QA Result: **PASS** (Ready for Gate 3 frontend sign-off; no implementation started yet per `AGENTS.md`).
+
+## 6. Sprint 09 UI/UX Hardening Extension (`v0.5.0`)
+
+| Asset / Frame | Render Path | Bytes | Visual Inspection (`read_file`) | Overlap / Clipping Check | Contrast (`>=4.5:1`) | Status |
+|---|---|---|---|---|---|---|
+| `S09 / Component Interaction State Matrix` | `design/exports/s09-component-states.png` | `264,018` | Verified (re-rendered after fixing default `#000000` text fills and input box text fit) | `PASS` | `PASS` (`#C63338` `5.34:1`, `#8E939E` `5.14:1`) | `PASS` |
+| `S09 / Async Job & Skeleton States` | `design/exports/s09-async-skeletons.png` | `175,637` | Verified (`QUEUED` indeterminate, `RUNNING`, `CANCELING->CANCELLED`, `FAILED`, `REVIEW_REQUIRED`, geometric skeletons) | `PASS` | `PASS` | `PASS` |
+| `S09 / Hardened Workstation 1440×900` | `design/exports/s09-desktop-1440x900.png` | `265,809` | Verified (breadcrumbs, Back, Active Job Pill, Recommended Next Step, 4-channel vector waveforms) | `PASS` | `PASS` | `PASS` |
+| `S09 / Hardened Workstation 1280×720` | `design/exports/s09-desktop-1280x720.png` | `106,391` | Verified (compact rail + zero horizontal clipping/overflow) | `PASS` | `PASS` | `PASS` |
+
+- Updated native FigCraft file: `design/EEG-Research-Workstation.figcraft` (`168,869` bytes, 41 variables including `accent/cta`, `accent/cta-hover`, `accent/cta-active`, `focus/ring`, `motion/*`, and `text/muted` `#8E939E`).
+- Updated W3C tokens (`design/tokens.json`) and FigCraft variable export (`design/figcraft.variables.json`).
+

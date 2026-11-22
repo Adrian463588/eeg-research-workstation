@@ -1,7 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { RESEARCH_DISCLAIMER } from '../data/fixtures';
+import { useToast } from '../components/ToastProvider';
 import {
-  RESEARCH_DISCLAIMER,
-} from '../data/fixtures';
+  ActionButton,
+  ChartSkeleton,
+  ExportArtifactPanel,
+  InfoTooltip,
+  TableSkeleton,
+  VirtualizedDataTable,
+  type VirtualColumn,
+} from '../components/UiControls';
 import {
   cancelJob,
   exportStatisticsReport,
@@ -12,8 +20,10 @@ import {
   startStatisticalTestJob,
   trackJobProgress,
 } from '../lib/ipc';
+import type { ReportJobStateFn, StatsCacheMap, StatsSessionCache } from '../lib/workspaceCache';
 import {
   EmptyState,
+  JobProgress,
   MetricCard,
   PanelCard,
   QCNotice,
@@ -24,6 +34,7 @@ import type {
   ChannelPairCorr,
   CorrelationOutcome,
   EdaOutcome,
+  OperationStatus,
   RecordingSession,
   RouteId,
   StatisticalTestOutcome,
@@ -48,28 +59,151 @@ function corrHeatColor(coeff: number | null): string {
   return `rgba(74, 144, 217, ${alpha.toFixed(2)})`;
 }
 
+const CorrelationHeatmapGrid = memo(function CorrelationHeatmapGrid({
+  correlation,
+  corrThreshold,
+  selectedPair,
+  edaStats,
+  onSelectPair,
+}: {
+  correlation: CorrelationOutcome;
+  corrThreshold: number;
+  selectedPair: ChannelPairCorr | null;
+  edaStats?: ChannelEdaStat[];
+  onSelectPair: (pair: ChannelPairCorr) => void;
+}) {
+  const n = correlation.channels.length;
+  const gridRef = useRef<HTMLDivElement | null>(null);
+
+  return (
+    <div className="space-y-3">
+      <div className="overflow-auto">
+        <div
+          ref={gridRef}
+          className="inline-grid gap-[1px] rounded-lg border border-[#30333C] bg-[#0B0C0F] p-2"
+          style={{
+            gridTemplateColumns: `80px repeat(${n}, minmax(16px, 22px))`,
+          }}
+          onKeyDown={(e) => {
+            const btn = (e.target as HTMLElement)?.closest('button[data-cell]');
+            if (!btn || !gridRef.current) return;
+            const r = Number(btn.getAttribute('data-row'));
+            const c = Number(btn.getAttribute('data-col'));
+            let nr = r;
+            let nc = c;
+            if (e.key === 'ArrowRight') nc = Math.min(n - 1, c + 1);
+            else if (e.key === 'ArrowLeft') nc = Math.max(0, c - 1);
+            else if (e.key === 'ArrowDown') nr = Math.min(n - 1, r + 1);
+            else if (e.key === 'ArrowUp') nr = Math.max(0, r - 1);
+            else return;
+            e.preventDefault();
+            const nextBtn = gridRef.current.querySelector<HTMLButtonElement>(
+              `button[data-row="${nr}"][data-col="${nc}"]`,
+            );
+            nextBtn?.focus();
+          }}
+        >
+          <div />
+          {correlation.channels.map((ch) => (
+            <div
+              key={`hdr-${ch}`}
+              title={ch}
+              className="truncate text-center font-mono-tech text-[9px] text-[#8E939E]"
+            >
+              {ch.replace('-A1', '').replace('-A2', '').slice(0, 4)}
+            </div>
+          ))}
+          {correlation.channels.map((rowCh, rIdx) => (
+            <div key={`row-${rowCh}`} className="contents">
+              <div
+                title={rowCh}
+                className="truncate pr-1.5 text-right font-mono-tech text-[10px] text-[#A5A8B1]"
+              >
+                {rowCh}
+              </div>
+              {correlation.channels.map((colCh, cIdx) => {
+                const val = correlation.matrix[rIdx]?.[cIdx] ?? null;
+                const muted = val !== null && rIdx !== cIdx && Math.abs(val) < corrThreshold;
+                const isSelected =
+                  selectedPair &&
+                  ((selectedPair.channel_a === rowCh && selectedPair.channel_b === colCh) ||
+                    (selectedPair.channel_a === colCh && selectedPair.channel_b === rowCh));
+                return (
+                  <button
+                    key={`cell-${rIdx}-${cIdx}`}
+                    type="button"
+                    data-cell="1"
+                    data-row={rIdx}
+                    data-col={cIdx}
+                    aria-label={`${rowCh} vs ${colCh}: ${val !== null ? val.toFixed(4) : 'Unavailable'}`}
+                    title={`${rowCh} vs ${colCh}: ${val !== null ? val.toFixed(4) : 'Unavailable'}`}
+                    onClick={() => {
+                      const pair = correlation.pairs.find(
+                        (p) =>
+                          (p.channel_a === rowCh && p.channel_b === colCh) ||
+                          (p.channel_a === colCh && p.channel_b === rowCh),
+                      );
+                      onSelectPair(
+                        pair ?? {
+                          channel_a: rowCh,
+                          channel_b: colCh,
+                          coefficient: val,
+                          n_valid: val === null ? 0 : edaStats?.[rIdx]?.n_valid ?? 0,
+                          method: correlation.method,
+                          status: val === null ? 'unavailable' : 'ok',
+                        },
+                      );
+                    }}
+                    style={{
+                      backgroundColor: muted ? '#17191E' : corrHeatColor(val),
+                    }}
+                    className={`h-4 w-full rounded-[2px] border hover:border-white ${
+                      isSelected ? 'border-white ring-1 ring-white' : 'border-transparent'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8E939E]">
+        <span>Color scale: Blue = −1.0 · Neutral = 0 · Crimson = +1.0 · Arrow keys navigate cells</span>
+        <span>Min |r| threshold dims weaker pairs</span>
+      </div>
+    </div>
+  );
+});
+
 export function StatisticsEdaScreen(props: {
   session: RecordingSession | null;
   studySubjects: StudySubjectRow[];
+  statsCache?: StatsCacheMap;
+  onSaveCache?: (recordingId: string, state: StatsSessionCache) => void;
+  reportJobState?: ReportJobStateFn;
   onNavigate: (route: RouteId) => void;
 }) {
-  const [activeTab, setActiveTab] = useState<StatisticsTab>('overview');
-  const [corrMethod, setCorrMethod] = useState<'pearson' | 'spearman'>('pearson');
+  const { pushToast } = useToast();
+  const recId = props.session?.recordingId ?? '';
+  const initial = recId ? props.statsCache?.[recId] : undefined;
+
+  const [activeTab, setActiveTab] = useState<StatisticsTab>(initial?.activeTab ?? 'overview');
+  const [corrMethod, setCorrMethod] = useState<'pearson' | 'spearman'>(initial?.corrMethod ?? 'pearson');
   const [windowStartS, setWindowStartS] = useState('0');
   const [windowEndS, setWindowEndS] = useState('');
   const [excludeBads, setExcludeBads] = useState(true);
   const [corrThreshold, setCorrThreshold] = useState(0.0);
 
-  const [eda, setEda] = useState<EdaOutcome | null>(null);
-  const [correlation, setCorrelation] = useState<CorrelationOutcome | null>(null);
-  const [testResult, setTestResult] = useState<StatisticalTestOutcome | null>(null);
-  const [runId, setRunId] = useState<string>('');
+  const [eda, setEda] = useState<EdaOutcome | null>(initial?.eda ?? null);
+  const [correlation, setCorrelation] = useState<CorrelationOutcome | null>(initial?.correlation ?? null);
+  const [testResult, setTestResult] = useState<StatisticalTestOutcome | null>(initial?.testResult ?? null);
+  const [runId, setRunId] = useState<string>(initial?.runId ?? '');
   const [savedRuns, setSavedRuns] = useState<StatisticsRunSummaryDto[]>([]);
   const [exportResult, setExportResult] = useState<StatsReportExportOutcome | null>(null);
 
-  const [selectedChannel, setSelectedChannel] = useState<string>('');
-  const [selectedPair, setSelectedPair] = useState<ChannelPairCorr | null>(null);
-  const [channelQuery, setChannelQuery] = useState('');
+  const [selectedChannel, setSelectedChannel] = useState<string>(initial?.eda?.channel_stats[0]?.channel ?? '');
+  const [selectedPair, setSelectedPair] = useState<ChannelPairCorr | null>(initial?.correlation?.pairs[0] ?? null);
+  const [channelQuery, setChannelQuery] = useState(initial?.channelQuery ?? '');
 
   const [testDesign, setTestDesign] = useState('welch_t');
   const [featureName, setFeatureName] = useState('rms_uv');
@@ -77,17 +211,74 @@ export function StatisticsEdaScreen(props: {
   const [alphaVal, setAlphaVal] = useState('0.05');
   const [refMeanVal, setRefMeanVal] = useState('0');
 
+  const [starting, setStarting] = useState(false);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
-  const [progressPct, setProgressPct] = useState(0);
+  const [activeJobKind, setActiveJobKind] = useState<'eda' | 'test' | null>(null);
+  const [jobStatus, setJobStatus] = useState<OperationStatus>('IDLE');
+  const [cancelRequested, setCancelRequested] = useState(false);
+  const [progressPct, setProgressPct] = useState<number | null>(null);
   const [progressStage, setProgressStage] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [loadingRun, setLoadingRun] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [noticeMsg, setNoticeMsg] = useState('');
-  const [lastAutoRecId, setLastAutoRecId] = useState('');
+  const [lastAutoRecId, setLastAutoRecId] = useState(initial?.eda ? recId : '');
+
+  const inFlightRef = useRef(false);
 
   const badChannelNames = useMemo(
     () => (props.session && excludeBads ? props.session.channels.filter((c) => c.isBad).map((c) => c.name) : []),
     [props.session, excludeBads],
   );
+
+  // Sync from cache when switching active recording
+  useEffect(() => {
+    if (!recId) return;
+    const cached = props.statsCache?.[recId];
+    if (cached) {
+      setActiveTab(cached.activeTab);
+      setCorrMethod(cached.corrMethod);
+      setEda(cached.eda);
+      setCorrelation(cached.correlation);
+      setTestResult(cached.testResult);
+      setRunId(cached.runId);
+      setChannelQuery(cached.channelQuery);
+      setSelectedChannel(cached.eda?.channel_stats[0]?.channel ?? '');
+      setSelectedPair(cached.correlation?.pairs[0] ?? null);
+      setLastAutoRecId(cached.eda ? recId : '');
+    } else {
+      setEda(null);
+      setCorrelation(null);
+      setTestResult(null);
+      setRunId('');
+      setLastAutoRecId('');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recId]);
+
+  const onSaveCache = props.onSaveCache;
+  useEffect(() => {
+    if (!recId || !onSaveCache) return;
+    onSaveCache(recId, {
+      runId,
+      eda,
+      correlation,
+      testResult,
+      activeTab,
+      corrMethod,
+      channelQuery,
+    });
+  }, [recId, runId, eda, correlation, testResult, activeTab, corrMethod, channelQuery, onSaveCache]);
+
+  const startNum = Number(windowStartS);
+  const endNum = windowEndS.trim() ? Number(windowEndS) : undefined;
+  const windowInvalid =
+    !Number.isFinite(startNum) ||
+    startNum < 0 ||
+    (endNum !== undefined && (!Number.isFinite(endNum) || endNum <= startNum));
+  const alphaNum = Number(alphaVal);
+  const alphaInvalid = !alphaVal.trim() || !Number.isFinite(alphaNum) || alphaNum <= 0 || alphaNum >= 1;
+  const refMeanInvalid = testDesign === 'one_sample_t' && (!refMeanVal.trim() || !Number.isFinite(Number(refMeanVal)));
 
   async function refreshHistory() {
     if (!isTauriRuntime()) return;
@@ -99,17 +290,30 @@ export function StatisticsEdaScreen(props: {
     }
   }
 
+  const jobBusy = starting || Boolean(activeJobId);
+
   async function handleRunEdaCorrelation(targetRec?: RecordingSession | null) {
     const active = targetRec ?? props.session;
-    if (!active || activeJobId) return;
+    if (!active || jobBusy || inFlightRef.current || windowInvalid) return;
+    inFlightRef.current = true;
+    setStarting(true);
+    setCancelRequested(false);
+    setActiveJobKind('eda');
     setErrorMsg('');
     setNoticeMsg('');
     setExportResult(null);
-    setProgressPct(0);
+    setJobStatus('QUEUED');
+    setProgressPct(null);
     setProgressStage('Scheduling EDA & correlation job...');
+    props.reportJobState?.('statistics', {
+      jobId: 'pending',
+      route: 'statistics',
+      label: 'EDA & Correlation',
+      status: 'QUEUED',
+      pct: null,
+      indeterminate: true,
+    });
 
-    const startNum = Number(windowStartS);
-    const endNum = windowEndS.trim() ? Number(windowEndS) : undefined;
     try {
       const accepted = await startEdaCorrelationJob({
         recordingId: active.recordingId,
@@ -123,9 +327,20 @@ export function StatisticsEdaScreen(props: {
         badChannels: badChannelNames,
       });
       setActiveJobId(accepted.job_id);
-      const tracker = trackJobProgress(accepted.job_id, (pct, stepLabel) => {
+      setStarting(false);
+      const tracker = trackJobProgress(accepted.job_id, (pct, stepLabel, detail) => {
         setProgressPct(pct);
         setProgressStage(stepLabel);
+        const st = detail?.status ?? 'RUNNING';
+        setJobStatus(st);
+        props.reportJobState?.('statistics', {
+          jobId: accepted.job_id,
+          route: 'statistics',
+          label: 'EDA & Correlation',
+          status: st,
+          pct,
+          indeterminate: detail?.indeterminate,
+        });
       });
       const outcome = await tracker.promise;
       const res = outcome.result as Record<string, unknown> | null;
@@ -141,6 +356,7 @@ export function StatisticsEdaScreen(props: {
         if (nextCorr.pairs.length > 0) {
           setSelectedPair(nextCorr.pairs[0]);
         }
+        setJobStatus('COMPLETED');
         setNoticeMsg(
           `Computed EDA (${nextEda.n_channels} ch) and ${nextCorr.method} correlation (${nextCorr.n_pairs} pairs).`,
         );
@@ -149,12 +365,19 @@ export function StatisticsEdaScreen(props: {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.toLowerCase().includes('cancel')) {
+        setJobStatus('CANCELLED');
         setNoticeMsg('EDA / Correlation job canceled safely.');
       } else {
+        setJobStatus('FAILED');
         setErrorMsg(msg);
       }
     } finally {
+      props.reportJobState?.('statistics', null);
+      setStarting(false);
       setActiveJobId(null);
+      setActiveJobKind(null);
+      setCancelRequested(false);
+      inFlightRef.current = false;
     }
   }
 
@@ -163,11 +386,14 @@ export function StatisticsEdaScreen(props: {
   }, []);
 
   useEffect(() => {
+    const cached = recId ? props.statsCache?.[recId] : undefined;
     if (
       props.session &&
       isTauriRuntime() &&
+      !cached?.eda &&
       lastAutoRecId !== props.session.recordingId &&
-      !activeJobId
+      !jobBusy &&
+      !inFlightRef.current
     ) {
       setLastAutoRecId(props.session.recordingId);
       setTestResult(null);
@@ -177,11 +403,24 @@ export function StatisticsEdaScreen(props: {
   }, [props.session?.recordingId]);
 
   async function handleRunStatisticalTest() {
-    if (!props.session || activeJobId) return;
+    if (!props.session || jobBusy || inFlightRef.current || alphaInvalid || refMeanInvalid) return;
+    inFlightRef.current = true;
+    setStarting(true);
+    setCancelRequested(false);
+    setActiveJobKind('test');
     setErrorMsg('');
     setNoticeMsg('');
-    setProgressPct(0);
+    setJobStatus('QUEUED');
+    setProgressPct(null);
     setProgressStage('Running participant-level statistical test...');
+    props.reportJobState?.('statistics', {
+      jobId: 'pending',
+      route: 'statistics',
+      label: 'Statistical Test',
+      status: 'QUEUED',
+      pct: null,
+      indeterminate: true,
+    });
     try {
       const accepted = await startStatisticalTestJob({
         runId: runId || undefined,
@@ -192,35 +431,57 @@ export function StatisticsEdaScreen(props: {
         unit: featureName === 'rms_uv' ? 'µV' : 'a.u.',
         refMean: Number(refMeanVal) || 0,
         correction: correctionMethod,
-        alpha: Number(alphaVal) || 0.05,
+        alpha: alphaNum,
       });
       setActiveJobId(accepted.job_id);
-      const tracker = trackJobProgress(accepted.job_id, (pct, stepLabel) => {
+      setStarting(false);
+      const tracker = trackJobProgress(accepted.job_id, (pct, stepLabel, detail) => {
         setProgressPct(pct);
         setProgressStage(stepLabel);
+        const st = detail?.status ?? 'RUNNING';
+        setJobStatus(st);
+        props.reportJobState?.('statistics', {
+          jobId: accepted.job_id,
+          route: 'statistics',
+          label: 'Statistical Test',
+          status: st,
+          pct,
+          indeterminate: detail?.indeterminate,
+        });
       });
       const outcome = await tracker.promise;
       const res = outcome.result as Record<string, unknown> | null;
       if (res?.test_result) {
+        const tr = res.test_result as StatisticalTestOutcome;
         setRunId(String(res.run_id ?? runId));
-        setTestResult(res.test_result as StatisticalTestOutcome);
-        setNoticeMsg(`Statistical analysis completed with status ${(res.test_result as StatisticalTestOutcome).status}.`);
+        setTestResult(tr);
+        setJobStatus(tr.status === 'NOT_ESTIMABLE' ? 'REVIEW_REQUIRED' : 'COMPLETED');
+        setNoticeMsg(`Statistical analysis completed with status ${tr.status}.`);
         void refreshHistory();
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.toLowerCase().includes('cancel')) {
+        setJobStatus('CANCELLED');
         setNoticeMsg('Statistical test canceled safely.');
       } else {
+        setJobStatus('FAILED');
         setErrorMsg(msg);
       }
     } finally {
+      props.reportJobState?.('statistics', null);
+      setStarting(false);
       setActiveJobId(null);
+      setActiveJobKind(null);
+      setCancelRequested(false);
+      inFlightRef.current = false;
     }
   }
 
   async function handleExportReport() {
-    if (!props.session || (!eda && !testResult)) return;
+    if (!props.session || (!eda && !testResult) || exporting || inFlightRef.current) return;
+    inFlightRef.current = true;
+    setExporting(true);
     setErrorMsg('');
     try {
       const payload = {
@@ -250,13 +511,20 @@ export function StatisticsEdaScreen(props: {
         JSON.stringify(payload),
       );
       setExportResult(out);
-      setNoticeMsg(`Exported CSV, XLSX, PDF, and HTML statistics report bundle.`);
+      setNoticeMsg('Exported CSV, XLSX, PDF, and HTML statistics report bundle.');
+      pushToast({ tone: 'success', title: 'Statistics Bundle Exported', detail: 'CSV, XLSX, PDF, and HTML saved' });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExporting(false);
+      inFlightRef.current = false;
     }
   }
 
   async function handleLoadSavedRun(id: string) {
+    if (loadingRun || jobBusy || inFlightRef.current) return;
+    inFlightRef.current = true;
+    setLoadingRun(true);
     setErrorMsg('');
     try {
       const bundle = await loadStatisticsRun(id);
@@ -277,22 +545,29 @@ export function StatisticsEdaScreen(props: {
         setTestResult(parsedTest as StatisticalTestOutcome);
       }
       setNoticeMsg(`Loaded persisted statistics run ${id}.`);
+      pushToast({ tone: 'info', title: 'Loaded Saved Run', detail: id });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoadingRun(false);
+      inFlightRef.current = false;
     }
   }
 
   async function handleCancel() {
-    if (!activeJobId) return;
-    await cancelJob(activeJobId);
+    if (!activeJobId || cancelRequested) return;
+    setCancelRequested(true);
+    try {
+      const accepted = await cancelJob(activeJobId);
+      if (!accepted) {
+        setCancelRequested(false);
+        setErrorMsg('Could not confirm cancellation request.');
+      }
+    } catch (err) {
+      setCancelRequested(false);
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
   }
-
-  const filteredStats = useMemo(() => {
-    const rows = eda?.channel_stats ?? [];
-    const q = channelQuery.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) => r.channel.toLowerCase().includes(q));
-  }, [eda, channelQuery]);
 
   const activeChannelStat: ChannelEdaStat | null = useMemo(() => {
     if (!eda?.channel_stats.length) return null;
@@ -313,6 +588,102 @@ export function StatisticsEdaScreen(props: {
 
   const distinctParticipants = new Set(props.studySubjects.map((s) => s.participant_id)).size;
 
+  const pairColumns: VirtualColumn<ChannelPairCorr & Record<string, unknown>>[] = [
+    {
+      key: 'pair',
+      label: 'Channel Pair',
+      sortable: true,
+      sortValue: (p) => `${p.channel_a}-${p.channel_b}`,
+      render: (p) => <span className="font-mono-tech">{p.channel_a} ↔ {p.channel_b}</span>,
+    },
+    {
+      key: 'coefficient',
+      label: 'Coefficient',
+      sortable: true,
+      sortValue: (p) => Math.abs(p.coefficient ?? 0),
+      render: (p) => <span className="font-mono-tech font-semibold text-[#F36C70]">{fmtNum(p.coefficient, 4)}</span>,
+    },
+    {
+      key: 'n_valid',
+      label: 'Valid Samples',
+      sortable: true,
+      sortValue: (p) => p.n_valid,
+      render: (p) => <span className="font-mono-tech text-[#A5A8B1]">{p.n_valid}</span>,
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      sortable: true,
+      render: (p) => <span className="text-[#45B692]">{p.status}</span>,
+    },
+  ];
+
+  const edaColumns: VirtualColumn<ChannelEdaStat & Record<string, unknown>>[] = [
+    {
+      key: 'channel',
+      label: 'Channel',
+      sortable: true,
+      render: (r) => <span className="font-mono-tech font-medium">{r.channel}</span>,
+    },
+    {
+      key: 'mean',
+      label: 'Mean',
+      sortable: true,
+      sortValue: (r) => r.mean ?? 0,
+      render: (r) => <span className="font-mono-tech text-[#A5A8B1]">{fmtNum(r.mean, 2)}</span>,
+    },
+    {
+      key: 'sd',
+      label: 'SD',
+      sortable: true,
+      sortValue: (r) => r.sd ?? 0,
+      render: (r) => <span className="font-mono-tech text-[#A5A8B1]">{fmtNum(r.sd, 2)}</span>,
+    },
+    {
+      key: 'median',
+      label: 'Median',
+      sortable: true,
+      sortValue: (r) => r.median ?? 0,
+      render: (r) => <span className="font-mono-tech text-[#A5A8B1]">{fmtNum(r.median, 2)}</span>,
+    },
+    {
+      key: 'iqr',
+      label: 'IQR',
+      sortable: true,
+      sortValue: (r) => r.iqr ?? 0,
+      render: (r) => <span className="font-mono-tech text-[#A5A8B1]">{fmtNum(r.iqr, 2)}</span>,
+    },
+    {
+      key: 'minmax',
+      label: 'Min / Max',
+      sortable: false,
+      render: (r) => (
+        <span className="font-mono-tech text-[#A5A8B1]">
+          {fmtNum(r.min, 1)} / {fmtNum(r.max, 1)}
+        </span>
+      ),
+    },
+    {
+      key: 'missing_count',
+      label: 'Missing',
+      sortable: true,
+      sortValue: (r) => r.missing_count,
+      render: (r) => (
+        <span className="font-mono-tech text-[#45B692]">
+          {r.missing_count} ({fmtNum(r.missing_pct, 1)}%)
+        </span>
+      ),
+    },
+  ];
+
+  const subTabs: Array<{ id: StatisticsTab; label: string }> = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'descriptives', label: 'Descriptive EDA' },
+    { id: 'correlation', label: 'Correlation Matrix' },
+    { id: 'tests', label: 'Statistical Tests' },
+    { id: 'export', label: 'Export & Report' },
+  ];
+
   return (
     <div className="space-y-5">
       <SessionHeader
@@ -330,13 +701,23 @@ export function StatisticsEdaScreen(props: {
         }
         secondaryActions={[
           ...(activeJobId
-            ? [{ label: 'Cancel Job', onClick: () => { void handleCancel(); } }]
-            : [{ label: 'Export Report', onClick: () => { void handleExportReport(); }, disabled: !eda && !testResult }]),
+            ? [{ label: cancelRequested ? 'Canceling…' : 'Cancel Job', onClick: () => { void handleCancel(); }, disabled: cancelRequested }]
+            : [
+                {
+                  label: exporting ? 'Exporting...' : 'Export Report',
+                  onClick: () => { void handleExportReport(); },
+                  disabled: (!eda && !testResult) || exporting,
+                  loading: exporting,
+                  disabledReason: !eda && !testResult ? 'Run EDA or statistical test first.' : undefined,
+                },
+              ]),
         ]}
         primaryAction={{
-          label: activeJobId ? 'Running...' : 'Run EDA & Correlation',
+          label: jobBusy ? 'Running...' : 'Run EDA & Correlation',
           onClick: () => { void handleRunEdaCorrelation(); },
-          disabled: Boolean(activeJobId),
+          disabled: jobBusy || windowInvalid,
+          loading: jobBusy,
+          disabledReason: windowInvalid ? 'Fix invalid window start/end seconds.' : undefined,
         }}
       />
 
@@ -353,19 +734,29 @@ export function StatisticsEdaScreen(props: {
         </div>
       </div>
 
-      {activeJobId && (
-        <div role="status" className="rounded-xl border border-[#E5484D]/40 bg-[#302024]/50 p-3 text-[12px]">
-          <div className="flex items-center justify-between">
-            <span className="font-medium text-[#F5F5F6]">{progressStage || 'Processing statistics job...'}</span>
-            <span className="font-mono-tech text-[#F36C70]">{progressPct}%</span>
-          </div>
-          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#0B0C0F]">
-            <div className="h-full bg-[#E5484D] transition-all" style={{ width: `${progressPct}%` }} />
-          </div>
-        </div>
+      {jobBusy && (
+        <JobProgress
+          title={activeJobKind === 'test' ? 'Running Participant-Level Statistical Test' : 'Computing Multichannel EDA & Correlation'}
+          activeStep={cancelRequested ? 'Waiting for worker to cancel…' : progressStage || 'Processing statistics job...'}
+          progressPct={progressPct}
+          indeterminate={progressPct === null}
+          status={jobStatus}
+          jobId={activeJobId ?? undefined}
+          canceling={cancelRequested}
+          cancelDisabled={!activeJobId || cancelRequested}
+          onCancel={() => { void handleCancel(); }}
+        />
       )}
 
-      {errorMsg && <QCNotice tone="error" title="Statistics Worker Error" detail={errorMsg} />}
+      {errorMsg && (
+        <QCNotice
+          tone="error"
+          title="Statistics Worker Error"
+          detail={errorMsg}
+          actionLabel={!jobBusy ? 'Retry' : undefined}
+          onAction={!jobBusy ? () => { void handleRunEdaCorrelation(); } : undefined}
+        />
+      )}
       {noticeMsg && <QCNotice tone="success" title="Statistics Updated" detail={noticeMsg} />}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -389,6 +780,7 @@ export function StatisticsEdaScreen(props: {
               ? `Raw rows: ${testResult.raw_observation_count} · Zero pseudoreplication`
               : 'Unit of inference: participant_id'
           }
+          tooltip="Inferential tests aggregate epochs to participant_id so within-subject samples never inflate effective sample size."
         />
         <MetricCard
           label="Hypothesis Test"
@@ -404,24 +796,29 @@ export function StatisticsEdaScreen(props: {
 
       {/* Controls & Subtab Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#30333C] bg-[#17191E] p-3">
-        <div className="flex flex-wrap gap-1.5">
-          {[
-            { id: 'overview', label: 'Overview' },
-            { id: 'descriptives', label: 'Descriptive EDA' },
-            { id: 'correlation', label: 'Correlation Matrix' },
-            { id: 'tests', label: 'Statistical Tests' },
-            { id: 'export', label: 'Export & Report' },
-          ].map((tab) => {
+        <div
+          role="group"
+          aria-label="Statistics views"
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+            const idx = subTabs.findIndex((t) => t.id === activeTab);
+            const next = e.key === 'ArrowRight' ? (idx + 1) % subTabs.length : (idx - 1 + subTabs.length) % subTabs.length;
+            setActiveTab(subTabs[next].id);
+          }}
+          className="flex flex-wrap gap-1.5"
+        >
+          {subTabs.map((tab) => {
             const active = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setActiveTab(tab.id as StatisticsTab)}
-                className={`min-h-9 rounded-lg px-3 text-[12px] font-medium transition ${
+                aria-pressed={active}
+                onClick={() => setActiveTab(tab.id)}
+                className={`ws-btn min-h-9 rounded-lg px-3 text-[12px] font-medium ${
                   active
-                    ? 'bg-[#E5484D] text-white'
-                    : 'border border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:text-[#F5F5F6]'
+                    ? 'bg-[#C63338] text-white'
+                    : 'border border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:border-[#434754] hover:text-[#F5F5F6]'
                 }`}
               >
                 {tab.label}
@@ -442,19 +839,25 @@ export function StatisticsEdaScreen(props: {
           </select>
           <input
             aria-label="Window start seconds"
+            aria-invalid={windowInvalid}
             value={windowStartS}
             onChange={(e) => setWindowStartS(e.target.value)}
             placeholder="Start s"
-            className="font-mono-tech h-9 w-20 rounded-lg border border-[#30333C] bg-[#202229] px-2 text-[#F5F5F6]"
+            className={`font-mono-tech h-9 w-20 rounded-lg border px-2 text-[#F5F5F6] ${
+              windowInvalid ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#202229]'
+            }`}
           />
           <input
             aria-label="Window end seconds"
+            aria-invalid={windowInvalid}
             value={windowEndS}
             onChange={(e) => setWindowEndS(e.target.value)}
             placeholder="End s"
-            className="font-mono-tech h-9 w-20 rounded-lg border border-[#30333C] bg-[#202229] px-2 text-[#F5F5F6]"
+            className={`font-mono-tech h-9 w-20 rounded-lg border px-2 text-[#F5F5F6] ${
+              windowInvalid ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#202229]'
+            }`}
           />
-          <label className="flex items-center gap-1.5 text-[#A5A8B1]">
+          <label className="flex cursor-pointer items-center gap-1.5 text-[#A5A8B1]">
             <input
               type="checkbox"
               checked={excludeBads}
@@ -477,60 +880,39 @@ export function StatisticsEdaScreen(props: {
                   : 'Run EDA & correlation to compute real sensor-space coupling'
               }
             >
-              {rankedPairs.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-[12px]">
-                    <thead className="border-b border-[#30333C] text-[11px] text-[#80848E]">
-                      <tr>
-                        <th className="py-2 pr-3">Channel Pair</th>
-                        <th className="py-2 pr-3">Coefficient</th>
-                        <th className="py-2 pr-3">Valid Samples</th>
-                        <th className="py-2">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rankedPairs.slice(0, 12).map((p) => (
-                        <tr
-                          key={`${p.channel_a}-${p.channel_b}`}
-                          onClick={() => {
-                            setSelectedPair(p);
-                            setActiveTab('correlation');
-                          }}
-                          className="cursor-pointer border-b border-[#30333C]/40 hover:bg-[#202229]"
-                        >
-                          <td className="font-mono-tech py-2 pr-3 text-[#F5F5F6]">
-                            {p.channel_a} ↔ {p.channel_b}
-                          </td>
-                          <td className="font-mono-tech py-2 pr-3 font-semibold text-[#F36C70]">
-                            {fmtNum(p.coefficient, 4)}
-                          </td>
-                          <td className="font-mono-tech py-2 pr-3 text-[#A5A8B1]">{p.n_valid}</td>
-                          <td className="py-2 text-[#45B692]">{p.status}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="text-[12px] text-[#80848E]">No correlation pairs loaded yet.</p>
-              )}
+              <VirtualizedDataTable
+                label="Top correlated channel pairs"
+                loading={jobBusy && activeJobKind === 'eda' && rankedPairs.length === 0}
+                rows={rankedPairs as Array<ChannelPairCorr & Record<string, unknown>>}
+                columns={pairColumns}
+                rowKey={(p) => `${p.channel_a}-${p.channel_b}`}
+                selectedKey={selectedPair ? `${selectedPair.channel_a}-${selectedPair.channel_b}` : undefined}
+                onSelectRow={(p) => {
+                  setSelectedPair(p);
+                  setActiveTab('correlation');
+                }}
+                searchPlaceholder="Filter channel pairs..."
+                emptyTitle="No correlation pairs loaded yet."
+                emptyDetail="Run EDA & Correlation to compute channel-pair coupling."
+              />
             </PanelCard>
           </div>
 
           <div className="space-y-4 lg:col-span-5">
             <PanelCard title="Saved Statistics Runs (SQLite)" subtitle="Reload prior reproducible analysis bundles">
               {savedRuns.length > 0 ? (
-                <div className="max-h-56 space-y-2 overflow-y-auto">
+                <div className="max-h-64 space-y-2 overflow-y-auto">
                   {savedRuns.slice(0, 8).map((r) => (
                     <button
                       key={r.id}
                       type="button"
+                      disabled={loadingRun || jobBusy}
                       onClick={() => { void handleLoadSavedRun(r.id); }}
-                      className="flex w-full items-center justify-between rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2 text-left text-[12px] hover:border-[#E5484D]"
+                      className="ws-btn flex w-full items-center justify-between rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2 text-left text-[12px] hover:border-[#E5484D] hover:bg-[#272A34] disabled:opacity-50"
                     >
                       <div className="min-w-0">
                         <p className="font-mono-tech truncate text-[#F5F5F6]">{r.id}</p>
-                        <p className="text-[11px] text-[#80848E]">
+                        <p className="text-[11px] text-[#8E939E]">
                           {r.method} · {r.feature_name}
                         </p>
                       </div>
@@ -541,7 +923,7 @@ export function StatisticsEdaScreen(props: {
                   ))}
                 </div>
               ) : (
-                <p className="text-[12px] text-[#80848E]">No persisted statistics runs yet.</p>
+                <p className="text-[12px] text-[#8E939E]">No persisted statistics runs yet.</p>
               )}
             </PanelCard>
           </div>
@@ -554,59 +936,19 @@ export function StatisticsEdaScreen(props: {
             <PanelCard
               title="Multichannel Descriptive EDA"
               subtitle="Exact mean, SD, variance, min/max, median, Q1/Q3, IQR, and missing counts (µV)"
-              rightSlot={
-                <input
-                  aria-label="Filter channels"
-                  value={channelQuery}
-                  onChange={(e) => setChannelQuery(e.target.value)}
-                  placeholder="Filter channel..."
-                  className="h-8 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 text-[12px] text-[#F5F5F6]"
-                />
-              }
             >
-              <div className="max-h-[420px] overflow-auto">
-                <table className="w-full text-left text-[11px]">
-                  <thead className="sticky top-0 border-b border-[#30333C] bg-[#17191E] text-[#80848E]">
-                    <tr>
-                      <th className="py-2 pr-2">Channel</th>
-                      <th className="py-2 pr-2">Mean</th>
-                      <th className="py-2 pr-2">SD</th>
-                      <th className="py-2 pr-2">Median</th>
-                      <th className="py-2 pr-2">IQR</th>
-                      <th className="py-2 pr-2">Min / Max</th>
-                      <th className="py-2">Missing</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredStats.map((row) => {
-                      const active = activeChannelStat?.channel === row.channel;
-                      return (
-                        <tr
-                          key={row.channel}
-                          onClick={() => setSelectedChannel(row.channel)}
-                          className={`cursor-pointer border-b border-[#30333C]/40 ${
-                            active ? 'bg-[#302024]' : 'hover:bg-[#202229]'
-                          }`}
-                        >
-                          <td className="font-mono-tech py-1.5 pr-2 font-medium text-[#F5F5F6]">
-                            {row.channel}
-                          </td>
-                          <td className="font-mono-tech py-1.5 pr-2 text-[#A5A8B1]">{fmtNum(row.mean, 2)}</td>
-                          <td className="font-mono-tech py-1.5 pr-2 text-[#A5A8B1]">{fmtNum(row.sd, 2)}</td>
-                          <td className="font-mono-tech py-1.5 pr-2 text-[#A5A8B1]">{fmtNum(row.median, 2)}</td>
-                          <td className="font-mono-tech py-1.5 pr-2 text-[#A5A8B1]">{fmtNum(row.iqr, 2)}</td>
-                          <td className="font-mono-tech py-1.5 pr-2 text-[#A5A8B1]">
-                            {fmtNum(row.min, 1)} / {fmtNum(row.max, 1)}
-                          </td>
-                          <td className="font-mono-tech py-1.5 text-[#45B692]">
-                            {row.missing_count} ({fmtNum(row.missing_pct, 1)}%)
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+              <VirtualizedDataTable
+                label="Channel descriptive EDA"
+                loading={jobBusy && activeJobKind === 'eda' && !(eda?.channel_stats.length)}
+                rows={(eda?.channel_stats ?? []) as Array<ChannelEdaStat & Record<string, unknown>>}
+                columns={edaColumns}
+                rowKey={(r) => r.channel}
+                selectedKey={activeChannelStat?.channel}
+                onSelectRow={(r) => setSelectedChannel(r.channel)}
+                searchPlaceholder="Filter channel..."
+                emptyTitle="No descriptive EDA computed yet."
+                emptyDetail="Run EDA & Correlation to summarize channels."
+              />
             </PanelCard>
           </div>
 
@@ -615,9 +957,16 @@ export function StatisticsEdaScreen(props: {
               title={activeChannelStat ? `Distribution: ${activeChannelStat.channel}` : 'Channel Distribution'}
               subtitle="Sample amplitude histogram & Tukey boxplot quartiles (µV)"
             >
-              {activeChannelStat ? (
+              {jobBusy && activeJobKind === 'eda' && !activeChannelStat ? (
+                <ChartSkeleton heightClass="h-56" />
+              ) : activeChannelStat ? (
                 <div className="space-y-4">
-                  <svg viewBox="0 0 360 150" className="h-40 w-full rounded-lg border border-[#30333C] bg-[#0B0C0F] p-2">
+                  <svg
+                    viewBox="0 0 360 150"
+                    role="img"
+                    aria-label={`Amplitude histogram for channel ${activeChannelStat.channel} in microvolts`}
+                    className="h-40 w-full rounded-lg border border-[#30333C] bg-[#0B0C0F] p-2"
+                  >
                     {(() => {
                       const counts = activeChannelStat.histogram_counts ?? [];
                       const maxC = Math.max(1, ...counts);
@@ -642,15 +991,15 @@ export function StatisticsEdaScreen(props: {
 
                   <div className="grid grid-cols-3 gap-2 rounded-lg border border-[#30333C] bg-[#202229] p-3 text-[11px]">
                     <div>
-                      <span className="text-[#80848E]">Q1 (25%)</span>
+                      <span className="text-[#8E939E]">Q1 (25%)</span>
                       <p className="font-mono-tech text-[#F5F5F6]">{fmtNum(activeChannelStat.q1, 3)} µV</p>
                     </div>
                     <div>
-                      <span className="text-[#80848E]">Median</span>
+                      <span className="text-[#8E939E]">Median</span>
                       <p className="font-mono-tech text-[#45B692]">{fmtNum(activeChannelStat.median, 3)} µV</p>
                     </div>
                     <div>
-                      <span className="text-[#80848E]">Q3 (75%)</span>
+                      <span className="text-[#8E939E]">Q3 (75%)</span>
                       <p className="font-mono-tech text-[#F5F5F6]">{fmtNum(activeChannelStat.q3, 3)} µV</p>
                     </div>
                   </div>
@@ -672,7 +1021,7 @@ export function StatisticsEdaScreen(props: {
                   )}
                 </div>
               ) : (
-                <p className="text-[12px] text-[#80848E]">Select a channel row to inspect its distribution.</p>
+                <p className="text-[12px] text-[#8E939E]">Select a channel row to inspect its distribution.</p>
               )}
             </PanelCard>
           </div>
@@ -704,67 +1053,18 @@ export function StatisticsEdaScreen(props: {
                 </label>
               }
             >
-              {correlation && correlation.channels.length > 0 ? (
-                <div className="overflow-auto">
-                  <div
-                    className="inline-grid gap-[1px] rounded-lg border border-[#30333C] bg-[#0B0C0F] p-2"
-                    style={{
-                      gridTemplateColumns: `80px repeat(${correlation.channels.length}, minmax(16px, 22px))`,
-                    }}
-                  >
-                    <div />
-                    {correlation.channels.map((ch) => (
-                      <div
-                        key={`hdr-${ch}`}
-                        title={ch}
-                        className="truncate text-center font-mono-tech text-[9px] text-[#80848E]"
-                      >
-                        {ch.replace('-A1', '').replace('-A2', '').slice(0, 4)}
-                      </div>
-                    ))}
-                    {correlation.channels.map((rowCh, rIdx) => (
-                      <div key={`row-${rowCh}`} className="contents">
-                        <div
-                          title={rowCh}
-                          className="truncate pr-1.5 text-right font-mono-tech text-[10px] text-[#A5A8B1]"
-                        >
-                          {rowCh}
-                        </div>
-                        {correlation.channels.map((colCh, cIdx) => {
-                          const val = correlation.matrix[rIdx]?.[cIdx] ?? null;
-                          const muted = val !== null && rIdx !== cIdx && Math.abs(val) < corrThreshold;
-                          return (
-                            <button
-                              key={`cell-${rIdx}-${cIdx}`}
-                              type="button"
-                              title={`${rowCh} vs ${colCh}: ${val !== null ? val.toFixed(4) : 'Unavailable'}`}
-                              onClick={() => {
-                                const pair = correlation.pairs.find(
-                                  (p) => (p.channel_a === rowCh && p.channel_b === colCh)
-                                    || (p.channel_a === colCh && p.channel_b === rowCh),
-                                );
-                                setSelectedPair(pair ?? {
-                                  channel_a: rowCh,
-                                  channel_b: colCh,
-                                  coefficient: val,
-                                  n_valid: val === null ? 0 : eda?.channel_stats[rIdx]?.n_valid ?? 0,
-                                  method: correlation.method,
-                                  status: val === null ? 'unavailable' : 'ok',
-                                });
-                              }}
-                              style={{
-                                backgroundColor: muted ? '#17191E' : corrHeatColor(val),
-                              }}
-                              className="h-4 w-full rounded-[2px] border border-transparent hover:border-white"
-                            />
-                          );
-                        })}
-                      </div>
-                    ))}
-                  </div>
-                </div>
+              {jobBusy && activeJobKind === 'eda' && !correlation ? (
+                <ChartSkeleton heightClass="h-80" />
+              ) : correlation && correlation.channels.length > 0 ? (
+                <CorrelationHeatmapGrid
+                  correlation={correlation}
+                  corrThreshold={corrThreshold}
+                  selectedPair={selectedPair}
+                  edaStats={eda?.channel_stats}
+                  onSelectPair={setSelectedPair}
+                />
               ) : (
-                <p className="text-[12px] text-[#80848E]">Correlation matrix unavailable.</p>
+                <p className="text-[12px] text-[#8E939E]">Correlation matrix unavailable.</p>
               )}
             </PanelCard>
           </div>
@@ -774,20 +1074,20 @@ export function StatisticsEdaScreen(props: {
               {selectedPair ? (
                 <div className="space-y-3 text-[12px]">
                   <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
-                    <span className="text-[#80848E]">Selected Channel Pair</span>
+                    <span className="text-[#8E939E]">Selected Channel Pair</span>
                     <p className="font-mono-tech mt-1 text-[14px] font-semibold text-[#F5F5F6]">
                       {selectedPair.channel_a} ↔ {selectedPair.channel_b}
                     </p>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
-                      <span className="text-[#80848E]">Coefficient ({selectedPair.method})</span>
+                      <span className="text-[#8E939E]">Coefficient ({selectedPair.method})</span>
                       <p className="font-mono-tech mt-1 text-[16px] font-semibold text-[#F36C70]">
                         {fmtNum(selectedPair.coefficient, 4)}
                       </p>
                     </div>
                     <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
-                      <span className="text-[#80848E]">Valid Samples</span>
+                      <span className="text-[#8E939E]">Valid Samples</span>
                       <p className="font-mono-tech mt-1 text-[16px] font-semibold text-[#F5F5F6]">
                         {selectedPair.n_valid}
                       </p>
@@ -800,7 +1100,7 @@ export function StatisticsEdaScreen(props: {
                   </div>
                 </div>
               ) : (
-                <p className="text-[12px] text-[#80848E]">Select any heatmap cell to inspect pair metrics.</p>
+                <p className="text-[12px] text-[#8E939E]">Select any heatmap cell to inspect pair metrics.</p>
               )}
             </PanelCard>
           </div>
@@ -813,6 +1113,12 @@ export function StatisticsEdaScreen(props: {
             <PanelCard
               title="Participant-Level Hypothesis & ANOVA"
               subtitle="Unit of inference fixed strictly at participant_id (no pseudoreplication)."
+              rightSlot={
+                <InfoTooltip
+                  label="About NOT_ESTIMABLE guardrail"
+                  content="Single or unlabeled recordings cannot support between-condition inference without pseudoreplication and return NOT_ESTIMABLE honestly."
+                />
+              }
             >
               <div className="space-y-3 text-[12px]">
                 <div>
@@ -880,8 +1186,12 @@ export function StatisticsEdaScreen(props: {
                     <input
                       id="stat-alpha"
                       value={alphaVal}
+                      aria-invalid={alphaInvalid}
+                      aria-describedby={alphaInvalid ? 'stat-alpha-err' : undefined}
                       onChange={(e) => setAlphaVal(e.target.value)}
-                      className="font-mono-tech mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-2 text-[#F5F5F6]"
+                      className={`font-mono-tech mt-1 h-10 w-full rounded-lg border px-2 text-[#F5F5F6] ${
+                        alphaInvalid ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#202229]'
+                      }`}
                     />
                   </div>
                   <div>
@@ -891,27 +1201,39 @@ export function StatisticsEdaScreen(props: {
                     <input
                       id="stat-ref"
                       value={refMeanVal}
+                      aria-invalid={refMeanInvalid}
                       onChange={(e) => setRefMeanVal(e.target.value)}
-                      className="font-mono-tech mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-2 text-[#F5F5F6]"
+                      className={`font-mono-tech mt-1 h-10 w-full rounded-lg border px-2 text-[#F5F5F6] ${
+                        refMeanInvalid ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#202229]'
+                      }`}
                     />
                   </div>
                 </div>
+                {alphaInvalid && (
+                  <p id="stat-alpha-err" className="text-[11px] text-[#F36C70]">
+                    Alpha must be strictly between 0 and 1 (e.g. 0.05).
+                  </p>
+                )}
 
-                <button
-                  type="button"
+                <ActionButton
+                  variant="primary"
+                  loading={jobBusy && activeJobKind === 'test'}
+                  loadingLabel="Running Statistical Test..."
                   onClick={() => { void handleRunStatisticalTest(); }}
-                  disabled={Boolean(activeJobId)}
-                  className="min-h-10 w-full rounded-lg bg-[#E5484D] px-4 text-[13px] font-semibold text-white hover:bg-[#F25F63] disabled:opacity-50"
+                  disabled={jobBusy || alphaInvalid || refMeanInvalid}
+                  className="w-full"
                 >
                   Run Statistical Test
-                </button>
+                </ActionButton>
               </div>
             </PanelCard>
           </div>
 
           <div className="lg:col-span-7">
             <PanelCard title="Statistical Inference & Assumption Report" subtitle="Verified SciPy / statsmodels outputs">
-              {testResult ? (
+              {jobBusy && activeJobKind === 'test' ? (
+                <TableSkeleton rows={4} />
+              ) : testResult ? (
                 <div className="space-y-3 text-[12px]">
                   <div className="flex items-center justify-between rounded-lg border border-[#30333C] bg-[#202229] p-3">
                     <div>
@@ -935,23 +1257,23 @@ export function StatisticsEdaScreen(props: {
                     <>
                       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                         <div className="rounded-lg border border-[#30333C] bg-[#202229] p-2.5">
-                          <span className="text-[11px] text-[#80848E]">Statistic</span>
+                          <span className="text-[11px] text-[#8E939E]">Statistic</span>
                           <p className="font-mono-tech text-[#F5F5F6]">{fmtNum(testResult.statistic, 4)}</p>
                         </div>
                         <div className="rounded-lg border border-[#30333C] bg-[#202229] p-2.5">
-                          <span className="text-[11px] text-[#80848E]">p (raw / adj)</span>
+                          <span className="text-[11px] text-[#8E939E]">p (raw / adj)</span>
                           <p className="font-mono-tech text-[#45B692]">
                             {fmtNum(testResult.p_raw, 4)} / {fmtNum(testResult.p_adjusted, 4)}
                           </p>
                         </div>
                         <div className="rounded-lg border border-[#30333C] bg-[#202229] p-2.5">
-                          <span className="text-[11px] text-[#80848E]">{testResult.effect_size?.name ?? 'Effect'}</span>
+                          <span className="text-[11px] text-[#8E939E]">{testResult.effect_size?.name ?? 'Effect'}</span>
                           <p className="font-mono-tech text-[#F36C70]">
                             {fmtNum(testResult.effect_size?.value, 4)}
                           </p>
                         </div>
                         <div className="rounded-lg border border-[#30333C] bg-[#202229] p-2.5">
-                          <span className="text-[11px] text-[#80848E]">95% CI</span>
+                          <span className="text-[11px] text-[#8E939E]">95% CI</span>
                           <p className="font-mono-tech text-[#F5F5F6]">
                             [{fmtNum(testResult.ci_low, 3)}, {fmtNum(testResult.ci_high, 3)}]
                           </p>
@@ -962,7 +1284,7 @@ export function StatisticsEdaScreen(props: {
                         <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
                           <p className="mb-2 font-semibold text-[#F5F5F6]">Post-Hoc Pairwise Comparisons</p>
                           <table className="w-full text-left text-[11px]">
-                            <thead className="border-b border-[#30333C] text-[#80848E]">
+                            <thead className="border-b border-[#30333C] text-[#8E939E]">
                               <tr>
                                 <th className="py-1">Comparison</th>
                                 <th className="py-1">p_adjusted</th>
@@ -992,11 +1314,13 @@ export function StatisticsEdaScreen(props: {
                         testResult.reason ??
                         'Assign multi-subject condition labels in Datasets & Labels and extract features before inferential testing.'
                       }
+                      actionLabel="Go to Datasets & Labels"
+                      onAction={() => props.onNavigate('datasets')}
                     />
                   )}
                 </div>
               ) : (
-                <p className="text-[12px] text-[#80848E]">
+                <p className="text-[12px] text-[#8E939E]">
                   Select a statistical design and click Run Statistical Test. Single unlabeled files are guarded against pseudoreplication.
                 </p>
               )}
@@ -1010,32 +1334,31 @@ export function StatisticsEdaScreen(props: {
           title="Export Reproducible Statistical Report Bundle"
           subtitle="Exports CSV, multi-sheet Excel (XLSX), printable PDF, and standalone offline HTML with SHA-256 provenance."
           rightSlot={
-            <button
-              type="button"
+            <ActionButton
+              variant="primary"
+              size="sm"
+              loading={exporting}
+              loadingLabel="Generating..."
               onClick={() => { void handleExportReport(); }}
-              disabled={!eda && !testResult}
-              className="min-h-9 rounded-lg bg-[#E5484D] px-4 text-[12px] font-semibold text-white hover:bg-[#F25F63] disabled:opacity-50"
+              disabled={(!eda && !testResult) || exporting}
+              disabledReason={!eda && !testResult ? 'Run EDA or statistical test first.' : undefined}
             >
               Generate CSV / XLSX / PDF / HTML
-            </button>
+            </ActionButton>
           }
         >
           {exportResult ? (
-            <div className="grid grid-cols-1 gap-3 text-[12px] sm:grid-cols-2">
-              {[
+            <ExportArtifactPanel
+              title="Statistics Report Bundle"
+              paths={[
                 { label: 'Descriptive CSV', path: exportResult.csv_path },
                 { label: 'Multi-Sheet Workbook (XLSX)', path: exportResult.xlsx_path },
                 { label: 'Research Summary Report (PDF)', path: exportResult.pdf_path },
                 { label: 'Standalone Offline Report (HTML)', path: exportResult.html_path },
-              ].map((item) => (
-                <div key={item.label} className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
-                  <span className="text-[11px] text-[#80848E]">{item.label}</span>
-                  <p className="font-mono-tech mt-1 break-all text-[#45B692]">{item.path}</p>
-                </div>
-              ))}
-            </div>
+              ]}
+            />
           ) : (
-            <p className="text-[12px] text-[#80848E]">
+            <p className="text-[12px] text-[#8E939E]">
               Click Export Report to write verified statistical bundles under reports/ and record SHA-256 checksums in SQLite.
             </p>
           )}

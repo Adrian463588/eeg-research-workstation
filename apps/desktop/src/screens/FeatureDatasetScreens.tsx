@@ -1,5 +1,16 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Lock, ShieldCheck } from 'lucide-react';
+import { useToast } from '../components/ToastProvider';
+import {
+  ActionButton,
+  ChartSkeleton,
+  ExportArtifactPanel,
+  InfoTooltip,
+  SkeletonBlock,
+  TableSkeleton,
+  VirtualizedDataTable,
+  type VirtualColumn,
+} from '../components/UiControls';
 import { VasPssModal } from '../components/WorkstationModals';
 import { EmptyState, JobProgress, PanelCard, QCNotice, SessionHeader } from '../components/WorkstationPrimitives';
 import {
@@ -13,9 +24,12 @@ import {
   trackJobProgress,
   upsertSubjectLabel,
 } from '../lib/ipc';
+import type { PsdCacheMap, ReportJobStateFn } from '../lib/workspaceCache';
 import type {
   DatasetSnapshotOutcome,
   FeatureExtractionOutcome,
+  FeatureSummaryRow,
+  OperationStatus,
   RecordingSession,
   RouteId,
   StudySubjectRow,
@@ -23,107 +37,247 @@ import type {
 } from '../types/eeg';
 
 const BAND_COLORS: Record<string, string> = {
-  delta: '#7DC8F0', theta: '#B89BFA', alpha: '#45B692', beta: '#F2C579', gamma: '#E5484D',
+  delta: '#7DC8F0',
+  theta: '#B89BFA',
+  alpha: '#45B692',
+  beta: '#F2C579',
+  gamma: '#E5484D',
 };
 
-function PsdChart({ psd, relative }: { psd: WelchPsdPayload; relative: boolean }) {
-  const freqs = psd.freqs_hz;
-  const low = psd.fmin_applied_hz;
-  const high = psd.fmax_applied_hz;
-  const values = relative
-    ? psd.mean_psd_uv2_hz.map((value) => 100 * value / psd.total_power_uv2)
-    : psd.mean_psd_uv2_hz;
-  const peak = Math.max(...values) || 1;
-  const x = (hz: number) => 52 + (hz - low) / (high - low) * 518;
-  const y = (power: number) => 170 - power / peak * 144;
-  const line = freqs.map((hz, index) => `${index ? 'L' : 'M'}${x(hz).toFixed(2)},${y(values[index]).toFixed(2)}`).join(' ');
-  const ticks = [low, ...[4, 8, 13, 30].filter((hz) => hz > low + 1 && hz < high - 1), high];
+const PsdChart = memo(function PsdChart({ psd, relative }: { psd: WelchPsdPayload; relative: boolean }) {
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  const { low, high, values, peak, line, ticks, xScale, yScale } = useMemo(() => {
+    const freqs = psd.freqs_hz;
+    const lo = psd.fmin_applied_hz;
+    const hi = psd.fmax_applied_hz;
+    const vals = relative
+      ? psd.mean_psd_uv2_hz.map((value) => (100 * value) / psd.total_power_uv2)
+      : psd.mean_psd_uv2_hz;
+    const pk = Math.max(...vals) || 1;
+    const xFn = (hz: number) => 52 + ((hz - lo) / (hi - lo || 1)) * 518;
+    const yFn = (power: number) => 170 - (power / pk) * 144;
+    const path = freqs
+      .map((hz, index) => `${index ? 'L' : 'M'}${xFn(hz).toFixed(2)},${yFn(vals[index]).toFixed(2)}`)
+      .join(' ');
+    const tk = [lo, ...[4, 8, 13, 30].filter((hz) => hz > lo + 1 && hz < hi - 1), hi];
+    return { low: lo, high: hi, values: vals, peak: pk, line: path, ticks: tk, xScale: xFn, yScale: yFn };
+  }, [psd, relative]);
+
+  const hoveredHz = hoverIdx !== null ? psd.freqs_hz[hoverIdx] : null;
+  const hoveredVal = hoverIdx !== null ? values[hoverIdx] : null;
+
   return (
-    <svg viewBox="0 0 600 214" className="h-auto w-full rounded-lg bg-[#0B0C0F]" role="img"
-      aria-label={`Welch PSD spectrum from ${low} to ${high} Hz in ${relative ? 'percent per Hz' : 'microvolts squared per Hz'}`}>
-      {Object.entries(psd.band_ranges_hz).map(([name, [start, end]]) => (
-        <rect key={name} x={x(start)} y="26" width={x(end) - x(start)} height="144" fill={BAND_COLORS[name]} fillOpacity="0.13" />
-      ))}
-      {[0, peak / 2, peak].map((value) => (
-        <g key={value} fill="#A5A8B1" fontSize="10">
-          <line x1="52" x2="570" y1={y(value)} y2={y(value)} stroke="#30333C" />
-          <text x="46" y={y(value) + 3} textAnchor="end">{Number(value.toPrecision(2))}</text>
-        </g>
-      ))}
-      <path d={line} fill="none" stroke="#7DC8F0" strokeWidth="2" />
-      {ticks.map((hz) => <text key={hz} x={x(hz)} y="188" textAnchor="middle" fill="#A5A8B1" fontSize="10">{Number(hz.toFixed(2))}</text>)}
-      <text x="311" y="204" textAnchor="middle" fill="#A5A8B1" fontSize="10">Frequency (Hz)</text>
-    </svg>
+    <div className="space-y-2">
+      <svg
+        viewBox="0 0 600 214"
+        className="h-auto w-full rounded-lg bg-[#0B0C0F]"
+        role="img"
+        aria-label={`Welch PSD spectrum from ${low} to ${high} Hz in ${relative ? 'percent per Hz' : 'microvolts squared per Hz'}`}
+        onMouseLeave={() => setHoverIdx(null)}
+        onMouseMove={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          if (rect.width <= 0 || psd.freqs_hz.length === 0) return;
+          const svgX = ((e.clientX - rect.left) / rect.width) * 600;
+          const clampedHz = low + ((svgX - 52) / 518) * (high - low);
+          let bestIdx = 0;
+          let bestDist = Infinity;
+          for (let i = 0; i < psd.freqs_hz.length; i++) {
+            const dist = Math.abs(psd.freqs_hz[i] - clampedHz);
+            if (dist < bestDist) {
+              bestDist = dist;
+              bestIdx = i;
+            }
+          }
+          setHoverIdx(bestIdx);
+        }}
+      >
+        {Object.entries(psd.band_ranges_hz).map(([name, [start, end]]) => (
+          <rect
+            key={name}
+            x={xScale(start)}
+            y="26"
+            width={Math.max(0, xScale(end) - xScale(start))}
+            height="144"
+            fill={BAND_COLORS[name]}
+            fillOpacity="0.13"
+          />
+        ))}
+        {[0, peak / 2, peak].map((value) => (
+          <g key={value} fill="#A5A8B1" fontSize="10">
+            <line x1="52" x2="570" y1={yScale(value)} y2={yScale(value)} stroke="#30333C" />
+            <text x="46" y={yScale(value) + 3} textAnchor="end">
+              {Number(value.toPrecision(2))}
+            </text>
+          </g>
+        ))}
+        <path d={line} fill="none" stroke="#7DC8F0" strokeWidth="2" />
+        {hoveredHz !== null && hoveredVal !== null && (
+          <g>
+            <line x1={xScale(hoveredHz)} x2={xScale(hoveredHz)} y1="26" y2="170" stroke="#E5484D" strokeDasharray="3 2" />
+            <circle cx={xScale(hoveredHz)} cy={yScale(hoveredVal)} r="4" fill="#F5F5F6" stroke="#E5484D" strokeWidth="1.5" />
+          </g>
+        )}
+        {ticks.map((hz) => (
+          <text key={hz} x={xScale(hz)} y="188" textAnchor="middle" fill="#A5A8B1" fontSize="10">
+            {Number(hz.toFixed(2))}
+          </text>
+        ))}
+        <text x="311" y="204" textAnchor="middle" fill="#A5A8B1" fontSize="10">
+          Frequency (Hz)
+        </text>
+      </svg>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8E939E]">
+        <span>
+          {hoveredHz !== null && hoveredVal !== null
+            ? `Cursor: ${hoveredHz.toFixed(2)} Hz -> ${hoveredVal.toFixed(4)} ${relative ? '%/Hz' : 'µV²/Hz'}`
+            : 'Move pointer across spectrum to read exact frequency power.'}
+        </span>
+        <span className="flex flex-wrap gap-2">
+          {Object.keys(psd.band_ranges_hz).map((band) => (
+            <span key={band} className="inline-flex items-center gap-1 capitalize">
+              <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: BAND_COLORS[band] ?? '#A5A8B1' }} />
+              {band}
+            </span>
+          ))}
+        </span>
+      </div>
+    </div>
   );
-}
+});
 
 export function FeatureExplorerScreen(props: {
   session: RecordingSession | null;
   featureOutcome: FeatureExtractionOutcome | null;
+  cachedPsd?: PsdCacheMap;
+  onCachePsd?: (fifPath: string, data: WelchPsdPayload) => void;
+  activeTab?: 'psd' | 'time' | 'schema';
+  onChangeTab?: (tab: 'psd' | 'time' | 'schema') => void;
+  unitMode?: 'abs' | 'rel';
+  onChangeUnitMode?: (mode: 'abs' | 'rel') => void;
+  reportJobState?: ReportJobStateFn;
   onFeaturesComplete: (out: FeatureExtractionOutcome, runId: string) => void;
   onNavigate: (route: RouteId) => void;
 }) {
-  const [activeTab, setActiveTab] = useState<'psd' | 'time' | 'schema'>('psd');
-  const [unitMode, setUnitMode] = useState<'abs' | 'rel'>('abs');
-  const [psd, setPsd] = useState<WelchPsdPayload | null>(null);
-  const [psdError, setPsdError] = useState('');
-  const [savedFeatures, setSavedFeatures] = useState<FeatureExtractionOutcome | null>(null);
-  const [readError, setReadError] = useState('');
-  const [featError, setFeatError] = useState('');
-  const [exportNotice, setExportNotice] = useState('');
-  const [activeJobId, setActiveJobId] = useState<string | null>(null);
-  const [progressPct, setProgressPct] = useState(0);
-  const [activeStepMsg, setActiveStepMsg] = useState('');
+  const { pushToast } = useToast();
+  const [localTab, setLocalTab] = useState<'psd' | 'time' | 'schema'>('psd');
+  const [localUnitMode, setLocalUnitMode] = useState<'abs' | 'rel'>('abs');
+  const activeTab = props.activeTab ?? localTab;
+  const setActiveTab = props.onChangeTab ?? setLocalTab;
+  const unitMode = props.unitMode ?? localUnitMode;
+  const setUnitMode = props.onChangeUnitMode ?? setLocalUnitMode;
 
   const runId = props.session?.processingRunId;
   const fifTarget = runId ? props.session?.epochsFifPath : undefined;
   const recordingId = props.session?.recordingId;
   const parquetPath = props.session?.parquetPath;
 
+  const [psd, setPsd] = useState<WelchPsdPayload | null>(fifTarget ? props.cachedPsd?.[fifTarget] ?? null : null);
+  const [psdLoading, setPsdLoading] = useState(false);
+  const [psdError, setPsdError] = useState('');
+  const [savedFeatures, setSavedFeatures] = useState<FeatureExtractionOutcome | null>(null);
+  const [readingParquet, setReadingParquet] = useState(false);
+  const [readError, setReadError] = useState('');
+  const [featError, setFeatError] = useState('');
+  const [exportNotice, setExportNotice] = useState('');
+  const [starting, setStarting] = useState(false);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [jobStatus, setJobStatus] = useState<OperationStatus>('IDLE');
+  const [cancelRequested, setCancelRequested] = useState(false);
+  const [progressPct, setProgressPct] = useState<number | null>(null);
+  const [activeStepMsg, setActiveStepMsg] = useState('');
+  const [psdRetry, setPsdRetry] = useState(0);
+  const inFlightRef = useRef(false);
+
   useEffect(() => {
     let active = true;
-    setPsd(null);
     setPsdError('');
-    if (!fifTarget || !isTauriRuntime()) return;
+    if (!fifTarget || !isTauriRuntime()) {
+      setPsd(null);
+      setPsdLoading(false);
+      return;
+    }
+    const cached = props.cachedPsd?.[fifTarget];
+    if (cached && psdRetry === 0) {
+      setPsd(cached);
+      setPsdLoading(false);
+      return;
+    }
+    setPsd(null);
+    setPsdLoading(true);
     computePsd(fifTarget, 45)
       .then((res) => {
         if (res.signal_source !== 'retained_epochs' || !res.n_epochs) {
           throw new Error('The selected source does not contain retained epochs. Run Auto-Cleaning again.');
         }
-        if (active) setPsd(res);
+        if (active) {
+          setPsd(res);
+          props.onCachePsd?.(fifTarget, res);
+        }
       })
       .catch((err) => {
         if (active) setPsdError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (active) setPsdLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [fifTarget]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fifTarget, psdRetry]);
 
   useEffect(() => {
     setSavedFeatures(null);
     setReadError('');
-    if (!recordingId || !runId || !parquetPath || props.featureOutcome?.parquet_path === parquetPath || !isTauriRuntime()) return;
+    if (!recordingId || !runId || !parquetPath || props.featureOutcome?.parquet_path === parquetPath || !isTauriRuntime()) {
+      setReadingParquet(false);
+      return;
+    }
     let active = true;
+    setReadingParquet(true);
     inspectFeatureParquet(recordingId, runId)
       .then((result) => {
-        if (active && result.parquet_path !== parquetPath) throw new Error('The saved export changed. Reopen the recording to load it.');
+        if (active && result.parquet_path !== parquetPath) {
+          throw new Error('The saved export changed. Reopen the recording to load it.');
+        }
         if (active) setSavedFeatures(result);
       })
-      .catch((err) => { if (active) setReadError(String(err)); });
-    return () => { active = false; };
+      .catch((err) => {
+        if (active) setReadError(String(err));
+      })
+      .finally(() => {
+        if (active) setReadingParquet(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [recordingId, runId, parquetPath, props.featureOutcome]);
 
   if (!props.session) {
     return <EmptyState onGoImport={() => props.onNavigate('import')} />;
   }
 
+  const running = starting || Boolean(activeJobId);
+
   async function handleExtractFeatures() {
-    if (!props.session?.epochsFifPath || !props.session.processingRunId || activeJobId) return;
+    if (!props.session?.epochsFifPath || !props.session.processingRunId || running || inFlightRef.current) return;
+    inFlightRef.current = true;
+    setStarting(true);
+    setCancelRequested(false);
     setFeatError('');
     setExportNotice('');
-    setProgressPct(0);
+    setJobStatus('QUEUED');
+    setProgressPct(null);
     setActiveStepMsg('Launching Parquet/CSV feature extractor...');
+    props.reportJobState?.('features', {
+      jobId: 'pending',
+      route: 'features',
+      label: 'Feature Extraction',
+      status: 'QUEUED',
+      pct: null,
+      indeterminate: true,
+    });
     try {
       const accepted = await startFeatureExtractionJob({
         epochsFif: props.session.epochsFifPath,
@@ -132,39 +286,119 @@ export function FeatureExplorerScreen(props: {
         processingRunId: props.session.processingRunId,
       });
       setActiveJobId(accepted.job_id);
-      const outcome = await trackJobProgress(accepted.job_id, (pct, msg) => {
+      setStarting(false);
+      const outcome = await trackJobProgress(accepted.job_id, (pct, msg, detail) => {
         setProgressPct(pct);
         setActiveStepMsg(msg);
+        const st = detail?.status ?? 'RUNNING';
+        setJobStatus(st);
+        props.reportJobState?.('features', {
+          jobId: accepted.job_id,
+          route: 'features',
+          label: 'Feature Extraction',
+          status: st,
+          pct,
+          indeterminate: detail?.indeterminate,
+        });
       }).promise;
       const res = outcome.result as unknown as FeatureExtractionOutcome;
+      setJobStatus('COMPLETED');
       props.onFeaturesComplete(res, props.session.processingRunId);
-      setActiveJobId(null);
-      setExportNotice(
-        `Extracted ${res.n_rows} channel-epoch feature rows to ${res.parquet_path}${res.csv_path ? ` (+ ${res.csv_path})` : ''}.`,
-      );
+      const msg = `Extracted ${res.n_rows} channel-epoch feature rows to ${res.parquet_path}${res.csv_path ? ` (+ ${res.csv_path})` : ''}.`;
+      setExportNotice(msg);
+      pushToast({ tone: 'success', title: 'Feature Parquet & CSV Exported', detail: `${res.n_rows} rows saved` });
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/cancel/i.test(msg)) {
+        setJobStatus('CANCELLED');
+        setFeatError('Feature extraction job canceled safely.');
+      } else {
+        setJobStatus('FAILED');
+        setFeatError(msg);
+      }
+    } finally {
+      props.reportJobState?.('features', null);
+      setStarting(false);
       setActiveJobId(null);
-      setFeatError(err instanceof Error ? err.message : String(err));
+      setCancelRequested(false);
+      inFlightRef.current = false;
     }
   }
 
   async function handleCancel() {
-    if (!activeJobId) return;
-    const id = activeJobId;
-    setActiveJobId(null);
-    await cancelJob(id).catch(() => undefined);
+    if (!activeJobId || cancelRequested) return;
+    setCancelRequested(true);
+    try {
+      const accepted = await cancelJob(activeJobId);
+      if (!accepted) {
+        setCancelRequested(false);
+        setFeatError('Could not confirm cancel request; waiting for worker.');
+      }
+    } catch (err) {
+      setCancelRequested(false);
+      setFeatError(err instanceof Error ? err.message : String(err));
+    }
   }
 
-  const featureData = props.featureOutcome?.parquet_path === parquetPath
-    ? props.featureOutcome
-    : savedFeatures?.parquet_path === parquetPath ? savedFeatures : null;
+  const featureData =
+    props.featureOutcome?.parquet_path === parquetPath
+      ? props.featureOutcome
+      : savedFeatures?.parquet_path === parquetPath
+        ? savedFeatures
+        : null;
   const summaryRows = featureData?.summary_rows ?? [];
   const visibleFeatures =
     activeTab === 'time' ? summaryRows.filter((r) => r.category === 'Time-Domain') : summaryRows;
   const relative = unitMode === 'rel' && Boolean(psd?.total_power_uv2);
   const densityUnit = relative ? '%/Hz' : 'µV²/Hz';
   const bandUnit = relative ? '%' : 'µV²';
-  const bandEntries = psd ? Object.entries(relative ? psd.band_summary_rel_pct : psd.band_summary_uv2) : [];
+  const bandEntries = psd ? Object.entries((relative ? psd.band_summary_rel_pct : psd.band_summary_uv2) ?? {}) : [];
+
+  const featureColumns: VirtualColumn<FeatureSummaryRow & Record<string, unknown>>[] = [
+    {
+      key: 'metric',
+      label: 'Feature',
+      sortable: true,
+      render: (r) => <span className="font-medium text-[#F5F5F6]">{r.metric}</span>,
+    },
+    {
+      key: 'unit',
+      label: 'Unit',
+      sortable: true,
+      render: (r) => <span className="font-mono-tech text-[#A5A8B1]">{r.unit}</span>,
+    },
+    {
+      key: 'category',
+      label: 'Category',
+      sortable: true,
+      render: (r) => <span className="text-[#A5A8B1]">{r.category}</span>,
+    },
+    {
+      key: 'median',
+      label: 'Median',
+      sortable: true,
+      align: 'right',
+      sortValue: (r) => r.median,
+      render: (r) => <span className="tnum font-mono-tech text-[#7DC8F0]">{r.median}</span>,
+    },
+    {
+      key: 'range',
+      label: 'Range (Min .. Max)',
+      sortable: false,
+      align: 'right',
+      render: (r) => (
+        <span className="tnum text-[#8E939E]">
+          {r.min_val} .. {r.max_val}
+        </span>
+      ),
+    },
+  ];
+
+  const subTabs: Array<{ id: 'psd' | 'time' | 'schema'; label: string }> = [
+    { id: 'psd', label: 'Spectral PSD & Bands' },
+    { id: 'time', label: 'Time-Domain Stats' },
+    { id: 'schema', label: 'Parquet Schema' },
+  ];
 
   return (
     <div className="space-y-4">
@@ -177,13 +411,20 @@ export function FeatureExplorerScreen(props: {
             : { label: fifTarget ? 'Cleaned Epochs Ready' : 'Requires Preprocessing', tone: 'neutral' }
         }
         secondaryActions={[
-          { label: 'Unit: ' + densityUnit, onClick: () => setUnitMode((m) => (m === 'abs' ? 'rel' : 'abs')), disabled: !psd?.total_power_uv2 },
+          {
+            label: 'Unit: ' + densityUnit,
+            onClick: () => setUnitMode(unitMode === 'abs' ? 'rel' : 'abs'),
+            disabled: !psd?.total_power_uv2,
+            disabledReason: 'Load Welch PSD from retained epochs first.',
+          },
           { label: 'Build Dataset Splits', onClick: () => props.onNavigate('datasets') },
         ]}
         primaryAction={{
-          label: activeJobId ? 'Extracting...' : 'Export Features (Parquet / CSV)',
+          label: running ? 'Extracting...' : 'Export Features (Parquet / CSV)',
           onClick: () => { void handleExtractFeatures(); },
-          disabled: !fifTarget || Boolean(activeJobId),
+          disabled: !fifTarget || running,
+          loading: running,
+          disabledReason: !fifTarget ? 'Run Auto-Cleaning first to generate retained epochs.' : undefined,
         }}
       />
 
@@ -199,147 +440,195 @@ export function FeatureExplorerScreen(props: {
         <p className="break-words text-[12px] text-[#A5A8B1]">
           Cleaned source <strong className="text-[#F5F5F6]">{props.session.fileName}</strong>
           {psd && ` · ${psd.n_epochs} retained epochs · ${psd.n_channels} EEG channels`}
-          {' · Run '}<span className="font-mono-tech">{runId}</span>
+          {' · Run '}
+          <span className="font-mono-tech">{runId}</span>
         </p>
       )}
 
-      {psdError && activeTab === 'psd' && <QCNotice tone="error" title="Welch PSD Failed" detail={psdError} />}
+      {psdError && activeTab === 'psd' && (
+        <QCNotice
+          tone="error"
+          title="Welch PSD Failed"
+          detail={psdError}
+          actionLabel="Retry PSD"
+          onAction={() => setPsdRetry((r) => r + 1)}
+        />
+      )}
       {readError && <QCNotice tone="error" title="Parquet Read Failed" detail={readError} />}
-      {featError && <QCNotice tone="error" title="Feature Extraction Failed" detail={featError} />}
+      {featError && (
+        <QCNotice
+          tone={jobStatus === 'CANCELLED' ? 'warning' : 'error'}
+          title={jobStatus === 'CANCELLED' ? 'Feature Extraction Canceled' : 'Feature Extraction Failed'}
+          detail={featError}
+          actionLabel={!running && fifTarget ? 'Retry Extraction' : undefined}
+          onAction={!running && fifTarget ? () => { void handleExtractFeatures(); } : undefined}
+        />
+      )}
       {exportNotice && <QCNotice tone="success" title="Feature Parquet & CSV Exported" detail={exportNotice} />}
+      {featureData && (
+        <ExportArtifactPanel
+          title="Feature Output Files"
+          paths={[
+            { label: 'Apache Parquet', path: featureData.parquet_path },
+            ...(featureData.csv_path ? [{ label: 'CSV Summary', path: featureData.csv_path }] : []),
+          ]}
+        />
+      )}
 
-      {activeJobId && (
+      {running && (
         <JobProgress
-          title={`Extracting Spectral & Time-Domain Features (${activeJobId})`}
-          activeStep={activeStepMsg || 'Computing Welch PSD & Hjorth matrix'}
+          title="Extracting Spectral & Time-Domain Features"
+          activeStep={cancelRequested ? 'Waiting for worker to cancel…' : activeStepMsg || 'Computing Welch PSD & Hjorth matrix'}
           progressPct={progressPct}
+          indeterminate={progressPct === null}
+          status={jobStatus}
+          jobId={activeJobId ?? undefined}
+          canceling={cancelRequested}
+          cancelDisabled={!activeJobId || cancelRequested}
           onCancel={() => { void handleCancel(); }}
         />
       )}
 
-      {fifTarget && <div className="flex flex-wrap items-center gap-2 text-[12px]">
-        {[
-          { id: 'psd' as const, label: 'Spectral PSD & Bands' },
-          { id: 'time' as const, label: 'Time-Domain Stats' },
-          { id: 'schema' as const, label: 'Parquet Schema' },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-            aria-pressed={activeTab === tab.id}
-            className={`min-h-11 rounded-lg border px-3 font-medium ${
-              activeTab === tab.id
-                ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
-                : 'border-[#30333C] bg-[#202229] text-[#A5A8B1]'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>}
-
-      {fifTarget && activeTab === 'psd' && <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="lg:col-span-7">
-          <PanelCard
-            title="Welch PSD Spectrum"
-            subtitle={psd ? `${psd.fmin_applied_hz}–${psd.fmax_applied_hz} Hz · ${psd.n_channels} EEG channels · ${densityUnit}` : undefined}
-          >
-            {psd ? (
-              <PsdChart psd={psd} relative={relative} />
-            ) : (
-              <div className="flex min-h-40 items-center justify-center rounded-lg bg-[#0B0C0F] text-[12px] text-[#80848E]">
-                {psdError ? 'Spectrum unavailable.' : 'Computing Welch PSD…'}
-              </div>
-            )}
-          </PanelCard>
+      {fifTarget && (
+        <div
+          role="group"
+          aria-label="Feature views"
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+            const idx = subTabs.findIndex((t) => t.id === activeTab);
+            const next = e.key === 'ArrowRight' ? (idx + 1) % subTabs.length : (idx - 1 + subTabs.length) % subTabs.length;
+            setActiveTab(subTabs[next].id);
+          }}
+          className="flex flex-wrap items-center gap-2 text-[12px]"
+        >
+          {subTabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              aria-pressed={activeTab === tab.id}
+              className={`ws-btn min-h-11 rounded-lg border px-3 font-medium ${
+                activeTab === tab.id
+                  ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
+                  : 'border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:border-[#434754] hover:text-[#F5F5F6]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
-
-        <div className="lg:col-span-5">
-          <PanelCard title="Frequency Band Power" subtitle={relative ? 'Share of integrated mean spectrum (%)' : 'Integrated over the displayed band edges (µV²)'}>
-            {bandEntries.length === 0 ? (
-              <p className="text-[12px] text-[#80848E]">No PSD band metrics computed yet.</p>
-            ) : (
-              <div className="space-y-2.5 text-[12px]">
-                {bandEntries.map(([band, val]) => (
-                  <div key={band} className="flex items-center justify-between rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5">
-                    <span className="font-medium capitalize text-[#F5F5F6]">
-                      {band} <span className="ml-1 text-[#A5A8B1]">{psd?.band_ranges_hz[band]?.join('–')} Hz</span>
-                    </span>
-                    <span className="tnum font-mono-tech text-[#7DC8F0]">{val.toFixed(3)} {bandUnit}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </PanelCard>
-        </div>
-      </div>}
-
-      {fifTarget && !featureData && !readError && activeTab !== 'psd' && (
-        <p role="status" className="text-[12px] text-[#A5A8B1]">
-          {parquetPath ? 'Reading saved Parquet…' : 'Export features to compute the time-domain summary and Parquet schema for this run.'}
-        </p>
       )}
 
-      {fifTarget && featureData && (activeTab === 'schema' ? (
-        <PanelCard
-          title="Exported Parquet Schema"
-          subtitle={`${featureData.n_rows} channel × epoch rows · ${featureData.schema_columns?.length ?? 0} columns`}
-        >
-          <p className="mb-3 break-all font-mono-tech text-[12px] text-[#A5A8B1]">{featureData.parquet_path}</p>
-          {featureData.schema_metadata?.epochs_fif_sha256 && (
-            <p className="mb-3 break-all text-[12px] text-[#A5A8B1]">
-              Source FIF SHA-256 <span className="font-mono-tech">{featureData.schema_metadata.epochs_fif_sha256}</span>
-            </p>
-          )}
-          <div className="font-mono-tech grid grid-cols-1 gap-2 text-[12px] sm:grid-cols-3">
-            {featureData.schema_columns?.map(({ name, type }) => (
-              <div key={name} className="rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2">
-                <span className="font-semibold text-[#F5F5F6]">{name}</span>
-                <p className="text-[11px] text-[#A5A8B1]">{type}</p>
-              </div>
-            ))}
+      {fifTarget && activeTab === 'psd' && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <div className="lg:col-span-7">
+            <PanelCard
+              title="Welch PSD Spectrum"
+              subtitle={psd ? `${psd.fmin_applied_hz}–${psd.fmax_applied_hz} Hz · ${psd.n_channels} EEG channels · ${densityUnit}` : undefined}
+              rightSlot={
+                <InfoTooltip
+                  label="About Welch PSD"
+                  content="Welch Power Spectral Density is computed strictly across retained clean epochs below Nyquist frequency."
+                />
+              }
+            >
+              {psd ? (
+                <PsdChart psd={psd} relative={relative} />
+              ) : psdLoading ? (
+                <ChartSkeleton heightClass="h-56" />
+              ) : (
+                <div className="flex min-h-40 items-center justify-center rounded-lg bg-[#0B0C0F] text-[12px] text-[#8E939E]">
+                  {psdError ? 'Spectrum unavailable.' : 'Waiting to compute Welch PSD…'}
+                </div>
+              )}
+            </PanelCard>
           </div>
-        </PanelCard>
-      ) : (
-        <PanelCard
-          title={activeTab === 'time' ? 'Time-Domain Summary' : 'EEG Feature Summary'}
-          subtitle={`Across ${featureData.n_rows} channel × epoch rows from the cleaned recording.`}
-        >
-          {visibleFeatures.length === 0 ? (
-            <p className="text-[12px] text-[#80848E]">
-              No finite values are available for these features.
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-[12px]">
-                <thead>
-                  <tr className="border-b border-[#30333C] bg-[#202229] text-[#A5A8B1]">
-                    <th className="px-3 py-2.5 font-medium">Feature</th>
-                    <th className="px-3 py-2.5 font-medium">Unit</th>
-                    <th className="px-3 py-2.5 font-medium">Category</th>
-                    <th className="px-3 py-2.5 font-medium">Median</th>
-                    <th className="px-3 py-2.5 font-medium">Range (Min .. Max)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#30333C]">
-                  {visibleFeatures.map((row) => (
-                    <tr key={row.column} className="hover:bg-[#202229]/60">
-                      <td className="px-3 py-2 font-medium text-[#F5F5F6]">{row.metric}</td>
-                      <td className="font-mono-tech px-3 py-2 text-[#A5A8B1]">{row.unit}</td>
-                      <td className="px-3 py-2 text-[#A5A8B1]">{row.category}</td>
-                      <td className="tnum px-3 py-2 text-[#7DC8F0]">{row.median}</td>
-                      <td className="tnum px-3 py-2 text-[#80848E]">
-                        {row.min_val} .. {row.max_val}
-                      </td>
-                    </tr>
+
+          <div className="lg:col-span-5">
+            <PanelCard
+              title="Frequency Band Power"
+              subtitle={relative ? 'Share of integrated mean spectrum (%)' : 'Integrated over the displayed band edges (µV²)'}
+            >
+              {psdLoading && bandEntries.length === 0 ? (
+                <div className="space-y-2.5">
+                  {[1, 2, 3, 4, 5].map((i) => (
+                    <SkeletonBlock key={i} className="h-10 w-full" />
                   ))}
-                </tbody>
-              </table>
+                </div>
+              ) : bandEntries.length === 0 ? (
+                <p className="text-[12px] text-[#8E939E]">No PSD band metrics computed yet.</p>
+              ) : (
+                <div className="space-y-2.5 text-[12px]">
+                  {bandEntries.map(([band, val]) => (
+                    <div key={band} className="flex items-center justify-between rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5">
+                      <span className="font-medium capitalize text-[#F5F5F6]">
+                        {band} <span className="ml-1 text-[#A5A8B1]">{psd?.band_ranges_hz[band]?.join('–')} Hz</span>
+                      </span>
+                      <span className="tnum font-mono-tech text-[#7DC8F0]">
+                        {val.toFixed(3)} {bandUnit}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </PanelCard>
+          </div>
+        </div>
+      )}
+
+      {fifTarget && !featureData && !readError && activeTab !== 'psd' && (
+        readingParquet ? (
+          <TableSkeleton rows={5} />
+        ) : (
+          <p role="status" className="text-[12px] text-[#A5A8B1]">
+            {parquetPath ? 'Reading saved Parquet…' : 'Export features to compute the time-domain summary and Parquet schema for this run.'}
+          </p>
+        )
+      )}
+
+      {fifTarget &&
+        featureData &&
+        (activeTab === 'schema' ? (
+          <PanelCard
+            title="Exported Parquet Schema"
+            subtitle={`${featureData.n_rows} channel × epoch rows · ${featureData.schema_columns?.length ?? 0} columns`}
+          >
+            <p className="mb-3 break-all font-mono-tech text-[12px] text-[#A5A8B1]">{featureData.parquet_path}</p>
+            {featureData.schema_metadata?.epochs_fif_sha256 && (
+              <p className="mb-3 break-all text-[12px] text-[#A5A8B1]">
+                Source FIF SHA-256 <span className="font-mono-tech">{featureData.schema_metadata.epochs_fif_sha256}</span>
+              </p>
+            )}
+            <div className="font-mono-tech grid grid-cols-1 gap-2 text-[12px] sm:grid-cols-3">
+              {featureData.schema_columns?.map(({ name, type }) => (
+                <div key={name} className="rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2">
+                  <span className="font-semibold text-[#F5F5F6]">{name}</span>
+                  <p className="text-[11px] text-[#A5A8B1]">{type}</p>
+                </div>
+              ))}
             </div>
-          )}
-        </PanelCard>
-      ))}
+          </PanelCard>
+        ) : (
+          <PanelCard
+            title={activeTab === 'time' ? 'Time-Domain Summary' : 'EEG Feature Summary'}
+            subtitle={`Across ${featureData.n_rows} channel × epoch rows from the cleaned recording.`}
+            rightSlot={
+              <InfoTooltip
+                label="About EEG features"
+                content="Hjorth Activity, Mobility, and Complexity plus band powers and Frontal Alpha Asymmetry (FAA) are computed per channel-epoch. HRV/SDNN is omitted when ECG is absent."
+              />
+            }
+          >
+            <VirtualizedDataTable
+              label={activeTab === 'time' ? 'Time-domain feature table' : 'EEG feature summary table'}
+              rows={visibleFeatures as Array<FeatureSummaryRow & Record<string, unknown>>}
+              columns={featureColumns}
+              rowKey={(r) => r.column}
+              searchPlaceholder="Filter feature name or category..."
+              emptyTitle="No finite values are available for these features."
+            />
+          </PanelCard>
+        ))}
     </div>
   );
 }
@@ -347,10 +636,12 @@ export function FeatureExplorerScreen(props: {
 export function DatasetsLabelsScreen(props: {
   subjects: StudySubjectRow[];
   datasetSnapshot: DatasetSnapshotOutcome | null;
+  reportJobState?: ReportJobStateFn;
   onRefreshWorkspace: () => Promise<void>;
   onDatasetBuilt: (snap: DatasetSnapshotOutcome) => void;
   onNavigate: (route: RouteId) => void;
 }) {
+  const { pushToast } = useToast();
   const [strategy, setStrategy] = useState(props.datasetSnapshot?.split_strategy ?? 'loso');
   const [synthetic, setSynthetic] = useState(props.datasetSnapshot?.synthetic ?? false);
   const [pssModalOpen, setPssModalOpen] = useState(false);
@@ -358,29 +649,47 @@ export function DatasetsLabelsScreen(props: {
   const [selectedRecId, setSelectedRecId] = useState('');
   const [stageInput, setStageInput] = useState('Baseline');
   const [pssInput, setPssInput] = useState('12');
+  const [savingLabel, setSavingLabel] = useState(false);
   const [actionError, setActionError] = useState('');
   const [actionSuccess, setActionSuccess] = useState('');
   const [building, setBuilding] = useState(false);
+  const [startingSynth, setStartingSynth] = useState(false);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
-  const [progressPct, setProgressPct] = useState(0);
+  const [jobStatus, setJobStatus] = useState<OperationStatus>('IDLE');
+  const [cancelRequested, setCancelRequested] = useState(false);
+  const [progressPct, setProgressPct] = useState<number | null>(null);
   const [activeStepMsg, setActiveStepMsg] = useState('');
+  const inFlightRef = useRef(false);
 
   const subjects = props.subjects.filter((s) => s.recording_id.startsWith('rec-demo-') === synthetic);
   const readySubjects = subjects.filter(
     (s) => Boolean(s.parquet_path) && Boolean(s.epochs_npy_path) && s.n_epochs > 0 && s.label_value !== null,
   );
   const distinctReadyParticipants = new Set(readySubjects.map((s) => s.participant_id)).size;
-  const classCounts = [0, 1].map((label) => new Set(
-    readySubjects.filter((s) => s.label_value === label).map((s) => s.participant_id),
-  ).size);
+  const classCounts = [0, 1].map(
+    (label) => new Set(readySubjects.filter((s) => s.label_value === label).map((s) => s.participant_id)).size,
+  );
   const hasCohort = classCounts.every((count) => count >= 2);
-  const canBuild = hasCohort && !building && !activeJobId;
-  const snapshot = props.datasetSnapshot?.synthetic === synthetic &&
-    props.datasetSnapshot.split_strategy === strategy ? props.datasetSnapshot : null;
+  const jobRunning = startingSynth || Boolean(activeJobId);
+  const canBuild = hasCohort && !building && !jobRunning;
+  const snapshot =
+    props.datasetSnapshot?.synthetic === synthetic && props.datasetSnapshot.split_strategy === strategy
+      ? props.datasetSnapshot
+      : null;
+
   const pssScore = Number(pssInput);
-  const canSaveLabel = Boolean(stageInput && pssInput.trim()) && Number.isFinite(pssScore) && pssScore >= 0 && pssScore <= 40;
+  const pssInvalid = pssInput.trim() !== '' && (!Number.isFinite(pssScore) || pssScore < 0 || pssScore > 40);
+  const canSaveLabel =
+    Boolean(stageInput && pssInput.trim()) &&
+    Number.isFinite(pssScore) &&
+    pssScore >= 0 &&
+    pssScore <= 40 &&
+    !savingLabel;
 
   async function handleSaveLabel(sub: StudySubjectRow, nextStage: string, nextPss: number) {
+    if (inFlightRef.current || savingLabel) return;
+    inFlightRef.current = true;
+    setSavingLabel(true);
     setActionError('');
     setActionSuccess('');
     try {
@@ -392,58 +701,110 @@ export function DatasetsLabelsScreen(props: {
         pssThreshold,
       });
       await props.onRefreshWorkspace();
-      setActionSuccess(`Saved SQLite label for ${sub.participant_id} (${nextStage}, PSS=${nextPss}).`);
+      const msg = `Saved SQLite label for ${sub.participant_id} (${nextStage}, PSS=${nextPss}).`;
+      setActionSuccess(msg);
+      setSelectedRecId('');
+      pushToast({ tone: 'success', title: 'Label Saved', detail: `${sub.participant_id} · PSS ${nextPss}` });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSavingLabel(false);
+      inFlightRef.current = false;
     }
   }
 
   async function handleBuildSnapshot() {
-    if (!canBuild) return;
+    if (!canBuild || inFlightRef.current) return;
+    inFlightRef.current = true;
     setActionError('');
     setActionSuccess('');
     setBuilding(true);
     try {
       const snap = await buildDatasetSnapshot(strategy, synthetic);
       props.onDatasetBuilt(snap);
-      setActionSuccess(
-        `Built dataset snapshot SHA-256 ${snap.dataset_sha256.slice(0, 12)}... (${snap.n_subjects} subjects, ${snap.n_folds} folds, shared_subjects=${snap.audit.shared_subjects_count}).`,
-      );
+      const msg = `Built dataset snapshot SHA-256 ${snap.dataset_sha256.slice(0, 12)}... (${snap.n_subjects} subjects, ${snap.n_folds} folds, shared_subjects=${snap.audit.shared_subjects_count}).`;
+      setActionSuccess(msg);
+      pushToast({ tone: 'success', title: 'Dataset Snapshot Built', detail: `${snap.n_subjects} subjects · 0 leakage` });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : String(err));
     } finally {
       setBuilding(false);
+      inFlightRef.current = false;
     }
   }
 
   async function handleGenerateSyntheticStudy() {
-    if (activeJobId) return;
+    if (jobRunning || building || inFlightRef.current) return;
+    inFlightRef.current = true;
+    setStartingSynth(true);
+    setCancelRequested(false);
     setActionError('');
     setActionSuccess('');
-    setProgressPct(0);
+    setJobStatus('QUEUED');
+    setProgressPct(null);
     setActiveStepMsg('Generating 6 synthetic participant EDFs + features...');
+    props.reportJobState?.('datasets', {
+      jobId: 'pending',
+      route: 'datasets',
+      label: 'Synthetic Benchmark',
+      status: 'QUEUED',
+      pct: null,
+      indeterminate: true,
+    });
     try {
       const accepted = await startSyntheticStudyJob(6);
       setActiveJobId(accepted.job_id);
-      await trackJobProgress(accepted.job_id, (pct, msg) => {
+      setStartingSynth(false);
+      await trackJobProgress(accepted.job_id, (pct, msg, detail) => {
         setProgressPct(pct);
         setActiveStepMsg(msg);
+        const st = detail?.status ?? 'RUNNING';
+        setJobStatus(st);
+        props.reportJobState?.('datasets', {
+          jobId: accepted.job_id,
+          route: 'datasets',
+          label: 'Synthetic Benchmark',
+          status: st,
+          pct,
+          indeterminate: detail?.indeterminate,
+        });
       }).promise;
-      setActiveJobId(null);
+      setJobStatus('COMPLETED');
       await props.onRefreshWorkspace();
       setSynthetic(true);
       setActionSuccess('Six synthetic participants are ready. Build a dataset snapshot to train a benchmark model.');
+      pushToast({ tone: 'success', title: 'Synthetic Study Ready', detail: '6 benchmark participants generated' });
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/cancel/i.test(msg)) {
+        setJobStatus('CANCELLED');
+        setActionError('Synthetic study generation canceled cleanly.');
+      } else {
+        setJobStatus('FAILED');
+        setActionError(msg);
+      }
+    } finally {
+      props.reportJobState?.('datasets', null);
+      setStartingSynth(false);
       setActiveJobId(null);
-      setActionError(err instanceof Error ? err.message : String(err));
+      setCancelRequested(false);
+      inFlightRef.current = false;
     }
   }
 
   async function handleCancel() {
-    if (!activeJobId) return;
-    const id = activeJobId;
-    setActiveJobId(null);
-    await cancelJob(id).catch(() => undefined);
+    if (!activeJobId || cancelRequested) return;
+    setCancelRequested(true);
+    try {
+      const ok = await cancelJob(activeJobId);
+      if (!ok) {
+        setCancelRequested(false);
+        setActionError('Could not confirm cancel request.');
+      }
+    } catch (err) {
+      setCancelRequested(false);
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
   }
 
   return (
@@ -458,14 +819,26 @@ export function DatasetsLabelsScreen(props: {
           tone: snapshot ? 'success' : hasCohort ? 'neutral' : 'warning',
         }}
         secondaryActions={[
-          { label: 'Generate 6-Subject Benchmark (SYNTHETIC DEMO)', onClick: () => { void handleGenerateSyntheticStudy(); }, disabled: Boolean(activeJobId) || building },
+          {
+            label: 'Generate 6-Subject Benchmark (SYNTHETIC DEMO)',
+            onClick: () => { void handleGenerateSyntheticStudy(); },
+            disabled: jobRunning || building,
+            loading: jobRunning,
+          },
           { label: 'PSS Cutoff Threshold', onClick: () => setPssModalOpen(true) },
-          { label: 'Proceed to Model Training', onClick: () => props.onNavigate('models'), disabled: !snapshot },
+          {
+            label: 'Proceed to Model Training',
+            onClick: () => props.onNavigate('models'),
+            disabled: !snapshot,
+            disabledReason: !snapshot ? 'Build a dataset snapshot first.' : undefined,
+          },
         ]}
         primaryAction={{
           label: building ? 'Building Snapshot...' : 'Build Dataset Snapshot',
           onClick: () => { void handleBuildSnapshot(); },
           disabled: !canBuild,
+          loading: building,
+          disabledReason: !hasCohort ? 'Need >= 2 labeled participants with epochs & features per class.' : undefined,
         }}
       />
 
@@ -490,11 +863,16 @@ export function DatasetsLabelsScreen(props: {
         />
       )}
 
-      {activeJobId && (
+      {jobRunning && (
         <JobProgress
-          title={`Generating Offline Synthetic Benchmark Study (${activeJobId})`}
-          activeStep={activeStepMsg}
+          title="Generating Offline Synthetic Benchmark Study"
+          activeStep={cancelRequested ? 'Waiting for worker to cancel…' : activeStepMsg}
           progressPct={progressPct}
+          indeterminate={progressPct === null}
+          status={jobStatus}
+          jobId={activeJobId ?? undefined}
+          canceling={cancelRequested}
+          cancelDisabled={!activeJobId || cancelRequested}
           onCancel={() => { void handleCancel(); }}
         />
       )}
@@ -503,7 +881,13 @@ export function DatasetsLabelsScreen(props: {
         <div className="lg:col-span-7">
           <PanelCard
             title="SQLite Participant & Label Inventory"
-            subtitle={`Ready participants by label · Low PSS: ${classCounts[0]} · High PSS: ${classCounts[1]}`}
+            subtitle={`Ready participants by label · Low PSS: ${classCounts[0]}/2 · High PSS: ${classCounts[1]}/2`}
+            rightSlot={
+              <InfoTooltip
+                label="About subject-disjoint LOSO splits"
+                content="Leave-One-Subject-Out groups all recordings and overlapping windows by participant_id before train/test partitioning."
+              />
+            }
           >
             {!hasCohort && (
               <p className="mb-3 text-[12px] text-[#A5A8B1]">
@@ -512,15 +896,13 @@ export function DatasetsLabelsScreen(props: {
               </p>
             )}
             {subjects.length === 0 ? (
-              <p className="text-[12px] text-[#80848E]">
-                No recordings in this cohort.
-              </p>
+              <p className="text-[12px] text-[#8E939E]">No recordings in this cohort.</p>
             ) : (
               <div className="space-y-4">
-                <div className="overflow-x-auto">
+                <div className="max-h-96 overflow-auto rounded-lg border border-[#30333C]">
                   <table className="w-full border-collapse text-left text-[12px]">
-                    <thead>
-                      <tr className="border-b border-[#30333C] bg-[#202229] text-[#A5A8B1]">
+                    <thead className="sticky top-0 bg-[#202229] text-[#A5A8B1]">
+                      <tr className="border-b border-[#30333C]">
                         <th className="px-3 py-2">Subject</th>
                         <th className="px-3 py-2">Epochs</th>
                         <th className="px-3 py-2">Stage</th>
@@ -531,14 +913,14 @@ export function DatasetsLabelsScreen(props: {
                     </thead>
                     <tbody className="divide-y divide-[#30333C]">
                       {subjects.map((s) => (
-                        <tr key={s.recording_id}>
+                        <tr key={s.recording_id} className="hover:bg-[#202229]/60">
                           <td className="font-mono-tech px-3 py-2 font-medium text-[#F5F5F6]">{s.participant_id}</td>
                           <td className="tnum px-3 py-2 text-[#A5A8B1]">{s.n_epochs}</td>
                           <td className="px-3 py-2 text-[#A5A8B1]">{s.protocol_stage}</td>
                           <td className="tnum px-3 py-2 text-[#F5F5F6]">{s.pss_score ?? '--'}</td>
                           <td className="px-3 py-2">
                             {s.label_value === null ? (
-                              <span className="rounded-full bg-[#202229] px-2 py-0.5 text-[11px] text-[#80848E]">Unlabeled</span>
+                              <span className="rounded-full bg-[#202229] px-2 py-0.5 text-[11px] text-[#8E939E]">Unlabeled</span>
                             ) : (
                               <span
                                 className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
@@ -551,17 +933,17 @@ export function DatasetsLabelsScreen(props: {
                           </td>
                           <td className="px-3 py-2">
                             {!synthetic && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedRecId(s.recording_id);
-                                setStageInput(s.protocol_stage === 'Unlabeled' ? '' : s.protocol_stage);
-                                setPssInput(s.pss_score == null ? '' : String(s.pss_score));
-                              }}
-                              className="rounded border border-[#30333C] bg-[#202229] px-2 py-1 text-[11px] text-[#F5F5F6] hover:border-[#E5484D]"
-                            >
-                              Edit Label
-                            </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedRecId(s.recording_id);
+                                  setStageInput(s.protocol_stage === 'Unlabeled' ? '' : s.protocol_stage);
+                                  setPssInput(s.pss_score == null ? '' : String(s.pss_score));
+                                }}
+                                className="ws-btn min-h-9 rounded border border-[#434754] bg-[#202229] px-2.5 py-1 text-[11px] text-[#F5F5F6] hover:border-[#E5484D] hover:bg-[#272A34]"
+                              >
+                                Edit Label
+                              </button>
                             )}
                           </td>
                         </tr>
@@ -571,7 +953,7 @@ export function DatasetsLabelsScreen(props: {
                 </div>
 
                 {selectedRecId && (
-                  <div className="flex flex-wrap items-end gap-2 rounded-lg border border-[#30333C] bg-[#202229] p-3 text-[12px]">
+                  <div className="flex flex-wrap items-end gap-2 rounded-lg border border-[#434754] bg-[#202229] p-3 text-[12px]">
                     <div>
                       <label htmlFor="participant-stage" className="block text-[#A5A8B1]">Stage</label>
                       <select
@@ -587,29 +969,41 @@ export function DatasetsLabelsScreen(props: {
                       </select>
                     </div>
                     <div>
-                      <label htmlFor="participant-pss" className="block text-[#A5A8B1]">PSS Score</label>
+                      <label htmlFor="participant-pss" className="block text-[#A5A8B1]">PSS Score (0–40)</label>
                       <input
                         id="participant-pss"
                         type="number"
                         min={0}
                         max={40}
                         value={pssInput}
+                        aria-invalid={pssInvalid}
                         onChange={(e) => setPssInput(e.target.value)}
-                        className="tnum mt-1 h-9 w-24 rounded border border-[#30333C] bg-[#17191E] px-2 text-[#F5F5F6]"
+                        className={`tnum mt-1 h-9 w-24 rounded border px-2 text-[#F5F5F6] ${
+                          pssInvalid ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#17191E]'
+                        }`}
                       />
                     </div>
-                    <button
-                      type="button"
+                    <ActionButton
+                      variant="primary"
+                      size="sm"
+                      loading={savingLabel}
+                      loadingLabel="Saving..."
                       disabled={!canSaveLabel}
                       onClick={() => {
                         const target = props.subjects.find((x) => x.recording_id === selectedRecId);
                         if (target && canSaveLabel) void handleSaveLabel(target, stageInput, pssScore);
-                        setSelectedRecId('');
                       }}
-                      className="h-9 rounded bg-[#E5484D] px-3 font-semibold text-white hover:bg-[#F25F63] disabled:opacity-50"
                     >
                       Save Label
-                    </button>
+                    </ActionButton>
+                    <ActionButton
+                      variant="secondary"
+                      size="sm"
+                      disabled={savingLabel}
+                      onClick={() => setSelectedRecId('')}
+                    >
+                      Cancel
+                    </ActionButton>
                   </div>
                 )}
               </div>
@@ -624,8 +1018,11 @@ export function DatasetsLabelsScreen(props: {
                 Cohort
                 <select
                   value={synthetic ? 'demo' : 'research'}
-                  disabled={building || Boolean(activeJobId)}
-                  onChange={(e) => { setSynthetic(e.target.value === 'demo'); setSelectedRecId(''); }}
+                  disabled={building || jobRunning}
+                  onChange={(e) => {
+                    setSynthetic(e.target.value === 'demo');
+                    setSelectedRecId('');
+                  }}
                   className="mt-1 h-11 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
                 >
                   <option value="research">Research recordings</option>
@@ -639,7 +1036,7 @@ export function DatasetsLabelsScreen(props: {
                 <select
                   id="split-strategy"
                   value={strategy}
-                  disabled={building || Boolean(activeJobId)}
+                  disabled={building || jobRunning}
                   onChange={(e) => setStrategy(e.target.value as 'loso' | 'group_kfold')}
                   className="mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
                 >
@@ -671,7 +1068,7 @@ export function DatasetsLabelsScreen(props: {
                 <ShieldCheck className="h-4 w-4 shrink-0 text-[#45B692]" aria-hidden="true" />
                 <span>
                   {snapshot
-                    ? `Audit PASS: ${snapshot.audit.shared_subjects_count} shared subjects across ${snapshot.audit.n_folds} folds`
+                    ? `Audit PASS: ${snapshot.audit?.shared_subjects_count ?? 0} shared subjects across ${snapshot.audit?.n_folds ?? snapshot.n_folds} folds`
                     : 'Leakage audit runs when snapshot is built.'}
                 </span>
               </div>

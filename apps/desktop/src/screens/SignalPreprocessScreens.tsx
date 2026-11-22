@@ -1,4 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useToast } from '../components/ToastProvider';
+import {
+  ActionButton,
+  ChartSkeleton,
+  ExportArtifactPanel,
+  InfoTooltip,
+} from '../components/UiControls';
 import { AnnotationModal } from '../components/WorkstationModals';
 import {
   EmptyState,
@@ -16,8 +23,10 @@ import {
   startPreprocessingJob,
   trackJobProgress,
 } from '../lib/ipc';
+import type { ReportJobStateFn, SignalViewCache } from '../lib/workspaceCache';
 import type {
   EventMarkerItem,
+  OperationStatus,
   PipelineStepItem,
   PreprocessingOutcome,
   RecordingSession,
@@ -27,20 +36,49 @@ import type {
 
 export function SignalExplorerScreen(props: {
   session: RecordingSession | null;
+  signalView?: SignalViewCache;
+  onChangeSignalView?: (next: SignalViewCache) => void;
   onToggleChannelBad: (name: string) => void;
   onToggleChannelVisible: (name: string) => void;
   onAddAnnotation: (label: EventMarkerItem['label'], onsetS: number, durationS?: number) => void;
   onNavigate: (route: RouteId) => void;
 }) {
-  const [offsetS, setOffsetS] = useState(0);
-  const [gainUv, setGainUv] = useState(50);
-  const [montage, setMontage] = useState('As recorded');
+  const { pushToast } = useToast();
+  const [localOffsetS, setLocalOffsetS] = useState(props.signalView?.offsetS ?? 0);
+  const [localGainUv, setLocalGainUv] = useState(props.signalView?.gainUv ?? 50);
+  const [localMontage, setLocalMontage] = useState(props.signalView?.montage ?? 'As recorded');
+  const [localWindowS, setLocalWindowS] = useState(props.signalView?.windowDurationS ?? 10);
+
+  const offsetS = props.signalView ? props.signalView.offsetS : localOffsetS;
+  const gainUv = props.signalView ? props.signalView.gainUv : localGainUv;
+  const montage = props.signalView ? props.signalView.montage : localMontage;
+  const windowDurationS = props.signalView ? props.signalView.windowDurationS : localWindowS;
+
+  const updateView = (patch: Partial<SignalViewCache>) => {
+    const next: SignalViewCache = {
+      offsetS: patch.offsetS ?? offsetS,
+      gainUv: patch.gainUv ?? gainUv,
+      montage: patch.montage ?? montage,
+      windowDurationS: patch.windowDurationS ?? windowDurationS,
+    };
+    if (props.onChangeSignalView) {
+      props.onChangeSignalView(next);
+    } else {
+      setLocalOffsetS(next.offsetS);
+      setLocalGainUv(next.gainUv);
+      setLocalMontage(next.montage);
+      setLocalWindowS(next.windowDurationS);
+    }
+  };
+
   const [annModalOpen, setAnnModalOpen] = useState(false);
   const [annSavedNotice, setAnnSavedNotice] = useState('');
   const [windowData, setWindowData] = useState<WaveformWindowPayload | null>(null);
   const [windowErr, setWindowErr] = useState('');
   const [loadingWindow, setLoadingWindow] = useState(false);
-  const maxOffset = Math.max(0, (props.session?.durationS ?? 0) - 10);
+  const [retryCount, setRetryCount] = useState(0);
+  const [highlightedChannel, setHighlightedChannel] = useState<string | null>(null);
+  const maxOffset = Math.max(0, (props.session?.durationS ?? 0) - windowDurationS);
 
   const badNamesKey = (props.session?.channels ?? [])
     .filter((c) => c.isBad)
@@ -52,6 +90,7 @@ export function SignalExplorerScreen(props: {
     const canon = props.session?.canonicalRawPath;
     if (!canon || !isTauriRuntime()) {
       setWindowData(null);
+      setLoadingWindow(false);
       return;
     }
     setWindowErr('');
@@ -61,7 +100,7 @@ export function SignalExplorerScreen(props: {
         const result = await readSignalWindow({
           fifPath: canon,
           startS: Math.min(offsetS, maxOffset),
-          durationS: 10,
+          durationS: windowDurationS,
           montage,
           badChannels: badNamesKey ? badNamesKey.split(',') : [],
         });
@@ -76,7 +115,38 @@ export function SignalExplorerScreen(props: {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [props.session?.canonicalRawPath, offsetS, maxOffset, montage, badNamesKey]);
+  }, [props.session?.canonicalRawPath, offsetS, maxOffset, windowDurationS, montage, badNamesKey, retryCount]);
+
+  useEffect(() => {
+    const gainSteps = [25, 50, 100, 200];
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName)) return;
+      if (annModalOpen) return;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        updateView({ offsetS: Math.max(0, offsetS - 2) });
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        updateView({ offsetS: Math.min(maxOffset, offsetS + 2) });
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        updateView({ offsetS: 0 });
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        updateView({ offsetS: maxOffset });
+      } else if (e.key === '+' || e.key === '=') {
+        const idx = gainSteps.indexOf(gainUv);
+        if (idx > 0) updateView({ gainUv: gainSteps[idx - 1] });
+      } else if (e.key === '-') {
+        const idx = gainSteps.indexOf(gainUv);
+        if (idx >= 0 && idx + 1 < gainSteps.length) updateView({ gainUv: gainSteps[idx + 1] });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offsetS, maxOffset, gainUv, windowDurationS, montage, annModalOpen]);
 
   if (!props.session) {
     return <EmptyState onGoImport={() => props.onNavigate('import')} />;
@@ -101,7 +171,9 @@ export function SignalExplorerScreen(props: {
         onClose={() => setAnnModalOpen(false)}
         onSave={(label, onset, dur) => {
           props.onAddAnnotation(label, onset, dur);
-          setAnnSavedNotice(`Annotation persisted to SQLite: ${label} at ${onset}s (${dur}s)`);
+          const msg = `Annotation persisted to SQLite: ${label} at ${onset}s (${dur}s)`;
+          setAnnSavedNotice(msg);
+          pushToast({ tone: 'success', title: 'Annotation saved', detail: `${label} at ${onset}s` });
           setAnnModalOpen(false);
         }}
       />
@@ -109,39 +181,75 @@ export function SignalExplorerScreen(props: {
       {annSavedNotice && (
         <QCNotice tone="success" title="Protocol Marker Recorded" detail={annSavedNotice} />
       )}
-      {windowErr && <QCNotice tone="error" title="Signal Read Failed" detail={windowErr} />}
+      {windowErr && (
+        <QCNotice
+          tone="error"
+          title="Signal Read Failed"
+          detail={windowErr}
+          actionLabel="Retry Window"
+          onAction={() => setRetryCount((c) => c + 1)}
+        />
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#30333C] bg-[#17191E] p-3 text-[12px]">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setOffsetS(0)}
-            className="min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6] hover:bg-[#272A34]"
+            disabled={offsetS <= 0}
+            onClick={() => updateView({ offsetS: 0 })}
+            className="ws-btn min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6] hover:border-[#434754] hover:bg-[#272A34] disabled:cursor-not-allowed disabled:opacity-50"
           >
             |&lt; Start
           </button>
           <button
             type="button"
-            onClick={() => setOffsetS((v) => Math.max(0, v - 2))}
-            className="min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6] hover:bg-[#272A34]"
+            disabled={offsetS <= 0}
+            onClick={() => updateView({ offsetS: Math.max(0, offsetS - 2) })}
+            className="ws-btn min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6] hover:border-[#434754] hover:bg-[#272A34] disabled:cursor-not-allowed disabled:opacity-50"
           >
             &lt; 2s
           </button>
           <button
             type="button"
-            onClick={() => setOffsetS((v) => Math.min(maxOffset, v + 2))}
-            className="min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6] hover:bg-[#272A34]"
+            disabled={offsetS >= maxOffset}
+            onClick={() => updateView({ offsetS: Math.min(maxOffset, offsetS + 2) })}
+            className="ws-btn min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6] hover:border-[#434754] hover:bg-[#272A34] disabled:cursor-not-allowed disabled:opacity-50"
           >
             2s &gt;
           </button>
+          <button
+            type="button"
+            disabled={offsetS >= maxOffset}
+            onClick={() => updateView({ offsetS: maxOffset })}
+            className="ws-btn min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6] hover:border-[#434754] hover:bg-[#272A34] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            End &gt;|
+          </button>
+          <InfoTooltip
+            label="Keyboard navigation shortcuts"
+            content="Use Left/Right arrows to pan ±2 s, Home/End to jump to start or end, and +/- to scale gain."
+          />
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-2 text-[#A5A8B1]">
+            <span>Window</span>
+            <select
+              aria-label="Window duration"
+              value={windowDurationS}
+              onChange={(e) => updateView({ windowDurationS: Number(e.target.value) })}
+              className="h-9 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 text-[#F5F5F6]"
+            >
+              <option value={5}>5 s</option>
+              <option value={10}>10 s</option>
+              <option value={20}>20 s</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-2 text-[#A5A8B1]">
             <span>Gain (µV/div)</span>
             <select
               value={gainUv}
-              onChange={(e) => setGainUv(Number(e.target.value))}
+              onChange={(e) => updateView({ gainUv: Number(e.target.value) })}
               className="h-9 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 text-[#F5F5F6]"
             >
               <option value={25}>25 µV</option>
@@ -154,7 +262,7 @@ export function SignalExplorerScreen(props: {
             <span>Montage</span>
             <select
               value={montage}
-              onChange={(e) => setMontage(e.target.value)}
+              onChange={(e) => updateView({ montage: e.target.value })}
               className="h-9 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 text-[#F5F5F6]"
             >
               <option>As recorded</option>
@@ -167,16 +275,28 @@ export function SignalExplorerScreen(props: {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="space-y-3 lg:col-span-9">
-          <SignalWaveformSvg
-            channels={props.session.channels}
-            traces={windowData?.traces}
-            events={props.session.events}
-            gainUv={gainUv}
-            offsetS={windowData?.start_s ?? 0}
-            windowDurationS={windowData ? windowData.end_s - windowData.start_s : 10}
-            height={380}
-            emptyMessage={loadingWindow ? 'Reading waveform…' : 'No waveform available.'}
-          />
+          {loadingWindow && !windowData ? (
+            <ChartSkeleton heightClass="h-96" />
+          ) : (
+            <div className="relative">
+              {loadingWindow && (
+                <span className="absolute top-3 right-3 z-10 rounded-full border border-[#434754] bg-[#202229]/95 px-2.5 py-0.5 text-[11px] text-[#A5A8B1]">
+                  Updating window…
+                </span>
+              )}
+              <SignalWaveformSvg
+                channels={props.session.channels}
+                traces={windowData?.traces}
+                events={props.session.events}
+                gainUv={gainUv}
+                offsetS={windowData?.start_s ?? 0}
+                windowDurationS={windowData ? windowData.end_s - windowData.start_s : windowDurationS}
+                height={380}
+                highlightedChannel={highlightedChannel}
+                emptyMessage={loadingWindow ? 'Reading waveform…' : 'No waveform available.'}
+              />
+            </div>
+          )}
           <div className="rounded-xl border border-[#30333C] bg-[#17191E] p-3">
             <label htmlFor="timeline-scrubber" className="mb-1 flex justify-between text-[11px] text-[#A5A8B1]">
               <span>Timeline Scrubber (0s – {props.session.durationS.toFixed(1)}s)</span>
@@ -188,8 +308,8 @@ export function SignalExplorerScreen(props: {
               min={0}
               max={maxOffset}
               step="any"
-              value={offsetS}
-              onChange={(e) => setOffsetS(Number(e.target.value))}
+              value={Math.min(offsetS, maxOffset)}
+              onChange={(e) => updateView({ offsetS: Number(e.target.value) })}
               className="h-11 w-full accent-[#E5484D]"
             />
           </div>
@@ -197,15 +317,21 @@ export function SignalExplorerScreen(props: {
 
         <div className="lg:col-span-3">
           <PanelCard title="Channel & QC Inspector" subtitle="Measured RMS & Good/Bad mark">
-            <div className="space-y-2 text-[12px]">
+            <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1 text-[12px]">
               {props.session.channels.map((ch) => {
                 const live = windowData?.traces.find((t) => t.channel === ch.name);
                 return (
                   <div
                     key={ch.name}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 py-2"
+                    onMouseEnter={() => setHighlightedChannel(ch.name)}
+                    onMouseLeave={() => setHighlightedChannel(null)}
+                    className={`ws-btn flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 ${
+                      highlightedChannel === ch.name
+                        ? 'border-[#E5484D] bg-[#272A34]'
+                        : 'border-[#30333C] bg-[#202229]'
+                    }`}
                   >
-                    <label className="flex items-center gap-2">
+                    <label className="flex cursor-pointer items-center gap-2">
                       <input
                         type="checkbox"
                         checked={ch.visible}
@@ -219,13 +345,23 @@ export function SignalExplorerScreen(props: {
                     </span>
                     <button
                       type="button"
-                      aria-label={`Toggle ${ch.name} quality`}
-                      onClick={() => props.onToggleChannelBad(ch.name)}
-                      className={`min-h-8 rounded-md px-2 text-[11px] font-semibold ${
-                        ch.isBad ? 'bg-[#351B1E] text-[#F36C70]' : 'bg-[#182B26] text-[#45B692]'
+                      aria-pressed={ch.isBad}
+                      onClick={() => {
+                        props.onToggleChannelBad(ch.name);
+                        pushToast({
+                          tone: ch.isBad ? 'info' : 'warning',
+                          title: `${ch.name} marked ${ch.isBad ? 'Good' : 'Bad'}`,
+                          detail: 'Updated in SQLite channel QC state.',
+                        });
+                      }}
+                      className={`ws-btn min-h-9 rounded-md border px-2.5 text-[11px] font-semibold ${
+                        ch.isBad
+                          ? 'border-[#F36C70]/45 bg-[#351B1E] text-[#F36C70] hover:bg-[#492226]'
+                          : 'border-[#45B692]/40 bg-[#182B26] text-[#45B692] hover:bg-[#203831]'
                       }`}
                     >
                       {ch.isBad ? 'Flagged' : 'Unmarked'}
+                      <span className="sr-only"> · Toggle {ch.name} quality</span>
                     </button>
                   </div>
                 );
@@ -238,26 +374,41 @@ export function SignalExplorerScreen(props: {
   );
 }
 
+const STEP_TOOLTIPS: Record<string, string> = {
+  qc: 'Scans flatline channels (< 0.1 or 0.5 uV), extreme amplitude clipping, and non-finite NaN/Inf samples.',
+  interp: 'Spherical spline interpolation runs only when valid 3D sensor montage coordinates exist.',
+  notch: 'Removes 50 Hz mains interference via zero-phase notch filtering.',
+  bandpass: 'FIR zero-phase Hamming filter between 1.0 Hz and 40.0 Hz.',
+  car: 'Common Average Reference across valid EEG channels when derivations allow it.',
+  ica: 'FastICA removes ocular artifacts when a usable EOG channel is recorded.',
+  epoch: 'Segments continuous signal into 2.0 s overlapping windows [epochs, channels, samples].',
+};
+
 export function PreprocessingScreen(props: {
   session: RecordingSession | null;
   steps: PipelineStepItem[];
   prepOutcome: PreprocessingOutcome | null;
+  reportJobState?: ReportJobStateFn;
   onToggleStep: (id: string) => void;
   onResetDefaults: () => void;
   onPreprocessComplete: (out: PreprocessingOutcome) => void;
   onNavigate: (route: RouteId) => void;
 }) {
+  const { pushToast } = useToast();
   const [preset, setPreset] = useState('Auto-Clean Research Default');
   const [starting, setStarting] = useState(false);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [jobStatus, setJobStatus] = useState<OperationStatus>('IDLE');
   const [cancelRequested, setCancelRequested] = useState(false);
-  const [progressPct, setProgressPct] = useState(0);
+  const [progressPct, setProgressPct] = useState<number | null>(null);
   const [activeStepMsg, setActiveStepMsg] = useState('');
   const [jobCanceled, setJobCanceled] = useState(false);
   const [prepError, setPrepError] = useState('');
   const [savingClean, setSavingClean] = useState(false);
   const [saveNotice, setSaveNotice] = useState('');
+  const [savedZipPath, setSavedZipPath] = useState('');
   const [saveError, setSaveError] = useState('');
+  const inFlightRef = useRef(false);
 
   if (!props.session) {
     return <EmptyState onGoImport={() => props.onNavigate('import')} />;
@@ -272,19 +423,30 @@ export function PreprocessingScreen(props: {
   const running = starting || Boolean(activeJobId);
 
   async function handleRunPreprocessing() {
-    if (!props.session || running || savingClean) return;
+    if (!props.session || running || savingClean || inFlightRef.current) return;
     if (!props.session.canonicalRawPath) {
       setPrepError('Active recording lacks canonical_raw.fif on disk.');
       return;
     }
 
+    inFlightRef.current = true;
     setStarting(true);
     setJobCanceled(false);
     setPrepError('');
     setSaveNotice('');
+    setSavedZipPath('');
     setSaveError('');
-    setProgressPct(0);
+    setJobStatus('QUEUED');
+    setProgressPct(null);
     setActiveStepMsg('Queuing background MNE worker...');
+    props.reportJobState?.('preprocess', {
+      jobId: 'pending',
+      route: 'preprocess',
+      label: 'Preprocessing',
+      status: 'QUEUED',
+      pct: null,
+      indeterminate: true,
+    });
 
     const config = {
       l_freq: 1.0,
@@ -312,25 +474,45 @@ export function PreprocessingScreen(props: {
       });
       setActiveJobId(accepted.job_id);
       setStarting(false);
-      const tracker = trackJobProgress(accepted.job_id, (pct, msg) => {
+      const tracker = trackJobProgress(accepted.job_id, (pct, msg, detail) => {
         setProgressPct(pct);
         setActiveStepMsg(msg);
+        const st = detail?.status ?? 'RUNNING';
+        setJobStatus(st);
+        props.reportJobState?.('preprocess', {
+          jobId: accepted.job_id,
+          route: 'preprocess',
+          label: 'Preprocessing',
+          status: st,
+          pct,
+          indeterminate: detail?.indeterminate,
+        });
       });
       const outcome = await tracker.promise;
       const result = outcome.result as unknown as PreprocessingOutcome;
+      setJobStatus('COMPLETED');
       props.onPreprocessComplete(result);
       setPrepError('');
+      pushToast({
+        tone: 'success',
+        title: 'MNE Auto-Cleaning Completed',
+        detail: `${result.n_retained_epochs}/${result.n_total_epochs} epochs retained`,
+      });
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (/cancel/i.test(msg)) {
+        setJobStatus('CANCELLED');
         setJobCanceled(true);
       } else {
+        setJobStatus('FAILED');
         setPrepError(msg);
       }
     } finally {
+      props.reportJobState?.('preprocess', null);
       setStarting(false);
       setActiveJobId(null);
       setCancelRequested(false);
+      inFlightRef.current = false;
     }
   }
 
@@ -338,7 +520,9 @@ export function PreprocessingScreen(props: {
     if (!activeJobId || cancelRequested) return;
     setCancelRequested(true);
     try {
-      if (!(await cancelJob(activeJobId))) throw new Error('Could not request cancellation. Waiting for the worker status.');
+      if (!(await cancelJob(activeJobId))) {
+        throw new Error('Could not request cancellation. Waiting for the worker status.');
+      }
     } catch (err) {
       setCancelRequested(false);
       setPrepError(err instanceof Error ? err.message : String(err));
@@ -348,21 +532,33 @@ export function PreprocessingScreen(props: {
   const out = props.prepOutcome;
   const prep = out?.manifest;
   const canSaveClean = Boolean(props.session.processingRunId && out?.qc_summary.qc_passed && prep?.config?.use_qc);
+
   async function handleSaveClean() {
     const session = props.session;
-    if (!session?.processingRunId || !canSaveClean || savingClean || running) return;
+    if (!session?.processingRunId || !canSaveClean || savingClean || running || inFlightRef.current) return;
+    inFlightRef.current = true;
     setSavingClean(true);
     setSaveError('');
     setSaveNotice('');
     try {
       const result = await exportCleanEeg(session.recordingId, session.processingRunId);
-      if (result) setSaveNotice(`Saved ${result.epochs} epochs × ${result.channels} EEG channels to ${result.path}.`);
+      if (result) {
+        setSaveNotice(`Saved ${result.epochs} epochs × ${result.channels} EEG channels to ${result.path}.`);
+        setSavedZipPath(result.path);
+        pushToast({
+          tone: 'success',
+          title: 'Clean EEG ZIP Saved',
+          detail: `${result.epochs} epochs exported`,
+        });
+      }
     } catch (err) {
       setSaveError(String(err));
     } finally {
       setSavingClean(false);
+      inFlightRef.current = false;
     }
   }
+
   const scalePeak = Math.max(0, ...[out?.before_window, out?.after_window].flatMap((frame) =>
     frame?.traces.flatMap((trace) => [...trace.min_uv, ...trace.max_uv].map(Math.abs)) ?? [],
   ));
@@ -378,26 +574,55 @@ export function PreprocessingScreen(props: {
           tone: !running && out ? 'success' : 'neutral',
         }}
         secondaryActions={[
-          { label: 'Reset Defaults', onClick: () => { props.onResetDefaults(); setPreset('Auto-Clean Research Default'); }, disabled: running },
-          { label: 'Inspect EDA Features', onClick: () => props.onNavigate('features'), disabled: !props.session.epochsFifPath || running },
+          {
+            label: 'Reset Defaults',
+            onClick: () => {
+              props.onResetDefaults();
+              setPreset('Auto-Clean Research Default');
+            },
+            disabled: running,
+          },
+          {
+            label: 'Inspect EDA Features',
+            onClick: () => props.onNavigate('features'),
+            disabled: !props.session.epochsFifPath || running,
+            disabledReason: !props.session.epochsFifPath ? 'Run Auto-Cleaning first to produce epochs.' : undefined,
+          },
         ]}
         primaryAction={{
           label: running ? 'Running...' : 'Run Auto-Cleaning',
           onClick: () => { void handleRunPreprocessing(); },
           disabled: running || savingClean,
+          loading: running,
         }}
       />
 
-      {prepError && <QCNotice tone="error" title="Preprocessing Error" detail={prepError} />}
+      {prepError && (
+        <QCNotice
+          tone="error"
+          title="Preprocessing Error"
+          detail={prepError}
+          actionLabel={!running ? 'Retry Auto-Cleaning' : undefined}
+          onAction={!running ? () => { void handleRunPreprocessing(); } : undefined}
+        />
+      )}
       {!running && out && (
         <QCNotice
           tone="success"
           title={prepError || jobCanceled ? 'Last Saved Preprocessing Result' : 'MNE Auto-Cleaning Completed'}
           detail={`Saved ${out.n_retained_epochs} of ${out.n_total_epochs} epochs. ${out.ica_applied ? 'ICA applied.' : out.ica_skipped_reason ?? 'ICA not applied.'}`}
+          actionLabel="Inspect Features"
+          onAction={() => props.onNavigate('features')}
         />
       )}
       {saveError && <QCNotice tone="error" title="Clean EEG Export Failed" detail={saveError} />}
       {saveNotice && <QCNotice tone="success" title="Clean EEG Package Saved" detail={saveNotice} />}
+      {savedZipPath && (
+        <ExportArtifactPanel
+          title="Clean EEG Export Package"
+          paths={[{ label: 'Clean EEG ZIP', path: savedZipPath }]}
+        />
+      )}
       {!running && prep?.reference_reason && (
         <QCNotice
           tone="warning"
@@ -411,6 +636,10 @@ export function PreprocessingScreen(props: {
           title="Running MNE Auto-Clean Pipeline"
           activeStep={cancelRequested ? 'Waiting for the worker to cancel…' : activeStepMsg}
           progressPct={progressPct}
+          indeterminate={progressPct === null}
+          status={jobStatus}
+          jobId={activeJobId ?? undefined}
+          canceling={cancelRequested}
           onCancel={() => { void handleCancel(); }}
           cancelDisabled={!activeJobId || cancelRequested}
         />
@@ -421,6 +650,8 @@ export function PreprocessingScreen(props: {
           tone="warning"
           title="Pipeline job canceled"
           detail="The worker confirmed cancellation. You can run Auto-Cleaning again."
+          actionLabel={!running ? 'Retry Cleaning' : undefined}
+          onAction={!running ? () => { void handleRunPreprocessing(); } : undefined}
         />
       )}
 
@@ -430,12 +661,16 @@ export function PreprocessingScreen(props: {
             key={p}
             type="button"
             disabled={running}
-            onClick={() => { setPreset(p); if (p !== 'Custom') props.onResetDefaults(); }}
-            className={`min-h-9 rounded-lg border px-3 font-medium ${
+            aria-pressed={preset === p}
+            onClick={() => {
+              setPreset(p);
+              if (p !== 'Custom') props.onResetDefaults();
+            }}
+            className={`ws-btn min-h-9 rounded-lg border px-3 font-medium ${
               preset === p
                 ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
-                : 'border-[#30333C] bg-[#202229] text-[#A5A8B1]'
-            }`}
+                : 'border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:border-[#434754] hover:text-[#F5F5F6]'
+            } disabled:cursor-not-allowed disabled:opacity-50`}
           >
             {p}
           </button>
@@ -464,14 +699,21 @@ export function PreprocessingScreen(props: {
                     />
                     <div>
                       <p className="font-semibold text-[#F5F5F6]">{step.title}</p>
-                      <p className="text-[#80848E]">{step.id === 'qc'
-                        ? `Flatline < ${flatlineUv} µV · Raw amplitude limit ±${clipUv} µV`
-                        : step.summary}</p>
+                      <p className="text-[#8E939E]">
+                        {step.id === 'qc'
+                          ? `Flatline < ${flatlineUv} µV · Raw amplitude limit ±${clipUv} µV`
+                          : step.summary}
+                      </p>
                     </div>
                   </label>
-                  <span className="shrink-0 rounded-md border border-[#30333C] bg-[#17191E] px-2 py-0.5 text-[11px] text-[#A5A8B1]">
-                    {step.statusTag}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {STEP_TOOLTIPS[step.id] && (
+                      <InfoTooltip label={`About ${step.title}`} content={STEP_TOOLTIPS[step.id]} />
+                    )}
+                    <span className="rounded-md border border-[#30333C] bg-[#17191E] px-2 py-0.5 text-[11px] text-[#A5A8B1]">
+                      {step.statusTag}
+                    </span>
+                  </div>
                 </div>
               ))}
             </div>
@@ -481,7 +723,11 @@ export function PreprocessingScreen(props: {
         <div className="space-y-4 lg:col-span-7">
           <PanelCard
             title="Visual Before vs After Cleaning Verification (µV)"
-            subtitle="Min–max envelope · Dashed recorded EEG · Solid processed EEG"
+            subtitle={
+              running && out
+                ? 'Showing previous saved result while new run executes in background'
+                : 'Min–max envelope · Dashed recorded EEG · Solid processed EEG'
+            }
           >
             <SignalWaveformSvg
               channels={props.session.channels.slice(0, 4)}
@@ -500,36 +746,42 @@ export function PreprocessingScreen(props: {
             title="Epoch Retention & Time-Series Manifest"
             subtitle="Export a ZIP with QC-retained EEG epochs, NumPy data, and the run manifest."
             rightSlot={
-              <button type="button" onClick={() => { void handleSaveClean(); }}
+              <ActionButton
+                variant="secondary"
+                size="sm"
+                loading={savingClean}
+                loadingLabel="Saving…"
+                onClick={() => { void handleSaveClean(); }}
                 disabled={!canSaveClean || running || savingClean}
-                className="min-h-11 rounded-lg border border-[#434754] bg-[#202229] px-3 text-[12px] font-medium text-[#F5F5F6] hover:bg-[#272A34] disabled:opacity-50">
-                {savingClean ? 'Saving…' : 'Save Clean EEG Package'}
-              </button>
+                disabledReason="Complete Auto-Cleaning with Auto QC enabled first."
+              >
+                Save Clean EEG Package
+              </ActionButton>
             }
           >
             {out ? (
               <div className="grid grid-cols-1 gap-3 text-[12px] sm:grid-cols-3">
                 <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
-                  <span className="text-[#80848E]">QC Retention</span>
+                  <span className="text-[#8E939E]">QC Retention</span>
                   <p className="tnum mt-1 text-[16px] font-semibold text-[#45B692]">
                     {out.n_retained_epochs} / {out.n_total_epochs} ({out.retention_pct}%)
                   </p>
                 </div>
                 <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
-                  <span className="text-[#80848E]">Epoch Tensor Shape</span>
+                  <span className="text-[#8E939E]">Epoch Tensor Shape</span>
                   <p className="font-mono-tech mt-1 text-[14px] font-semibold text-[#F5F5F6]">
                     [{out.epochs_shape.join(', ')}]
                   </p>
                 </div>
                 <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
-                  <span className="text-[#80848E]">Notch-only Power Change</span>
+                  <span className="text-[#8E939E]">Notch-only Power Change</span>
                   <p className="tnum mt-1 text-[16px] font-semibold text-[#F5F5F6]">
                     {out.notch_attenuation_db === null ? 'Unavailable' : `${out.notch_attenuation_db.toFixed(1)} dB`}
                   </p>
                 </div>
               </div>
             ) : (
-              <p className="text-[12px] text-[#80848E]">
+              <p className="text-[12px] text-[#8E939E]">
                 {props.session.epochsFifPath
                   ? 'Saved epochs are available. Run Auto-Cleaning to refresh the preview and measured settings.'
                   : 'Run Auto-Cleaning to create the epoch tensor.'}

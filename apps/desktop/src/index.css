@@ -10,10 +10,14 @@
   --border-strong: #434754;
   --text-primary: #F5F5F6;
   --text-secondary: #A5A8B1;
-  --text-muted: #80848E;
+  --text-muted: #8E939E;
   --accent-primary: #E5484D;
   --accent-hover: #F25F63;
   --accent-subtle: #302024;
+  --accent-cta: #C63338;
+  --accent-cta-hover: #D63E43;
+  --accent-cta-active: #A8292E;
+  --focus-ring: #F25F63;
   --status-success: #45B692;
   --status-success-bg: #182B26;
   --status-warning: #E0AF5A;
@@ -24,6 +28,11 @@
   --wave-fp2: #B89BFA;
   --wave-f3: #79CCAA;
   --wave-f4: #F2C579;
+  --motion-hover: 120ms;
+  --motion-press: 90ms;
+  --motion-panel: 180ms;
+  --motion-overlay: 200ms;
+  --motion-skeleton: 1600ms;
 }
 
 * {
@@ -50,6 +59,77 @@ body,
 }
 
 :focus-visible {
-  outline: 2px solid #F25F63;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+.ws-btn {
+  transition:
+    background-color var(--motion-hover) cubic-bezier(0.2, 0, 0, 1),
+    border-color var(--motion-hover) cubic-bezier(0.2, 0, 0, 1),
+    color var(--motion-hover) cubic-bezier(0.2, 0, 0, 1),
+    opacity var(--motion-hover) cubic-bezier(0.2, 0, 0, 1),
+    transform var(--motion-press) cubic-bezier(0.2, 0, 0, 1);
+}
+
+.ws-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+@keyframes ws-skeleton-pulse {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+.ws-skeleton {
+  animation: ws-skeleton-pulse var(--motion-skeleton) ease-in-out infinite;
+}
+
+@keyframes ws-indeterminate-slide {
+  0% {
+    transform: translateX(-60%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.ws-indeterminate-bar {
+  width: 40%;
+  animation: ws-indeterminate-slide 1200ms ease-in-out infinite;
+}
+
+@keyframes ws-fade-slide {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ws-panel-enter {
+  animation: ws-fade-slide var(--motion-panel) ease-out;
+}
+
+.ws-modal-enter {
+  animation: ws-fade-slide var(--motion-overlay) ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .ws-btn:active:not(:disabled) {
+    transform: none !important;
+  }
 }
