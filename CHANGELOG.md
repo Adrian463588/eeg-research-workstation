@@ -2,6 +2,20 @@
 
 All notable changes to the offline **EEG Research Workstation** Windows desktop application are documented here.
 
+## [0.6.0] - 2026-11-22
+
+### Sprint 10 — Progressive Onboarding, Batch-to-Research Continuity & Bundled PDF User Manual
+
+- **Batch-to-Research Continuity (`lib.rs`, `BatchScreen.tsx`, `ResearchWorkbenchScreen.tsx`)**:
+  - Added Rust IPC `find_linked_research_workspaces` and `register_workspace_link` (`database/workspace_links.json`) verifying `batch_id`, `batch_manifest.json` SHA-256, `workspace.json`, and `research.sqlite` (`VALID`, `MULTIPLE`, `MISSING`, `STALE`, `CORRUPT`).
+  - `Batch EEG` `COMPLETED` card now runs automatic workspace lookup, separates worker execution completion from QC sign-off (`COMPLETED != QC/ML ready`), adds 1-click `Inspect N skipped/failed recordings` filters, and links directly to `Research Workbench` via `Continue Research` without re-typing paths.
+  - `Research Workbench` auto-reopens single `VALID` workspaces (including cold restart via `eeg_ws_active_research_workspace_v1`), surfaces explicit choosers for `>1` valid matches, guides `MISSING/STALE/CORRUPT` recovery (`Locate Existing Workspace` with unlocked `browse()`), pre-fills sibling `Research destination`, and collapses setup bars into `Active Research Workspace` + Research Readiness Checklist.
+- **Progressive Contextual Onboarding (`OnboardingPrimitives.tsx`, `onboarding.ts`)**:
+  - Added `WelcomeGoalSelector`, upgraded `EmptyState`, backend-state-driven collapsible `DockableTaskChecklist`, viewport-clamped non-modal `AnchoredSpotlightPopover` (`<= 3` consecutive steps, auto-opening `<details>`, `Escape`/`Maybe Later`/`Back`, suppression on missing targets), `FieldRequirementBadge` (`Required` / `Optional` / `Review Required`), and persistent preferences (`eeg_ws_onboarding_prefs_v1`, zero EEG/PII data).
+- **Offline Help Center & Bundled PDF Manual (`OfflineHelpHub`, `docs/manual/`)**:
+  - Exposed global `Help & Manual` (`F1`) modal and `10 Settings` card backed by 6 offline searchable topics and Rust IPC `get_user_manual_info` / `open_user_manual`.
+  - Authored and PdfCraft-verified 15-page `docs/manual/EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf` (`SHA-256: 96650F97B49C44B2A38574049A63FFF24A39671D9749584DFE0931D838B13EAA`) bundled in NSIS installer and offline portable ZIP (`resources/docs/`).
+
 ## [0.5.0] - 2026-11-22
 
 ### Sprint 09 — UI/UX Hardening, Micro-Interactions, Accessibility & End-to-End Verification

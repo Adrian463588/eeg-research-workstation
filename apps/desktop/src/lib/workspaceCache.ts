@@ -10,6 +10,15 @@ import type {
 
 const ROUTE_KEY = 'eeg_ws_active_route_v1';
 const RECENT_STUDIES_KEY = 'eeg_ws_recent_studies_v1';
+const ACTIVE_RESEARCH_WS_KEY = 'eeg_ws_active_research_workspace_v1';
+const BATCH_WORKSPACE_LINKS_KEY = 'eeg_ws_batch_workspace_links_v1';
+
+export interface BatchWorkspaceLinkRecord {
+  batchId: string;
+  batchPath: string;
+  workspacePath: string;
+  updatedAt: string;
+}
 
 export interface SignalViewCache {
   offsetS: number;
@@ -91,6 +100,59 @@ export function clearRecentStudiesStorage(): void {
   } catch {
     // ignore
   }
+}
+
+export function loadActiveResearchWorkspace(): string | null {
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_RESEARCH_WS_KEY);
+    return raw && raw.trim() ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveResearchWorkspace(workspacePath: string | null): void {
+  try {
+    if (workspacePath && workspacePath.trim()) {
+      window.localStorage.setItem(ACTIVE_RESEARCH_WS_KEY, workspacePath.trim());
+    } else {
+      window.localStorage.removeItem(ACTIVE_RESEARCH_WS_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function loadBatchWorkspaceLinks(): BatchWorkspaceLinkRecord[] {
+  try {
+    const raw = window.localStorage.getItem(BATCH_WORKSPACE_LINKS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is BatchWorkspaceLinkRecord =>
+        Boolean(item && typeof item.batchPath === 'string' && typeof item.workspacePath === 'string'),
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveBatchWorkspaceLink(batchId: string, batchPath: string, workspacePath: string): BatchWorkspaceLinkRecord[] {
+  const existing = loadBatchWorkspaceLinks();
+  const entry: BatchWorkspaceLinkRecord = {
+    batchId,
+    batchPath,
+    workspacePath,
+    updatedAt: new Date().toISOString(),
+  };
+  const next = [entry, ...existing.filter((item) => item.workspacePath !== workspacePath)].slice(0, 20);
+  try {
+    window.localStorage.setItem(BATCH_WORKSPACE_LINKS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
 }
 
 export type PsdCacheMap = Record<string, WelchPsdPayload>;

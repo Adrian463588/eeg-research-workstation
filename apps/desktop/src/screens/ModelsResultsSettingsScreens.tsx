@@ -1,7 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { BookOpen, ExternalLink, RotateCcw } from 'lucide-react';
 import { RESEARCH_DISCLAIMER } from '../data/fixtures';
 import { useToast } from '../components/ToastProvider';
 import {
+  ActionButton,
   ExportArtifactPanel,
   InfoTooltip,
   SkeletonBlock,
@@ -19,7 +21,10 @@ import {
 import {
   cancelJob,
   exportResearchReport,
+  getUserManualInfo,
   inferOnnxVerify,
+  isTauriRuntime,
+  openUserManual,
   runBackendBackupDb,
   runBackendDiagnostics,
   runBackendExportDiagnostics,
@@ -33,6 +38,7 @@ import type {
   OperationStatus,
   PersistedModelRow,
   RouteId,
+  UserManualInfo,
 } from '../types/eeg';
 
 interface ParsedLosoMetrics {
@@ -686,7 +692,10 @@ export function ResultsOnnxScreen(props: {
   );
 }
 
-export function SettingsScreen() {
+export function SettingsScreen(props: {
+  onOpenHelp?: () => void;
+  onRestartGuidance?: () => void;
+} = {}) {
   const { pushToast } = useToast();
   const [diagMessage, setDiagMessage] = useState<string>('');
   const [diagError, setDiagError] = useState<string>('');
@@ -695,7 +704,37 @@ export function SettingsScreen() {
   const [runningDiag, setRunningDiag] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
   const [exportingBundle, setExportingBundle] = useState(false);
+  const [manualInfo, setManualInfo] = useState<UserManualInfo | null>(null);
+  const [openingManual, setOpeningManual] = useState(false);
   const inFlightRef = useRef(false);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let active = true;
+    void getUserManualInfo()
+      .then((info) => {
+        if (active) setManualInfo(info);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleOpenBundledManual() {
+    if (openingManual || !isTauriRuntime()) return;
+    setOpeningManual(true);
+    setDiagError('');
+    try {
+      const res = await openUserManual();
+      setDiagMessage(`Opened offline PDF User Manual (v${res.version}): ${res.path}`);
+      pushToast({ tone: 'success', title: 'User Manual Opened', detail: res.path });
+    } catch (err) {
+      setDiagError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setOpeningManual(false);
+    }
+  }
 
   const busy = runningDiag || backingUp || exportingBundle;
 
@@ -797,6 +836,60 @@ export function SettingsScreen() {
       {savedArtifact.length > 0 && <ExportArtifactPanel title="Workspace Backup & Diagnostic Output" paths={savedArtifact} />}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <PanelCard title="Offline User Manual & Guidance" subtitle="Bundled local documentation for single-file and batch research workflows">
+          <div className="space-y-3 text-[12px]">
+            <div className="rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5">
+              <p className="font-semibold text-[#F5F5F6]">
+                EEG Research Workstation Manual (v{manualInfo?.version ?? '0.6.0'})
+              </p>
+              <p className="font-mono-tech mt-1 break-all text-[11px] text-[#A5A8B1]">
+                {manualInfo
+                  ? manualInfo.exists
+                    ? `${manualInfo.path} · ${(manualInfo.size_bytes / 1024).toFixed(0)} KiB`
+                    : `Bundled PDF pending at ${manualInfo.path}`
+                  : 'Offline PDF & Help Center available without network access.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <ActionButton
+                variant="primary"
+                size="sm"
+                loading={openingManual}
+                loadingLabel="Opening PDF..."
+                disabled={!isTauriRuntime()}
+                disabledReason="PDF OS launch is active inside Windows desktop runtime."
+                icon={<ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />}
+                onClick={() => { void handleOpenBundledManual(); }}
+              >
+                Open PDF User Manual
+              </ActionButton>
+              {props.onOpenHelp && (
+                <ActionButton
+                  variant="secondary"
+                  size="sm"
+                  icon={<BookOpen className="h-3.5 w-3.5" aria-hidden="true" />}
+                  onClick={props.onOpenHelp}
+                >
+                  Open Offline Help Hub
+                </ActionButton>
+              )}
+              {props.onRestartGuidance && (
+                <ActionButton
+                  variant="secondary"
+                  size="sm"
+                  icon={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
+                  onClick={() => {
+                    props.onRestartGuidance?.();
+                    pushToast({ tone: 'info', title: 'Contextual Guidance Reset', detail: 'Spotlight & goal selector re-enabled.' });
+                  }}
+                >
+                  Restart Contextual Guidance
+                </ActionButton>
+              )}
+            </div>
+          </div>
+        </PanelCard>
+
         <PanelCard title="Workspace Directories & Privacy Boundaries" subtitle="Canonical sandboxed paths inside local project folder">
           <dl className="space-y-2.5 text-[12px]">
             {[

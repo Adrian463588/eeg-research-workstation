@@ -98,12 +98,20 @@ export function ActionButton({
 export function InfoTooltip({
   label,
   content,
+  align = 'center',
 }: {
   label: string;
   content: string;
+  align?: 'center' | 'right' | 'left';
 }) {
   const [open, setOpen] = useState(false);
   const tipId = useId();
+  const posClass =
+    align === 'right'
+      ? 'right-0'
+      : align === 'left'
+        ? 'left-0'
+        : 'left-1/2 -translate-x-1/2';
 
   return (
     <span
@@ -129,7 +137,7 @@ export function InfoTooltip({
         <span
           id={tipId}
           role="tooltip"
-          className="pointer-events-none absolute top-full left-1/2 z-40 mt-1.5 w-64 -translate-x-1/2 rounded-lg border border-[#434754] bg-[#202229] p-2.5 text-left text-[11px] font-normal leading-relaxed text-[#F5F5F6] shadow-xl"
+          className={`pointer-events-none absolute top-full z-[var(--z-tooltip)] mt-1.5 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-[#434754] bg-[#202229] p-2.5 text-left text-[11px] font-normal leading-relaxed text-[#F5F5F6] shadow-xl ${posClass}`}
         >
           {content}
         </span>

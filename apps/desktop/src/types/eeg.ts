@@ -275,6 +275,108 @@ export interface RecentStudyItem {
   kind: 'research' | 'batch';
   label: string;
   updatedAt: string;
+  batchId?: string;
+  batchPath?: string;
+}
+
+export type OnboardingGoal = 'single' | 'batch' | 'continue';
+
+export type HelpTopicId =
+  | 'single'
+  | 'batch'
+  | 'research'
+  | 'timeline'
+  | 'stats_ml'
+  | 'troubleshooting';
+
+export interface OnboardingPreferences {
+  onboarding_version: '1.0.0';
+  selected_goal: OnboardingGoal | null;
+  goal_dismissed: boolean;
+  dismissed_guides: string[];
+  completed_guides: string[];
+  last_help_topic: HelpTopicId;
+  checklist_collapsed: boolean;
+}
+
+export interface LinkedWorkspaceCandidate {
+  workspace_path: string;
+  workspace_id: string;
+  batch_id: string;
+  status: 'VALID' | 'MISSING' | 'STALE' | 'CORRUPT';
+  batch_hash_match: boolean;
+  modified_at_ms: number;
+  reason?: string;
+}
+
+export interface LinkedWorkspaceLookupResult {
+  batch_id: string;
+  batch_path: string;
+  batch_manifest_sha256: string;
+  default_destination: string;
+  valid_matches: LinkedWorkspaceCandidate[];
+  recovery_matches: LinkedWorkspaceCandidate[];
+}
+
+export interface ResearchSeed {
+  batch: string;
+  workspace?: string;
+  sources: string[];
+  autoAction?: 'reopen' | 'create';
+  nonce?: number;
+}
+
+export interface UserManualInfo {
+  exists: boolean;
+  path: string;
+  size_bytes: number;
+  sha256: string | null;
+  version: string;
+}
+
+export interface OnboardingChecklistItem {
+  id: string;
+  label: string;
+  done: boolean;
+  blockedReason?: string;
+  route?: RouteId;
+  tab?: string;
+}
+
+export interface SpotlightStepSpec {
+  id: string;
+  guideGroup: string;
+  stepNumber: number;
+  totalSteps: number;
+  targetId: string;
+  title: string;
+  description: string;
+  nextPreview?: string;
+  route: RouteId;
+  prevStepId?: string;
+}
+
+export interface DerivedWorkflowState {
+  active_project_id: string | null;
+  batch_run_id: string | null;
+  batch_status: 'NOT_STARTED' | 'RUNNING' | 'COMPLETED' | 'COMPLETED_WITH_ERRORS' | 'FAILED' | 'CANCELLED';
+  batch_manifest_path: string | null;
+  research_workspace_id: string | null;
+  workspace_status: 'NONE' | 'VALID' | 'MULTIPLE' | 'MISSING' | 'STALE' | 'CORRUPT';
+  participant_mapping_status: 'UNSCANNED' | 'NEEDS_RESOLUTION' | 'READY' | 'APPROVED';
+  qc_review_status: 'PENDING' | 'PARTIAL' | 'COMPLETE';
+  timeline_alignment_status: 'MISSING' | 'PARTIAL' | 'APPROVED';
+  feature_artifact_status: 'PENDING' | 'AVAILABLE';
+  statistics_readiness: 'BLOCKED' | 'DESCRIPTIVE_ONLY' | 'FULL_ELIGIBLE';
+  model_readiness: 'BLOCKED_LABELS_REQUIRED' | 'SNAPSHOT_READY' | 'MODEL_VERIFIED';
+  mode: 'single' | 'batch';
+  checklist: OnboardingChecklistItem[];
+  recommendedAction: {
+    label: string;
+    detail: string;
+    route: RouteId;
+    tab?: string;
+  } | null;
 }
 
 export interface JobOutcome {

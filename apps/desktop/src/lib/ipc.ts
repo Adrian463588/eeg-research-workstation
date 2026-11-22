@@ -8,6 +8,7 @@ import type {
   JobProgressPayload,
   JobProgressUpdate,
   JobSnapshot,
+  LinkedWorkspaceLookupResult,
   OnnxInferenceOutcome,
   OperationStatus,
   PersistedModelRow,
@@ -18,6 +19,7 @@ import type {
   StatisticsRunSummaryDto,
   StatsReportExportOutcome,
   StudySubjectRow,
+  UserManualInfo,
   WaveformWindowPayload,
   WelchPsdPayload,
 } from '../types/eeg';
@@ -208,6 +210,36 @@ export async function listJobs(): Promise<JobSnapshot[]> {
 
 export async function openLocalFolder(path: string): Promise<void> {
   return invokeBackend<void>('open_local_folder', { path });
+}
+
+export async function findLinkedResearchWorkspaces(
+  batchPath: string,
+  knownWorkspaces: string[] = [],
+): Promise<LinkedWorkspaceLookupResult> {
+  return invokeBackend<LinkedWorkspaceLookupResult>('find_linked_research_workspaces', {
+    batchPath,
+    knownWorkspaces,
+  });
+}
+
+export async function registerWorkspaceLink(
+  batchPath: string,
+  batchId: string,
+  workspacePath: string,
+): Promise<Record<string, unknown>> {
+  return invokeBackend<Record<string, unknown>>('register_workspace_link', {
+    batchPath,
+    batchId,
+    workspacePath,
+  });
+}
+
+export async function getUserManualInfo(): Promise<UserManualInfo> {
+  return invokeBackend<UserManualInfo>('get_user_manual_info');
+}
+
+export async function openUserManual(): Promise<{ opened: boolean; path: string; version: string }> {
+  return invokeBackend<{ opened: boolean; path: string; version: string }>('open_user_manual');
 }
 
 export function mapBackendJobStatus(status?: string): OperationStatus {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, CheckCircle2, FileSpreadsheet, FolderOpen, History, Lock, UploadCloud } from 'lucide-react';
 import { CHANNEL_PALETTE } from '../data/fixtures';
+import { FieldRequirementBadge, WelcomeGoalSelector } from '../components/OnboardingPrimitives';
 import { useToast } from '../components/ToastProvider';
 import {
   ActionButton,
@@ -26,6 +27,7 @@ import type {
   ChannelState,
   CsvMappingDraft,
   EventMarkerItem,
+  OnboardingGoal,
   PreprocessingOutcome,
   ProbeResult,
   RecentStudyItem,
@@ -433,16 +435,19 @@ export function ImportScreen(props: {
                   <span className="text-[13px] font-semibold text-[#F5F5F6]">
                     Local EEG File, Folder, or Drop Here
                   </span>
+                  <FieldRequirementBadge kind="required" />
                 </div>
-                <ActionButton
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => { void handleBrowseNative(); }}
-                  disabled={busy}
-                  icon={<FolderOpen className="h-4 w-4 text-[#E5484D]" aria-hidden="true" />}
-                >
-                  Browse Native File...
-                </ActionButton>
+                <div className="inline-block" data-onboarding-target="import-browse-file">
+                  <ActionButton
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => { void handleBrowseNative(); }}
+                    disabled={busy}
+                    icon={<FolderOpen className="h-4 w-4 text-[#E5484D]" aria-hidden="true" />}
+                  >
+                    Browse Native File...
+                  </ActionButton>
+                </div>
               </div>
               <div className="flex gap-2">
                 <input
@@ -760,6 +765,11 @@ export function OverviewScreen(props: {
   bootLoading?: boolean;
   recordingError: string;
   recentStudies?: RecentStudyItem[];
+  selectedGoal?: OnboardingGoal | null;
+  goalDismissed?: boolean;
+  onSelectGoal?: (goal: OnboardingGoal) => void;
+  onDismissGoal?: () => void;
+  onOpenHelp?: () => void;
   onRetryBoot?: () => void;
   onOpenRecentStudy?: (item: RecentStudyItem) => void;
   onSelectRecording: (recordingId: string) => void;
@@ -811,6 +821,13 @@ export function OverviewScreen(props: {
   if (!props.session) {
     return (
       <div className="space-y-4">
+        {!props.goalDismissed && props.onSelectGoal && props.onDismissGoal && (
+          <WelcomeGoalSelector
+            selectedGoal={props.selectedGoal ?? null}
+            onSelectGoal={props.onSelectGoal}
+            onDismiss={props.onDismissGoal}
+          />
+        )}
         {props.recordingError && (
           <QCNotice
             tone="error"
@@ -840,7 +857,7 @@ export function OverviewScreen(props: {
         {props.recentStudies && props.recentStudies.length > 0 && props.onOpenRecentStudy && (
           <PanelCard
             title="Recent Batch & Research Workspaces"
-            subtitle="Reopen a saved Sprint 06/07 study without re-browsing local directories"
+            subtitle="Reopen a saved study or linked Research Workspace in 1 click"
             rightSlot={<History className="h-4 w-4 text-[#A5A8B1]" aria-hidden="true" />}
           >
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -864,11 +881,8 @@ export function OverviewScreen(props: {
         )}
         <EmptyState
           onGoImport={() => props.onNavigate('import')}
-          extraAction={
-            <ActionButton variant="secondary" onClick={() => props.onNavigate('batch')}>
-              Open Batch EEG
-            </ActionButton>
-          }
+          onGoBatch={() => props.onNavigate('batch')}
+          onOpenHelp={props.onOpenHelp}
         />
       </div>
     );

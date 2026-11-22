@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://eeg-research-workstation.local/schemas/sprint-10/onboarding-state.schema.json",
+  "title": "Onboarding Preferences and Derived Workflow State Contract",
+  "description": "Local-only UI guidance preferences (never containing raw EEG data or PII) synchronized with backend-derived workflow readiness.",
+  "type": "object",
+  "required": ["preferences", "workflowState"],
+  "properties": {
+    "preferences": {
+      "type": "object",
+      "required": ["onboarding_version", "selected_goal", "goal_dismissed", "dismissed_guides", "completed_guides", "last_help_topic", "checklist_collapsed"],
+      "additionalProperties": false,
+      "properties": {
+        "onboarding_version": { "type": "string", "const": "1.0.0" },
+        "selected_goal": { "type": ["string", "null"], "enum": ["single", "batch", "continue", null] },
+        "goal_dismissed": { "type": "boolean" },
+        "dismissed_guides": { "type": "array", "items": { "type": "string" } },
+        "completed_guides": { "type": "array", "items": { "type": "string" } },
+        "last_help_topic": {
+          "type": "string",
+          "enum": ["single", "batch", "research", "timeline", "stats_ml", "troubleshooting"]
+        },
+        "checklist_collapsed": { "type": "boolean" }
+      }
+    },
+    "workflowState": {
+      "type": "object",
+      "required": [
+        "active_project_id",
+        "batch_run_id",
+        "batch_status",
+        "batch_manifest_path",
+        "research_workspace_id",
+        "workspace_status",
+        "participant_mapping_status",
+        "qc_review_status",
+        "timeline_alignment_status",
+        "feature_artifact_status",
+        "statistics_readiness",
+        "model_readiness"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "active_project_id": { "type": ["string", "null"] },
+        "batch_run_id": { "type": ["string", "null"] },
+        "batch_status": { "type": "string", "enum": ["NOT_STARTED", "RUNNING", "COMPLETED", "COMPLETED_WITH_ERRORS", "FAILED", "CANCELLED"] },
+        "batch_manifest_path": { "type": ["string", "null"] },
+        "research_workspace_id": { "type": ["string", "null"] },
+        "workspace_status": { "type": "string", "enum": ["NONE", "VALID", "MULTIPLE", "MISSING", "STALE", "CORRUPT"] },
+        "participant_mapping_status": { "type": "string", "enum": ["UNSCANNED", "NEEDS_RESOLUTION", "READY", "APPROVED"] },
+        "qc_review_status": { "type": "string", "enum": ["PENDING", "PARTIAL", "COMPLETE"] },
+        "timeline_alignment_status": { "type": "string", "enum": ["MISSING", "PARTIAL", "APPROVED"] },
+        "feature_artifact_status": { "type": "string", "enum": ["PENDING", "AVAILABLE"] },
+        "statistics_readiness": { "type": "string", "enum": ["BLOCKED", "DESCRIPTIVE_ONLY", "FULL_ELIGIBLE"] },
+        "model_readiness": { "type": "string", "enum": ["BLOCKED_LABELS_REQUIRED", "SNAPSHOT_READY", "MODEL_VERIFIED"] }
+      }
+    }
+  }
+}

@@ -33,6 +33,15 @@
   --motion-panel: 180ms;
   --motion-overlay: 200ms;
   --motion-skeleton: 1600ms;
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-dropdown: 20;
+  --z-tooltip: 30;
+  --z-checklist: 35;
+  --z-scrim: 40;
+  --z-spotlight: 45;
+  --z-modal: 50;
+  --z-toast: 60;
 }
 
 * {

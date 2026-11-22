@@ -108,17 +108,17 @@ jobs:
           awk '{print $2}' SHA256SUMS.txt | sort | diff - <(printf '%s\n' "$setup" "$portable" | sort)
           sha256sum --check SHA256SUMS.txt
           cat > release-notes.md <<'EOF'
-          ## Sprint 09 UI/UX Hardening & Accessibility · Windows 11 x64
+          ## Sprint 10 Progressive Onboarding, Batch Continuity & Offline Manual · Windows 11 x64
 
-          Hardened desktop micro-interactions, truthful backend job progress/cancellation/retry UX, structured skeletons, WCAG 2.2 AA accessibility (keyboard navigation, focus traps, contrast, reduced-motion), virtualized data tables, session/route caching, and full offline experiment workflows.
+          Adds seamless Batch-to-Research SHA-256 workspace continuity (`Continue Research` auto-reopen, multi-match chooser, `MISSING`/`STALE`/`CORRUPT` recovery, and pre-filled workspace creation), honest `COMPLETED` / `SKIPPED` / `FAILED` inspection, progressive non-modal onboarding (Goal Selector, artifact-backed Dockable Checklist, `<= 3`-step Anchored Spotlight, `Required`/`Optional`/`Review Required` badges), and the Offline Help Center (`F1`) bundled with the verified 15-page PDF User Manual.
 
-          - **Offline portable ZIP** includes bundled Python and scientific dependencies. Extract it and run `Run-EEG-Workstation.bat`. Windows needs WebView2 x64.
-          - **NSIS setup EXE** installs the app and Python worker sources. Provision the locked Python environment via `run-workstation.ps1` after installation.
+          - **Offline portable ZIP** includes bundled Python, scientific dependencies, and `resources/docs/EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf`. Extract and run `Run-EEG-Workstation.bat`. Windows needs WebView2 x64.
+          - **NSIS setup EXE** installs the app, Python worker sources, and bundled PDF User Manual. Provision the locked Python environment via `run-workstation.ps1` after installation.
           - **SHA256SUMS.txt** verifies both downloads.
 
           Participant and timeline approval is required for phase analysis. This workstation is for research use only.
           EOF
           gh release create "$GITHUB_REF_NAME" "$setup" "$portable" SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
-            --title "EEG Research Workstation $GITHUB_REF_NAME — Hardened Desktop Workstation" \
+            --title "EEG Research Workstation $GITHUB_REF_NAME — Guided Research & Offline Manual" \
             --notes-file release-notes.md

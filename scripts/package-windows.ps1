@@ -77,11 +77,18 @@ if (Test-Path $StageDir) {
     Remove-Item -LiteralPath $ResolvedStage -Recurse -Force
 }
 New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "resources\python\eeg_worker") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "resources\docs") | Out-Null
+
+$ManualPdfPath = Join-Path $RepoRoot "docs\manual\EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf"
+if (-not (Test-Path $ManualPdfPath)) {
+    throw "Bundled offline User Manual PDF missing: $ManualPdfPath"
+}
 
 Copy-Item $ExePath (Join-Path $StageDir "eeg-research-workstation.exe")
 Copy-Item (Join-Path $RepoRoot "python\eeg_worker\*.py") (Join-Path $StageDir "resources\python\eeg_worker\")
 Copy-Item (Join-Path $RepoRoot "python\eeg_worker\pyproject.toml") (Join-Path $StageDir "resources\python\eeg_worker\")
 Copy-Item (Join-Path $RepoRoot "python\eeg_worker\uv.lock") (Join-Path $StageDir "resources\python\eeg_worker\")
+Copy-Item $ManualPdfPath (Join-Path $StageDir "resources\docs\EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf")
 Copy-Item (Join-Path $RepoRoot "scripts\run-workstation.ps1") (Join-Path $StageDir "run-workstation.ps1")
 
 if ($BundlePython) {

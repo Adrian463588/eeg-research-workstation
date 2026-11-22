@@ -289,6 +289,412 @@ async fn open_local_folder(path: String) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
+fn display_local_path(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    #[cfg(windows)]
+    {
+        raw.strip_prefix(r"\\?\").unwrap_or(&raw).to_string()
+    }
+    #[cfg(not(windows))]
+    {
+        raw.into_owned()
+    }
+}
+
+fn validate_safe_local_path(raw: &str) -> Result<PathBuf, String> {
+    let trimmed = raw.trim().trim_matches('"').trim_matches('\'');
+    if trimmed.is_empty() {
+        return Err("Path is empty.".into());
+    }
+    if trimmed.starts_with(r"\\") || trimmed.starts_with("//") {
+        return Err("UNC network paths are blocked by offline security policy.".into());
+    }
+    let candidate = Path::new(trimmed);
+    if candidate.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return Err("Parent directory traversal ('..') is not allowed.".into());
+    }
+    Ok(candidate.to_path_buf())
+}
+
+fn is_symlink_or_reparse(path: &Path) -> bool {
+    fs::symlink_metadata(path)
+        .map(|meta| meta.file_type().is_symlink())
+        .unwrap_or(false)
+}
+
+fn workspace_links_file(root: &Path) -> PathBuf {
+    root.join("database").join("workspace_links.json")
+}
+
+fn read_workspace_links(root: &Path) -> Vec<Value> {
+    let file = workspace_links_file(root);
+    fs::read_to_string(file)
+        .ok()
+        .and_then(|txt| serde_json::from_str::<Value>(&txt).ok())
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default()
+}
+
+fn register_workspace_link_in(root: &Path, batch_path: &str, batch_id: &str, workspace_path: &str) -> Result<Value, String> {
+    let batch_dir = resolve_local_folder_target(batch_path)?;
+    let ws_dir = resolve_local_folder_target(workspace_path)?;
+    if is_symlink_or_reparse(&ws_dir) || !ws_dir.join("workspace.json").is_file() {
+        return Err("Target workspace does not contain workspace.json.".into());
+    }
+    let db_dir = root.join("database");
+    fs::create_dir_all(&db_dir).map_err(|e| e.to_string())?;
+    let ws_display = display_local_path(&ws_dir);
+    let batch_display = display_local_path(&batch_dir);
+
+    let mut entries: Vec<Value> = read_workspace_links(root)
+        .into_iter()
+        .filter(|item| item["workspace_path"].as_str() != Some(ws_display.as_str()))
+        .collect();
+    let entry = json!({
+        "batch_id": batch_id.trim(),
+        "batch_path": batch_display,
+        "workspace_path": ws_display,
+        "linked_at": utc_timestamp_iso(),
+    });
+    entries.insert(0, entry.clone());
+    entries.truncate(50);
+
+    let links_path = workspace_links_file(root);
+    let tmp_path = db_dir.join(format!("workspace_links.{}.tmp", std::process::id()));
+    let body = serde_json::to_string_pretty(&entries).map_err(|e| e.to_string())?;
+    fs::write(&tmp_path, body).map_err(|e| e.to_string())?;
+    fs::rename(&tmp_path, &links_path).map_err(|e| e.to_string())?;
+    Ok(entry)
+}
+
+fn collect_research_children(dir: &Path, out: &mut Vec<(PathBuf, bool)>) {
+    if !dir.is_dir() || is_symlink_or_reparse(dir) {
+        return;
+    }
+    if let Ok(read_dir) = fs::read_dir(dir) {
+        for item in read_dir.flatten() {
+            let p = item.path();
+            if p.is_dir()
+                && !is_symlink_or_reparse(&p)
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| n.starts_with("research-"))
+                    .unwrap_or(false)
+            {
+                out.push((p, false));
+            }
+        }
+    }
+}
+
+fn find_linked_research_workspaces_from(
+    root: &Path,
+    batch_path: &str,
+    known_workspaces: &[String],
+) -> Result<Value, String> {
+    let batch_dir = resolve_local_folder_target(batch_path)?;
+    if is_symlink_or_reparse(&batch_dir) {
+        return Err("Symbolic links are not permitted for batch folders.".into());
+    }
+    let manifest_file = batch_dir.join("batch_manifest.json");
+    if !manifest_file.is_file() {
+        return Err("Selected folder does not contain batch_manifest.json.".into());
+    }
+    let manifest_text = fs::read_to_string(&manifest_file).map_err(|e| e.to_string())?;
+    let manifest: Value = serde_json::from_str(&manifest_text).map_err(|e| e.to_string())?;
+    let batch_id = manifest["batch_id"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| {
+            batch_dir
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "batch".into())
+        });
+    let batch_sha = sha256_file(&manifest_file).map_err(|e| e.to_string())?;
+    let batch_display = display_local_path(&batch_dir);
+
+    let mut raw_candidates: Vec<(PathBuf, bool)> = Vec::new();
+    for entry in read_workspace_links(root) {
+        let same_id = entry["batch_id"].as_str() == Some(batch_id.as_str());
+        let same_path = entry["batch_path"]
+            .as_str()
+            .and_then(|p| Path::new(p).canonicalize().ok())
+            .map(|p| p == batch_dir)
+            .unwrap_or(false);
+        if same_id || same_path {
+            if let Some(ws_path) = entry["workspace_path"].as_str() {
+                if let Ok(safe) = validate_safe_local_path(ws_path) {
+                    raw_candidates.push((safe, true));
+                }
+            }
+        }
+    }
+    for known in known_workspaces {
+        if let Ok(safe) = validate_safe_local_path(known) {
+            raw_candidates.push((safe, true));
+        }
+    }
+
+    if let Some(parent) = batch_dir.parent() {
+        collect_research_children(parent, &mut raw_candidates);
+        collect_research_children(&parent.join("Research"), &mut raw_candidates);
+        collect_research_children(&parent.join("research"), &mut raw_candidates);
+        collect_research_children(&parent.join("research-workspaces"), &mut raw_candidates);
+        if let Some(grandparent) = parent.parent() {
+            collect_research_children(grandparent, &mut raw_candidates);
+            collect_research_children(&grandparent.join("Research"), &mut raw_candidates);
+            collect_research_children(&grandparent.join("research"), &mut raw_candidates);
+        }
+    }
+    collect_research_children(&root.join("data").join("research-workspaces"), &mut raw_candidates);
+
+    let mut seen: std::collections::HashMap<String, (PathBuf, bool)> = std::collections::HashMap::new();
+    for (cand, explicit) in raw_candidates {
+        let key_path = cand.canonicalize().unwrap_or_else(|_| cand.clone());
+        let key = display_local_path(&key_path).to_lowercase();
+        seen.entry(key)
+            .and_modify(|e| {
+                e.1 = e.1 || explicit;
+            })
+            .or_insert((cand, explicit));
+    }
+
+    let mut valid_matches: Vec<(u128, Value)> = Vec::new();
+    let mut recovery_matches: Vec<Value> = Vec::new();
+
+    for (_, (cand, explicit)) in seen {
+        if !cand.exists() {
+            if explicit {
+                let ws_id = cand
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "research-workspace".into());
+                recovery_matches.push(json!({
+                    "workspace_path": display_local_path(&cand),
+                    "workspace_id": ws_id,
+                    "batch_id": batch_id,
+                    "status": "MISSING",
+                    "batch_hash_match": false,
+                    "modified_at_ms": 0,
+                    "reason": "Previously linked research workspace folder was moved or deleted.",
+                }));
+            }
+            continue;
+        }
+        if is_symlink_or_reparse(&cand) || !cand.is_dir() {
+            continue;
+        }
+        let canon_cand = cand.canonicalize().unwrap_or(cand);
+        let ws_display = display_local_path(&canon_cand);
+        let fallback_id = canon_cand
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "research-workspace".into());
+
+        let ws_json_path = canon_cand.join("workspace.json");
+        let parsed_ws = fs::read_to_string(&ws_json_path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<Value>(&s).ok());
+        let Some(ws) = parsed_ws else {
+            if explicit {
+                recovery_matches.push(json!({
+                    "workspace_path": ws_display,
+                    "workspace_id": fallback_id,
+                    "batch_id": batch_id,
+                    "status": "CORRUPT",
+                    "batch_hash_match": false,
+                    "modified_at_ms": 0,
+                    "reason": "workspace.json is missing or unreadable.",
+                }));
+            }
+            continue;
+        };
+
+        let ws_batch_id = ws["batch_id"].as_str().unwrap_or("");
+        let ws_batch_matches_path = ws["batch_path"]
+            .as_str()
+            .and_then(|p| Path::new(p).canonicalize().ok())
+            .map(|p| p == batch_dir)
+            .unwrap_or(false);
+        if ws_batch_id != batch_id && !ws_batch_matches_path {
+            continue;
+        }
+
+        let ws_id = ws["id"].as_str().unwrap_or(&fallback_id).to_string();
+        let sqlite_path = canon_cand.join("research.sqlite");
+        if !sqlite_path.is_file() {
+            recovery_matches.push(json!({
+                "workspace_path": ws_display,
+                "workspace_id": ws_id,
+                "batch_id": batch_id,
+                "status": "CORRUPT",
+                "batch_hash_match": false,
+                "modified_at_ms": 0,
+                "reason": "research.sqlite review ledger is missing from this workspace.",
+            }));
+            continue;
+        }
+
+        let modified_at_ms = fs::metadata(&sqlite_path)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+
+        let ws_batch_hash = ws["source_hashes"]["batch"].as_str().unwrap_or("");
+        if ws_batch_hash != batch_sha {
+            recovery_matches.push(json!({
+                "workspace_path": ws_display,
+                "workspace_id": ws_id,
+                "batch_id": batch_id,
+                "status": "STALE",
+                "batch_hash_match": false,
+                "modified_at_ms": modified_at_ms,
+                "reason": "Batch manifest checksum changed after this workspace was created.",
+            }));
+            continue;
+        }
+
+        valid_matches.push((
+            modified_at_ms,
+            json!({
+                "workspace_path": ws_display,
+                "workspace_id": ws_id,
+                "batch_id": batch_id,
+                "status": "VALID",
+                "batch_hash_match": true,
+                "modified_at_ms": modified_at_ms,
+            }),
+        ));
+    }
+
+    valid_matches.sort_by(|a, b| b.0.cmp(&a.0));
+    let valid_values: Vec<Value> = valid_matches.into_iter().map(|(_, v)| v).collect();
+
+    let default_dest = if let Some(parent) = batch_dir.parent() {
+        let is_output_dir = parent
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| matches!(n.to_ascii_lowercase().as_str(), "output" | "outputs" | "batch_output"))
+            .unwrap_or(false);
+        if is_output_dir {
+            parent
+                .parent()
+                .map(|gp| gp.join("Research"))
+                .unwrap_or_else(|| parent.join("Research"))
+        } else {
+            parent.join("Research")
+        }
+    } else {
+        root.join("data").join("research-workspaces")
+    };
+
+    Ok(json!({
+        "batch_id": batch_id,
+        "batch_path": batch_display,
+        "batch_manifest_sha256": batch_sha,
+        "default_destination": display_local_path(&default_dest),
+        "valid_matches": valid_values,
+        "recovery_matches": recovery_matches,
+    }))
+}
+
+#[tauri::command]
+async fn find_linked_research_workspaces(
+    batch_path: String,
+    known_workspaces: Option<Vec<String>>,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = workspace_root();
+        find_linked_research_workspaces_from(&root, &batch_path, &known_workspaces.unwrap_or_default())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn register_workspace_link(
+    batch_path: String,
+    batch_id: String,
+    workspace_path: String,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = workspace_root();
+        register_workspace_link_in(&root, &batch_path, &batch_id, &workspace_path)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn resolve_user_manual_path(root: &Path) -> Option<PathBuf> {
+    let exe_candidate = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("resources").join("docs").join("EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf")));
+    if let Some(p) = exe_candidate {
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let repo_candidate = root.join("docs").join("manual").join("EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf");
+    if repo_candidate.is_file() {
+        return Some(repo_candidate);
+    }
+    None
+}
+
+#[tauri::command]
+async fn get_user_manual_info() -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = workspace_root();
+        if let Some(path) = resolve_user_manual_path(&root) {
+            let size_bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            let sha256 = sha256_file(&path).map_err(|e| e.to_string())?;
+            Ok(json!({
+                "exists": true,
+                "path": display_local_path(&path),
+                "size_bytes": size_bytes,
+                "sha256": sha256,
+                "version": env!("CARGO_PKG_VERSION"),
+            }))
+        } else {
+            Ok(json!({
+                "exists": false,
+                "path": display_local_path(&root.join("docs").join("manual").join("EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf")),
+                "size_bytes": 0,
+                "sha256": Value::Null,
+                "version": env!("CARGO_PKG_VERSION"),
+            }))
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn open_user_manual() -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = workspace_root();
+        let path = resolve_user_manual_path(&root).ok_or_else(|| {
+            "Bundled PDF User Manual was not found in resources/docs or docs/manual.".to_string()
+        })?;
+        #[cfg(windows)]
+        let program = "explorer.exe";
+        #[cfg(not(windows))]
+        let program = "xdg-open";
+        Command::new(program).arg(&path).spawn().map_err(|e| e.to_string())?;
+        Ok(json!({
+            "opened": true,
+            "path": display_local_path(&path),
+            "version": env!("CARGO_PKG_VERSION"),
+        }))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn pick_batch_paths(kind: String) -> Result<Vec<String>, String> {
     let dialog = rfd::AsyncFileDialog::new();
@@ -1863,7 +2269,11 @@ pub fn run() {
             load_statistics_run,
             export_statistics_report,
             backup_sqlite_db,
-            export_diagnostic_bundle
+            export_diagnostic_bundle,
+            find_linked_research_workspaces,
+            register_workspace_link,
+            get_user_manual_info,
+            open_user_manual
         ])
         .run(tauri::generate_context!())
         .expect("error while running EEG Research Workstation");
@@ -1872,7 +2282,12 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use super::resolve_local_folder_target;
+    use eeg_workstation_core::storage::sha256_file;
+    use serde_json::json;
+    use super::{
+        find_linked_research_workspaces_from, register_workspace_link_in,
+        resolve_local_folder_target, resolve_user_manual_path,
+    };
 
     #[test]
     fn resolves_existing_dir_and_file_parent_and_rejects_unsafe_paths() {
@@ -1893,5 +2308,107 @@ mod tests {
         assert!(resolve_local_folder_target(&dir.join("missing_child").to_string_lossy()).is_err());
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn discovers_valid_stale_missing_corrupt_and_multiple_research_workspaces() {
+        let root = std::env::temp_dir().join(format!("eeg_ws_lookup_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let study = root.join("POST_KONTROL");
+        let batch_dir = study.join("Output").join("batch-20261122T025022Z-test");
+        let research_parent = study.join("Research");
+        let ws_valid = research_parent.join("research-valid1");
+        let ws_stale = research_parent.join("research-stale2");
+        let ws_corrupt = research_parent.join("research-corrupt3");
+        let ws_missing = research_parent.join("research-deleted4");
+        fs::create_dir_all(&batch_dir).unwrap();
+        fs::create_dir_all(&ws_valid).unwrap();
+        fs::create_dir_all(&ws_stale).unwrap();
+        fs::create_dir_all(&ws_corrupt).unwrap();
+
+        let manifest_path = batch_dir.join("batch_manifest.json");
+        fs::write(&manifest_path, json!({"batch_id": "batch-20261122T025022Z-test", "state": "COMPLETED"}).to_string()).unwrap();
+        let batch_sha = sha256_file(&manifest_path).unwrap();
+
+        fs::write(ws_valid.join("workspace.json"), json!({
+            "id": "research-valid1",
+            "batch_id": "batch-20261122T025022Z-test",
+            "batch_path": batch_dir.to_string_lossy(),
+            "source_hashes": { "batch": batch_sha },
+        }).to_string()).unwrap();
+        fs::write(ws_valid.join("research.sqlite"), b"sqlite").unwrap();
+
+        fs::write(ws_stale.join("workspace.json"), json!({
+            "id": "research-stale2",
+            "batch_id": "batch-20261122T025022Z-test",
+            "batch_path": batch_dir.to_string_lossy(),
+            "source_hashes": { "batch": "0000stalehash" },
+        }).to_string()).unwrap();
+        fs::write(ws_stale.join("research.sqlite"), b"sqlite").unwrap();
+
+        fs::write(ws_corrupt.join("workspace.json"), json!({
+            "id": "research-corrupt3",
+            "batch_id": "batch-20261122T025022Z-test",
+            "batch_path": batch_dir.to_string_lossy(),
+            "source_hashes": { "batch": batch_sha },
+        }).to_string()).unwrap();
+        // research.sqlite intentionally omitted on ws_corrupt
+
+        register_workspace_link_in(
+            &root,
+            &batch_dir.to_string_lossy(),
+            "batch-20261122T025022Z-test",
+            &ws_valid.to_string_lossy(),
+        ).unwrap();
+
+        let found = find_linked_research_workspaces_from(
+            &root,
+            &batch_dir.to_string_lossy(),
+            &[ws_missing.to_string_lossy().into_owned()],
+        ).unwrap();
+
+        assert_eq!(found["batch_id"], "batch-20261122T025022Z-test");
+        assert!(found["default_destination"].as_str().unwrap().ends_with("Research"));
+        let valid = found["valid_matches"].as_array().unwrap();
+        assert_eq!(valid.len(), 1);
+        assert_eq!(valid[0]["workspace_id"], "research-valid1");
+
+        let rec = found["recovery_matches"].as_array().unwrap();
+        let statuses: Vec<&str> = rec.iter().map(|r| r["status"].as_str().unwrap()).collect();
+        assert!(statuses.contains(&"STALE"));
+        assert!(statuses.contains(&"CORRUPT"));
+        assert!(statuses.contains(&"MISSING"));
+
+        // Second valid sibling triggers multiple valid matches sorted newest-first
+        let ws_valid_two = research_parent.join("research-valid2");
+        fs::create_dir_all(&ws_valid_two).unwrap();
+        fs::write(ws_valid_two.join("workspace.json"), json!({
+            "id": "research-valid2",
+            "batch_id": "batch-20261122T025022Z-test",
+            "batch_path": batch_dir.to_string_lossy(),
+            "source_hashes": { "batch": batch_sha },
+        }).to_string()).unwrap();
+        fs::write(ws_valid_two.join("research.sqlite"), b"sqlite").unwrap();
+
+        let multi = find_linked_research_workspaces_from(&root, &batch_dir.to_string_lossy(), &[]).unwrap();
+        assert_eq!(multi["valid_matches"].as_array().unwrap().len(), 2);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn resolves_pdf_manual_only_when_present() {
+        let root = std::env::temp_dir().join(format!("eeg_manual_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let manual_dir = root.join("docs").join("manual");
+        fs::create_dir_all(&manual_dir).unwrap();
+        assert!(resolve_user_manual_path(&root).is_none());
+
+        let pdf = manual_dir.join("EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf");
+        fs::write(&pdf, b"%PDF-1.4 mock").unwrap();
+        let resolved = resolve_user_manual_path(&root).unwrap();
+        assert_eq!(resolved, pdf);
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

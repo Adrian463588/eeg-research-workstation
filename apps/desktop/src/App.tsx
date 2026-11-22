@@ -3,6 +3,7 @@ import {
   Activity,
   ArrowLeft,
   BarChart3,
+  BookOpen,
   ChevronRight,
   Cpu,
   Database,
@@ -13,6 +14,11 @@ import {
   ShieldCheck,
   SlidersHorizontal,
 } from 'lucide-react';
+import {
+  AnchoredSpotlightPopover,
+  DockableTaskChecklist,
+  OfflineHelpHub,
+} from './components/OnboardingPrimitives';
 import { ToastProvider } from './components/ToastProvider';
 import { INITIAL_PIPELINE_STEPS, NAV_ITEMS } from './data/fixtures';
 import {
@@ -25,6 +31,18 @@ import {
   loadRecordingSession,
   setChannelBad,
 } from './lib/ipc';
+import {
+  completeOnboardingGuide,
+  deriveWorkflowState,
+  dismissOnboardingGuide,
+  loadOnboardingPrefs,
+  resetOnboardingGuidance,
+  saveOnboardingPrefs,
+  selectActiveSpotlight,
+  selectOnboardingGoal,
+  type BatchSummaryForOnboarding,
+  type ResearchSummaryForOnboarding,
+} from './lib/onboarding';
 import {
   loadPersistedRoute,
   loadRecentStudies,
@@ -55,11 +73,15 @@ import type {
   DatasetSnapshotOutcome,
   EventMarkerItem,
   FeatureExtractionOutcome,
+  HelpTopicId,
+  OnboardingGoal,
+  OnboardingPreferences,
   PersistedModelRow,
   PipelineStepItem,
   RecentStudyItem,
   RecordingListRow,
   RecordingSession,
+  ResearchSeed,
   RouteId,
   StudySubjectRow,
   WelchPsdPayload,
@@ -88,7 +110,33 @@ export default function App() {
   );
   const [routeHistory, setRouteHistory] = useState<RouteId[]>([]);
   const [batchSeed, setBatchSeed] = useState<{ source: string; key: number }>();
-  const [researchSeed, setResearchSeed] = useState<{ batch: string; sources: string[] }>();
+  const [researchSeed, setResearchSeed] = useState<ResearchSeed>();
+  const [requestedResearchTab, setRequestedResearchTab] = useState<
+    'Overview' | 'Timeline' | 'Metadata' | 'QC Review' | 'Features' | 'Statistics' | 'Figures & Tables' | 'Report' | null
+  >(null);
+  const [onboardingPrefs, setOnboardingPrefs] = useState<OnboardingPreferences>(() => loadOnboardingPrefs());
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [batchOnboarding, setBatchOnboarding] = useState<BatchSummaryForOnboarding>({
+    scanned: false,
+    unresolvedPairs: 0,
+    outputSelected: false,
+    approved: false,
+    status: 'NOT_STARTED',
+    succeeded: 0,
+    skipped: 0,
+    failed: 0,
+    workspaceLookupStatus: 'NONE',
+  });
+  const [researchOnboarding, setResearchOnboarding] = useState<ResearchSummaryForOnboarding>({
+    discoveredCount: 0,
+    qcPassedCount: 0,
+    includedCount: 0,
+    unreviewedCount: 0,
+    approvedConditionsCount: 0,
+    timelineReviewedCount: 0,
+    featuresCount: 0,
+    runsCount: 0,
+  });
   const [recentStudies, setRecentStudies] = useState<RecentStudyItem[]>(() => loadRecentStudies());
   const [session, setSession] = useState<RecordingSession | null>(null);
   const [recordingsList, setRecordingsList] = useState<RecordingListRow[]>([]);
@@ -146,11 +194,20 @@ export default function App() {
       if (e.altKey && e.key === 'ArrowLeft') {
         e.preventDefault();
         goBack();
+      } else if (e.key === 'F1') {
+        e.preventDefault();
+        setHelpOpen(true);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [goBack]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && !/jsdom/i.test(navigator.userAgent)) {
+      window.scrollTo(0, 0);
+    }
+  }, [activeRoute]);
 
   const reportJobState = useCallback((slotKey: string, summary: ActiveJobSummary | null) => {
     setActiveJobs((prev) => {
@@ -303,6 +360,116 @@ export default function App() {
   const activeNavItem = useMemo(() => NAV_ITEMS.find((item) => item.id === activeRoute) ?? NAV_ITEMS[0], [activeRoute]);
   const runningJobsList = Object.values(activeJobs);
 
+  const workflowState = useMemo(
+    () =>
+      deriveWorkflowState({
+        activeRoute,
+        selectedGoal: onboardingPrefs.selected_goal,
+        session,
+        recordingsList,
+        batch: batchOnboarding,
+        research: researchOnboarding,
+        studySubjects,
+        datasetSnapshot,
+        models,
+      }),
+    [
+      activeRoute,
+      onboardingPrefs.selected_goal,
+      session,
+      recordingsList,
+      batchOnboarding,
+      researchOnboarding,
+      studySubjects,
+      datasetSnapshot,
+      models,
+    ],
+  );
+
+  // Advance completed contextual guide steps strictly when real persisted conditions hold
+  useEffect(() => {
+    const nextDone: string[] = [];
+    if (batchOnboarding.scanned && batchOnboarding.unresolvedPairs === 0) {
+      nextDone.push('batch-step-1-resolve');
+    }
+    if (batchOnboarding.status === 'COMPLETED' || batchOnboarding.status === 'COMPLETED_WITH_ERRORS') {
+      nextDone.push('batch-step-1-resolve', 'batch-step-2-run');
+    }
+    if (researchOnboarding.workspacePath) {
+      nextDone.push('batch-step-3-continue');
+    }
+    if (researchOnboarding.workspacePath && researchOnboarding.includedCount > 0 && researchOnboarding.unreviewedCount === 0) {
+      nextDone.push('rw-step-1-qc');
+    }
+    if (session) {
+      nextDone.push('single-step-1-import');
+    }
+    const missing = nextDone.filter((id) => !onboardingPrefs.completed_guides.includes(id));
+    if (missing.length > 0) {
+      let updated = onboardingPrefs;
+      for (const id of missing) {
+        updated = completeOnboardingGuide(updated, id);
+      }
+      setOnboardingPrefs(updated);
+    }
+  }, [batchOnboarding, researchOnboarding, session, onboardingPrefs]);
+
+  const activeSpotlight = useMemo(
+    () => selectActiveSpotlight(workflowState, activeRoute, onboardingPrefs),
+    [workflowState, activeRoute, onboardingPrefs],
+  );
+
+  const defaultHelpTopic: HelpTopicId =
+    activeRoute === 'batch'
+      ? 'batch'
+      : activeRoute === 'research'
+        ? 'research'
+        : activeRoute === 'statistics' || activeRoute === 'datasets' || activeRoute === 'models' || activeRoute === 'results'
+          ? 'stats_ml'
+          : 'single';
+
+  const handleSelectGoal = useCallback(
+    (goal: OnboardingGoal) => {
+      setOnboardingPrefs((prev) => selectOnboardingGoal(prev, goal, true));
+      if (goal === 'single') {
+        navigateTo('import');
+      } else if (goal === 'batch') {
+        navigateTo('batch');
+      } else if (goal === 'continue') {
+        const latestResearch = recentStudies.find((r) => r.kind === 'research');
+        const latestBatch = recentStudies.find((r) => r.kind === 'batch');
+        if (latestResearch) {
+          setResearchSeed({
+            batch: latestResearch.batchPath ?? '',
+            workspace: latestResearch.path,
+            sources: [],
+            autoAction: 'reopen',
+            nonce: Date.now(),
+          });
+          navigateTo('research');
+        } else if (latestBatch) {
+          setBatchSeed({ source: latestBatch.path, key: Date.now() });
+          navigateTo('batch');
+        } else if (recordingsList.length > 0) {
+          void selectRecordingById(recordingsList[0].recording_id);
+        } else {
+          navigateTo('research');
+        }
+      }
+    },
+    [navigateTo, recentStudies, recordingsList, selectRecordingById],
+  );
+
+  const showChecklist =
+    ['import', 'batch', 'overview', 'explorer', 'preprocess', 'features', 'statistics', 'research'].includes(activeRoute) &&
+    Boolean(
+      session ||
+        batchOnboarding.scanned ||
+        batchOnboarding.batchPath ||
+        researchOnboarding.workspacePath ||
+        onboardingPrefs.selected_goal !== null,
+    );
+
   return (
     <ToastProvider>
       <div className="flex min-h-screen w-full overflow-x-hidden bg-[#0B0C0F] text-[#F5F5F6]">
@@ -407,6 +574,19 @@ export default function App() {
                   </button>
                 );
               })}
+              <button
+                type="button"
+                aria-label="Help & Manual"
+                title="Open Offline Help Center & PDF User Manual (F1)"
+                onClick={() => {
+                  setOnboardingPrefs((p) => saveOnboardingPrefs({ ...p, last_help_topic: defaultHelpTopic }));
+                  setHelpOpen(true);
+                }}
+                className="ws-btn inline-flex h-8 items-center gap-1.5 rounded-md border border-[#30333C] bg-[#202229] px-2.5 text-[11px] font-medium text-[#F5F5F6] hover:border-[#434754] hover:bg-[#272A34]"
+              >
+                <BookOpen className="h-3.5 w-3.5 text-[#E5484D]" aria-hidden="true" />
+                <span>Help &amp; Manual</span>
+              </button>
               <span className="hidden text-[11px] text-[#8E939E] sm:inline">
                 Windows Offline · Non-Diagnostic Research Scope
               </span>
@@ -414,23 +594,53 @@ export default function App() {
           </header>
 
           <main className="mx-auto w-full max-w-[1280px] flex-1 p-5 lg:p-6">
+            {showChecklist && (
+              <DockableTaskChecklist
+                workflowState={workflowState}
+                collapsed={onboardingPrefs.checklist_collapsed}
+                onToggleCollapsed={() =>
+                  setOnboardingPrefs((p) =>
+                    saveOnboardingPrefs({ ...p, checklist_collapsed: !p.checklist_collapsed }),
+                  )
+                }
+                onNavigateStep={(route, tab) => {
+                  if (route === 'research' && tab) {
+                    setRequestedResearchTab(tab as NonNullable<typeof requestedResearchTab>);
+                  }
+                  navigateTo(route);
+                }}
+                onOpenHelp={() => {
+                  setOnboardingPrefs((p) => saveOnboardingPrefs({ ...p, last_help_topic: defaultHelpTopic }));
+                  setHelpOpen(true);
+                }}
+              />
+            )}
             <div hidden={activeRoute !== 'batch'}>
               <BatchScreen
                 initialSource={batchSeed?.source}
                 onRecordRecentStudy={recordRecentStudy}
+                onStateChange={setBatchOnboarding}
                 reportJobState={reportJobState}
-                openResearch={(batch, sources) => {
-                  setResearchSeed({ batch, sources });
+                openResearch={(batch, sources, linkedWorkspacePath) => {
+                  setResearchSeed({
+                    batch,
+                    workspace: linkedWorkspacePath,
+                    sources,
+                    autoAction: linkedWorkspacePath ? 'reopen' : 'create',
+                    nonce: Date.now(),
+                  });
                   navigateTo('research');
                 }}
               />
             </div>
             <div hidden={activeRoute !== 'research'}>
               <ResearchWorkbenchScreen
-                key={researchSeed?.batch}
                 seed={researchSeed}
+                requestedTab={requestedResearchTab}
+                onClearRequestedTab={() => setRequestedResearchTab(null)}
                 recentStudies={recentStudies}
                 onRecordRecentStudy={recordRecentStudy}
+                onStateChange={setResearchOnboarding}
                 reportJobState={reportJobState}
                 openModels={(snapshot) => {
                   setDatasetSnapshot(snapshot);
@@ -466,13 +676,29 @@ export default function App() {
                 bootLoading={bootLoading}
                 recordingError={recordingError}
                 recentStudies={recentStudies}
+                selectedGoal={onboardingPrefs.selected_goal}
+                goalDismissed={onboardingPrefs.goal_dismissed}
+                onSelectGoal={handleSelectGoal}
+                onDismissGoal={() =>
+                  setOnboardingPrefs((p) => saveOnboardingPrefs({ ...p, goal_dismissed: true }))
+                }
+                onOpenHelp={() => {
+                  setOnboardingPrefs((p) => saveOnboardingPrefs({ ...p, last_help_topic: defaultHelpTopic }));
+                  setHelpOpen(true);
+                }}
                 onRetryBoot={() => setBootRetryTick((t) => t + 1)}
                 onOpenRecentStudy={(item) => {
                   if (item.kind === 'batch') {
                     setBatchSeed({ source: item.path, key: Date.now() });
                     navigateTo('batch');
                   } else {
-                    setResearchSeed({ batch: '', sources: [] });
+                    setResearchSeed({
+                      batch: item.batchPath ?? '',
+                      workspace: item.path,
+                      sources: [],
+                      autoAction: 'reopen',
+                      nonce: Date.now(),
+                    });
                     navigateTo('research');
                   }
                 }}
@@ -595,10 +821,52 @@ export default function App() {
                 onNavigate={navigateTo}
               />
             )}
-            {activeRoute === 'settings' && <SettingsScreen />}
+            {activeRoute === 'settings' && (
+              <SettingsScreen
+                onOpenHelp={() => {
+                  setOnboardingPrefs((p) => saveOnboardingPrefs({ ...p, last_help_topic: defaultHelpTopic }));
+                  setHelpOpen(true);
+                }}
+                onRestartGuidance={() => setOnboardingPrefs((p) => resetOnboardingGuidance(p))}
+              />
+            )}
           </main>
         </div>
       </div>
+
+      <AnchoredSpotlightPopover
+        step={activeSpotlight}
+        onBack={
+          activeSpotlight?.prevStepId
+            ? () =>
+                setOnboardingPrefs((p) =>
+                  saveOnboardingPrefs({
+                    ...p,
+                    dismissed_guides: p.dismissed_guides.filter((id) => id !== activeSpotlight.prevStepId),
+                    completed_guides: p.completed_guides.filter((id) => id !== activeSpotlight.prevStepId),
+                  }),
+                )
+            : undefined
+        }
+        onDismissStep={(stepId) => setOnboardingPrefs((p) => dismissOnboardingGuide(p, stepId))}
+        onMaybeLater={() => {
+          if (activeSpotlight) {
+            setOnboardingPrefs((p) => dismissOnboardingGuide(p, activeSpotlight.id));
+          }
+        }}
+      />
+
+      <OfflineHelpHub
+        open={helpOpen}
+        initialTopic={onboardingPrefs.last_help_topic}
+        selectedGoal={onboardingPrefs.selected_goal}
+        onSelectGoal={handleSelectGoal}
+        onChangeTopic={(topic) =>
+          setOnboardingPrefs((p) => saveOnboardingPrefs({ ...p, last_help_topic: topic }))
+        }
+        onRestartGuidance={() => setOnboardingPrefs((p) => resetOnboardingGuidance(p))}
+        onClose={() => setHelpOpen(false)}
+      />
     </ToastProvider>
   );
 }

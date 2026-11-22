@@ -250,15 +250,23 @@ export function JobProgress(props: {
   );
 }
 
-export function EmptyState(props: { onGoImport: () => void; extraAction?: ReactNode }) {
+export function EmptyState(props: {
+  onGoImport: () => void;
+  onGoBatch?: () => void;
+  onOpenHelp?: () => void;
+  extraAction?: ReactNode;
+}) {
   return (
-    <section className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#434754] bg-[#17191E] px-6 py-16 text-center">
+    <section className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#434754] bg-[#17191E] px-6 py-12 text-center">
       <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[#30333C] bg-[#202229]">
         <FileUp className="h-5 w-5 text-[#E5484D]" aria-hidden="true" />
       </div>
-      <h2 className="mt-4 text-[18px] font-semibold text-[#F5F5F6]">No EEG recording loaded</h2>
+      <h2 className="mt-4 text-[18px] font-semibold text-[#F5F5F6]">Start your EEG analysis</h2>
+      <p className="mt-1 text-[11px] font-medium text-[#8E939E]">No EEG recording loaded yet</p>
       <p className="mt-2 max-w-lg text-[13px] text-[#A5A8B1]">
-        Import an offline local recording before inspecting signals or running QC. Zero synthetic telemetry is displayed until real data is loaded. Supported formats: <span className="font-mono-tech text-[#F5F5F6]">.edf, .bdf, .vhdr, .set, .fif</span> and explicitly mapped <span className="font-mono-tech text-[#F5F5F6]">.csv / .xlsx</span>.
+        Import one EDF/BDF file or a multi-participant research folder to begin post-acquisition processing. Supported formats:{' '}
+        <span className="font-mono-tech text-[#F5F5F6]">.edf, .bdf, .vhdr, .set, .fif</span> and explicitly mapped{' '}
+        <span className="font-mono-tech text-[#F5F5F6]">.csv / .xlsx</span>.
       </p>
       <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
         <button
@@ -266,9 +274,27 @@ export function EmptyState(props: { onGoImport: () => void; extraAction?: ReactN
           onClick={props.onGoImport}
           className="ws-btn min-h-10 rounded-lg bg-[#C63338] px-5 text-[13px] font-semibold text-white hover:bg-[#D63E43] active:bg-[#A8292E]"
         >
-          Import Recording
+          Import EEG Recording
         </button>
-        {props.extraAction}
+        {props.extraAction ??
+          (props.onGoBatch && (
+            <button
+              type="button"
+              onClick={props.onGoBatch}
+              className="ws-btn min-h-10 rounded-lg border border-[#434754] bg-[#202229] px-4 text-[13px] font-semibold text-[#F5F5F6] hover:bg-[#272A34]"
+            >
+              Import Research Batch
+            </button>
+          ))}
+        {props.onOpenHelp && (
+          <button
+            type="button"
+            onClick={props.onOpenHelp}
+            className="ws-btn min-h-10 rounded-lg border border-transparent px-3 text-[12px] font-medium text-[#A5A8B1] hover:bg-[#202229] hover:text-[#F5F5F6]"
+          >
+            Open Offline Help & Manual
+          </button>
+        )}
       </div>
     </section>
   );

@@ -5,10 +5,11 @@ import type { EventMarkerItem } from '../types/eeg';
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-function ModalFrame(props: {
+export function ModalFrame(props: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  maxWidthClass?: string;
 }) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -59,7 +60,7 @@ function ModalFrame(props: {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-black/75 p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onCloseRef.current();
       }}
@@ -69,7 +70,7 @@ function ModalFrame(props: {
         open
         aria-modal="true"
         aria-labelledby={titleId}
-        className="ws-modal-enter relative m-0 w-full max-w-md rounded-xl border border-[#434754] bg-[#17191E] p-5 text-[#F5F5F6] shadow-2xl"
+        className={`ws-modal-enter relative m-0 max-h-[90vh] w-full overflow-y-auto rounded-xl border border-[#434754] bg-[#17191E] p-5 text-[#F5F5F6] shadow-2xl ${props.maxWidthClass ?? 'max-w-md'}`}
       >
         <div className="flex items-center justify-between border-b border-[#30333C] pb-3">
           <h2 id={titleId} className="text-[16px] font-semibold text-[#F5F5F6]">

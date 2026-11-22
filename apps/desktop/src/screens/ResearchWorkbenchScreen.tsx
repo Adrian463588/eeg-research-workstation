@@ -1,5 +1,6 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { History } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowRight, CheckCircle2, Circle, FolderOpen, History } from 'lucide-react';
+import { FieldRequirementBadge } from '../components/OnboardingPrimitives';
 import { useToast } from '../components/ToastProvider';
 import {
   ActionButton,
@@ -11,13 +12,30 @@ import {
   type VirtualColumn,
 } from '../components/UiControls';
 import { JobProgress, PanelCard, QCNotice, SessionHeader } from '../components/WorkstationPrimitives';
-import { cancelJob, invokeBackend, isTauriRuntime, trackJobProgress } from '../lib/ipc';
-import type { ReportJobStateFn } from '../lib/workspaceCache';
+import {
+  cancelJob,
+  findLinkedResearchWorkspaces,
+  invokeBackend,
+  isTauriRuntime,
+  openLocalFolder,
+  registerWorkspaceLink,
+  trackJobProgress,
+} from '../lib/ipc';
+import type { ResearchSummaryForOnboarding } from '../lib/onboarding';
+import {
+  loadActiveResearchWorkspace,
+  loadBatchWorkspaceLinks,
+  saveActiveResearchWorkspace,
+  saveBatchWorkspaceLink,
+  type ReportJobStateFn,
+} from '../lib/workspaceCache';
 import type {
   DatasetSnapshotOutcome,
   JobAccepted,
+  LinkedWorkspaceLookupResult,
   OperationStatus,
   RecentStudyItem,
+  ResearchSeed,
   WaveformWindowPayload,
   WelchPsdPayload,
 } from '../types/eeg';
@@ -192,15 +210,21 @@ function HistoryList({ reviews }: { reviews: Review[] }) {
 
 export function ResearchWorkbenchScreen({
   seed,
+  requestedTab,
+  onClearRequestedTab,
   openModels,
   recentStudies,
   onRecordRecentStudy,
+  onStateChange,
   reportJobState,
 }: {
-  seed?: { batch: string; sources: string[] };
+  seed?: ResearchSeed;
+  requestedTab?: (typeof tabs)[number] | null;
+  onClearRequestedTab?: () => void;
   openModels?: (snapshot: DatasetSnapshotOutcome) => void;
   recentStudies?: RecentStudyItem[];
   onRecordRecentStudy?: (item: RecentStudyItem) => void;
+  onStateChange?: (summary: ResearchSummaryForOnboarding) => void;
   reportJobState?: ReportJobStateFn;
 }) {
   const { pushToast } = useToast();
@@ -210,7 +234,10 @@ export function ResearchWorkbenchScreen({
   const [workspace, setWorkspace] = useState<Workspace>();
   const [batch, setBatch] = useState(seed?.batch ?? '');
   const [destination, setDestination] = useState('');
-  const [open, setOpen] = useState('');
+  const [open, setOpen] = useState(seed?.workspace ?? '');
+  const [resolvingLink, setResolvingLink] = useState(false);
+  const [lookupResult, setLookupResult] = useState<LinkedWorkspaceLookupResult | null>(null);
+  const [recoveryNotice, setRecoveryNotice] = useState<{ status: string; path: string; detail: string } | null>(null);
   const [actor, setActor] = useState('');
   const [reason, setReason] = useState('');
   const [metadataFile, setMetadataFile] = useState('');
@@ -272,9 +299,9 @@ export function ResearchWorkbenchScreen({
   const inFlightRef = useRef(false);
 
   const disabled = !isTauriRuntime() || busy;
-  const selected = workspace?.recordings.find((r) => r.recording_id === recording) ?? workspace?.recordings[0];
-  const defaultFeature = workspace?.features.includes(feature) ? feature : workspace?.features[0] ?? '';
-  const unreviewed = workspace?.recordings.filter((r) => r.review === 'needs_review' && r.qc_passed) ?? [];
+  const selected = workspace?.recordings?.find((r) => r.recording_id === recording) ?? workspace?.recordings?.[0];
+  const defaultFeature = workspace?.features?.includes(feature) ? feature : workspace?.features?.[0] ?? '';
+  const unreviewed = workspace?.recordings?.filter((r) => r.review === 'needs_review' && r.qc_passed) ?? [];
 
   const command = <T,>(action: string, payload: Row = {}) =>
     invokeBackend<T>('research_command', {
@@ -347,9 +374,12 @@ export function ResearchWorkbenchScreen({
     return value as unknown as T;
   }
 
-  function loadWorkspace(value: Workspace) {
+  function loadWorkspace(value: Workspace, linkedBatchPath?: string) {
     setWorkspace(value);
     setOpen(value.workspace);
+    setLookupResult(null);
+    setRecoveryNotice(null);
+    setResolvingLink(false);
     setRecording('');
     setChannel('');
     setQcChannel('');
@@ -371,11 +401,21 @@ export function ResearchWorkbenchScreen({
     setSegmentExport(undefined);
     setPredictions(undefined);
     setPhaseLabels(['', '']);
+    const effectiveBatch = cleanPath(linkedBatchPath ?? batch);
+    saveActiveResearchWorkspace(value.workspace);
+    if (effectiveBatch) {
+      saveBatchWorkspaceLink(value.batch_id, effectiveBatch, value.workspace);
+      if (isTauriRuntime()) {
+        void registerWorkspaceLink(effectiveBatch, value.batch_id, value.workspace).catch(() => undefined);
+      }
+    }
     onRecordRecentStudy?.({
       path: value.workspace,
       kind: 'research',
       label: value.batch_id || value.workspace.split(/[\\/]/).pop() || value.workspace,
       updatedAt: new Date().toISOString(),
+      batchId: value.batch_id,
+      batchPath: effectiveBatch || undefined,
     });
     pushToast({
       tone: 'success',
@@ -384,6 +424,117 @@ export function ResearchWorkbenchScreen({
     });
   }
 
+  useEffect(() => {
+    if (!requestedTab) return;
+    if (requestedTab === 'Overview' || requestedTab === 'Timeline' || workspace) {
+      setTab(requestedTab);
+    }
+    onClearRequestedTab?.();
+  }, [requestedTab, workspace, onClearRequestedTab]);
+
+  useEffect(() => {
+    onStateChange?.({
+      workspacePath: workspace?.workspace,
+      batchId: workspace?.batch_id,
+      discoveredCount: workspace?.counts.discovered ?? workspace?.recordings.length ?? 0,
+      qcPassedCount: workspace?.counts.qc_passed ?? 0,
+      includedCount: workspace?.counts.included ?? 0,
+      unreviewedCount: workspace?.recordings.filter((r) => r.review === 'needs_review' && r.qc_passed).length ?? 0,
+      approvedConditionsCount: workspace?.conditions.length ?? 0,
+      timelineReviewedCount: workspace?.recordings.filter((r) => Boolean(r.timeline_review)).length ?? 0,
+      featuresCount: workspace?.features.length ?? 0,
+      runsCount: workspace?.runs.length ?? 0,
+    });
+  }, [workspace, onStateChange]);
+
+  const seedNonceRef = useRef<string>('');
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    const signature = seed
+      ? `${seed.batch}|${seed.workspace ?? ''}|${seed.autoAction ?? ''}|${seed.nonce ?? 0}`
+      : 'cold-boot';
+    if (seedNonceRef.current === signature) return;
+    seedNonceRef.current = signature;
+
+    if (seed?.batch) setBatch(seed.batch);
+    if (seed?.workspace) setOpen(seed.workspace);
+
+    let active = true;
+    const openExplicit = async (wsPath: string, fallbackBatch?: string) => {
+      setResolvingLink(true);
+      setRecoveryNotice(null);
+      try {
+        const ws = await command<Workspace>('overview', { workspace: cleanPath(wsPath) });
+        if (active) loadWorkspace(ws, fallbackBatch);
+      } catch (err) {
+        if (!active) return;
+        saveActiveResearchWorkspace(null);
+        setRecoveryNotice({
+          status: 'MISSING',
+          path: wsPath,
+          detail: err instanceof Error ? err.message : String(err),
+        });
+        if (fallbackBatch) {
+          void findLinkedResearchWorkspaces(cleanPath(fallbackBatch), [])
+            .then((res) => {
+              if (!active) return;
+              setLookupResult(res);
+              if (!destination.trim()) setDestination(res.default_destination);
+            })
+            .catch(() => undefined);
+        }
+      } finally {
+        if (active) setResolvingLink(false);
+      }
+    };
+
+    if (seed?.workspace) {
+      void openExplicit(seed.workspace, seed.batch);
+    } else if (seed?.batch) {
+      setResolvingLink(true);
+      setRecoveryNotice(null);
+      const batchClean = cleanPath(seed.batch);
+      const batchName = batchClean.split(/[\\/]/).pop() || '';
+      const linkKnown = loadBatchWorkspaceLinks()
+        .filter((e) => e.batchId === batchName || e.batchPath === batchClean)
+        .map((e) => e.workspacePath);
+      const recentKnown = (recentStudies ?? [])
+        .filter((item) => item.kind === 'research' && (!item.batchPath || item.batchPath === batchClean))
+        .map((item) => item.path);
+      const known = [...new Set([...linkKnown, ...recentKnown])];
+
+      void findLinkedResearchWorkspaces(batchClean, known)
+        .then(async (res) => {
+          if (!active) return;
+          setLookupResult(res);
+          setDestination((prev) => prev.trim() || res.default_destination);
+          if (res.valid_matches.length === 1) {
+            await openExplicit(res.valid_matches[0].workspace_path, batchClean);
+          } else if (res.valid_matches.length === 0 && res.recovery_matches.length > 0) {
+            setRecoveryNotice({
+              status: res.recovery_matches[0].status,
+              path: res.recovery_matches[0].workspace_path,
+              detail: res.recovery_matches[0].reason || 'Linked workspace requires recovery.',
+            });
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (active) setResolvingLink(false);
+        });
+    } else if (!workspace) {
+      const remembered = loadActiveResearchWorkspace();
+      if (remembered) {
+        void openExplicit(remembered);
+      }
+    }
+
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seed?.batch, seed?.workspace, seed?.autoAction, seed?.nonce]);
+
   function loadResult(value: Result) {
     setResult(value);
     setFigure(undefined);
@@ -391,13 +542,15 @@ export function ResearchWorkbenchScreen({
     setExported('');
   }
 
-  function browse(kind: 'folder' | 'research_metadata', onPick: (value: string) => void) {
-    void task(
-      () => invokeBackend<string[]>('pick_batch_paths', { kind }),
-      (paths) => {
-        if (paths[0]) onPick(paths[0]);
-      },
-    );
+  async function browse(kind: 'folder' | 'research_metadata', onPick: (value: string) => void) {
+    if (!isTauriRuntime() || busy) return;
+    setError('');
+    try {
+      const paths = await invokeBackend<string[]>('pick_batch_paths', { kind });
+      if (paths[0]) onPick(paths[0]);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
   }
 
   const pathField = (label: string, value: string, change: (value: string) => void, kind: 'folder' | 'research_metadata' = 'folder') => (
@@ -513,20 +666,38 @@ export function ResearchWorkbenchScreen({
       />
 
       <nav className="flex flex-wrap gap-2" aria-label="Research sections">
-        {tabs.map((item) => (
-          <button
-            key={item}
-            type="button"
-            aria-pressed={tab === item}
-            disabled={item !== 'Overview' && item !== 'Timeline' && !workspace}
-            title={item !== 'Overview' && item !== 'Timeline' && !workspace ? 'Create or open a research workspace first.' : undefined}
-            className={`${button} ${tab === item ? '!border-[#DF6262] !bg-[#352125]' : ''}`}
-            onClick={() => setTab(item)}
-          >
-            {item}
-          </button>
-        ))}
+        {tabs.map((item) => {
+          const tabLocked = item !== 'Overview' && item !== 'Timeline' && !workspace;
+          const badgeCount =
+            item === 'QC Review' && workspace && unreviewed.length > 0 ? ` (${unreviewed.length})` : '';
+          return (
+            <button
+              key={item}
+              type="button"
+              aria-pressed={tab === item}
+              disabled={tabLocked}
+              title={
+                tabLocked
+                  ? `${item} requires an active Research Workspace. Reopen or create one in Overview.`
+                  : undefined
+              }
+              className={`${button} ${tab === item ? '!border-[#DF6262] !bg-[#352125]' : ''}`}
+              onClick={() => setTab(item)}
+            >
+              {item}
+              {badgeCount}
+            </button>
+          );
+        })}
       </nav>
+
+      {!workspace && !resolvingLink && (
+        <p className="text-xs text-[#A5A8B1]">
+          Prerequisite notice: <strong className="text-[#F5F5F6]">Overview</strong> and{' '}
+          <strong className="text-[#F5F5F6]">Timeline</strong> workbook inspection work anytime;{' '}
+          <strong className="text-[#F5F5F6]">Metadata, QC Review, Features, Statistics, Figures &amp; Tables, and Report</strong> unlock once a Research Workspace is open.
+        </p>
+      )}
 
       {!isTauriRuntime() && <p role="status" className="text-sm text-[#A5A8B1]">Offline research commands are available in the Windows desktop app.</p>}
       {error && (
@@ -590,59 +761,318 @@ export function ResearchWorkbenchScreen({
 
       {tab === 'Overview' && (
         <>
-          <PanelCard title="Batch and research workspace" subtitle="Select a completed Sprint 06 batch output folder containing batch_manifest.json.">
-            {!workspace && <p className="mb-3 text-sm text-[#A5A8B1]">Batch output required to start a workspace.</p>}
-            <div className="grid gap-3">
-              {pathField('Validated batch folder', batch, setBatch)}
-              {pathField('Research destination', destination, setDestination)}
-              <div>
-                {act(
-                  'Create research workspace',
-                  () =>
-                    void task(
-                      () => background<Workspace>('create', { batch: cleanPath(batch), destination: cleanPath(destination) }),
-                      loadWorkspace,
-                    ),
-                  !batch.trim() || !destination.trim(),
-                  'Provide both a validated batch folder and a research destination folder.',
-                )}
-              </div>
-              {pathField('Existing research workspace', open, setOpen)}
-              <div>
-                {act(
-                  'Open research workspace',
-                  () => void task(() => command<Workspace>('overview', { workspace: cleanPath(open) }), loadWorkspace),
-                  !open.trim(),
-                  'Enter or browse an existing research workspace directory.',
-                )}
-              </div>
+          {resolvingLink && !workspace && (
+            <PanelCard
+              title="Locating linked Research Workspace…"
+              subtitle="Checking saved links and sibling folders against your completed batch SHA-256."
+            >
+              <TableSkeleton rows={3} />
+            </PanelCard>
+          )}
 
-              {researchRecents.length > 0 && (
+          {!workspace && recoveryNotice && (
+            <QCNotice
+              tone="warning"
+              title={`Workspace recovery needed (${recoveryNotice.status})`}
+              detail={`${recoveryNotice.path}: ${recoveryNotice.detail}`}
+              actionLabel="Locate Existing Workspace"
+              onAction={() =>
+                browse('folder', (pickedPath) => {
+                  setOpen(pickedPath);
+                  void task(() => command<Workspace>('overview', { workspace: cleanPath(pickedPath) }), loadWorkspace);
+                })
+              }
+            />
+          )}
+
+          {!workspace && lookupResult && lookupResult.valid_matches.length > 1 && (
+            <PanelCard
+              title="Multiple linked Research Workspaces found"
+              subtitle={`Batch ${lookupResult.batch_id} has ${lookupResult.valid_matches.length} valid matching workspaces. Pick the one to reopen or create another below.`}
+            >
+              <div className="space-y-2">
+                {lookupResult.valid_matches.map((cand) => (
+                  <div
+                    key={cand.workspace_path}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#111216] p-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[#F5F5F6]">{cand.workspace_id}</p>
+                      <p className="font-mono-tech break-all text-xs text-[#A5A8B1]">{cand.workspace_path}</p>
+                    </div>
+                    <ActionButton
+                      variant="primary"
+                      size="sm"
+                      disabled={disabled}
+                      onClick={() =>
+                        void task(() => command<Workspace>('overview', { workspace: cleanPath(cand.workspace_path) }), loadWorkspace)
+                      }
+                    >
+                      Open Workspace
+                    </ActionButton>
+                  </div>
+                ))}
+              </div>
+            </PanelCard>
+          )}
+
+          {!workspace ? (
+            <PanelCard
+              title={batch.trim() ? 'Create or open linked Research Workspace' : 'Batch and research workspace'}
+              subtitle={
+                batch.trim()
+                  ? `Batch folder carried over automatically (${batch.split(/[\\/]/).pop()}). Click Create Research Workspace or open an existing directory.`
+                  : 'Select a completed batch output folder containing batch_manifest.json or reopen an existing Research Workspace.'
+              }
+            >
+              {!batch.trim() && (
+                <p className="mb-3 text-sm text-[#A5A8B1]">
+                  Process a batch first or select an existing <span className="font-mono-tech text-[#F5F5F6]">research-*</span> folder below.
+                </p>
+              )}
+              <div className="grid gap-3">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#A5A8B1]">
+                  <span>Step 1 · Validated batch folder</span>
+                  <FieldRequirementBadge kind="required" />
+                </div>
+                {pathField('Validated batch folder', batch, setBatch)}
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#A5A8B1]">
+                  <span>Step 2 · Research destination (auto-suggested outside batch folder)</span>
+                  <FieldRequirementBadge kind="required" />
+                </div>
+                {pathField('Research destination', destination, setDestination)}
+                <div>
+                  <ActionButton
+                    variant="primary"
+                    disabled={disabled || !batch.trim() || !destination.trim()}
+                    disabledReason="Provide both a validated batch folder and a research destination folder."
+                    onClick={() =>
+                      void task(
+                        () => background<Workspace>('create', { batch: cleanPath(batch), destination: cleanPath(destination) }),
+                        loadWorkspace,
+                      )
+                    }
+                  >
+                    Create research workspace
+                  </ActionButton>
+                </div>
                 <div className="mt-2 border-t border-[#30333C] pt-3">
-                  <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-[#A5A8B1]">
-                    <History className="h-3.5 w-3.5 text-[#E5484D]" aria-hidden="true" />
-                    Recent Research Workspaces (1-Click Reopen)
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {researchRecents.map((item) => (
-                      <ActionButton
-                        key={item.path}
-                        variant="secondary"
-                        size="sm"
-                        disabled={disabled}
-                        onClick={() => {
-                          setOpen(item.path);
-                          void task(() => command<Workspace>('overview', { workspace: cleanPath(item.path) }), loadWorkspace);
-                        }}
-                      >
-                        {item.label}
-                      </ActionButton>
-                    ))}
+                  {pathField('Existing research workspace', open, setOpen)}
+                  <div className="mt-2">
+                    {act(
+                      'Open research workspace',
+                      () => void task(() => command<Workspace>('overview', { workspace: cleanPath(open) }), loadWorkspace),
+                      !open.trim(),
+                      'Enter or browse an existing research workspace directory.',
+                    )}
                   </div>
                 </div>
-              )}
-            </div>
-          </PanelCard>
+
+                {researchRecents.length > 0 && (
+                  <div className="mt-2 border-t border-[#30333C] pt-3">
+                    <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-[#A5A8B1]">
+                      <History className="h-3.5 w-3.5 text-[#E5484D]" aria-hidden="true" />
+                      Recent Research Workspaces (1-Click Reopen)
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {researchRecents.map((item) => (
+                        <ActionButton
+                          key={item.path}
+                          variant="secondary"
+                          size="sm"
+                          disabled={disabled}
+                          onClick={() => {
+                            setOpen(item.path);
+                            void task(() => command<Workspace>('overview', { workspace: cleanPath(item.path) }), loadWorkspace);
+                          }}
+                        >
+                          {item.label}
+                        </ActionButton>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </PanelCard>
+          ) : (
+            <>
+              <PanelCard
+                title="Active Research Workspace"
+                subtitle={`${workspace.batch_id} · ${workspace.recordings.length} validated recordings · ${workspace.channels.length} channels`}
+                rightSlot={
+                  <ActionButton
+                    variant="secondary"
+                    size="sm"
+                    icon={<FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />}
+                    onClick={() => { void openLocalFolder(workspace.workspace); }}
+                  >
+                    Open Workspace Folder
+                  </ActionButton>
+                }
+              >
+                <p className="font-mono-tech break-all text-xs text-[#A5A8B1]">{workspace.workspace}</p>
+
+                <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                  {[
+                    {
+                      label: 'Batch data loaded',
+                      done: workspace.recordings.length > 0,
+                      detail: `${workspace.recordings.length} rec`,
+                    },
+                    {
+                      label: 'QC Review',
+                      done: (workspace.counts.included ?? 0) > 0 && unreviewed.length === 0,
+                      detail: `${workspace.counts.included ?? 0} included · ${unreviewed.length} pending`,
+                    },
+                    {
+                      label: 'Features ready',
+                      done: workspace.features.length > 0,
+                      detail: `${workspace.features.length} features`,
+                    },
+                    {
+                      label: 'Timeline / Labels',
+                      done: workspace.conditions.length > 0,
+                      detail: workspace.conditions.length
+                        ? `${workspace.conditions.length} phase(s)`
+                        : 'Optional (phase tests/ML)',
+                    },
+                    {
+                      label: 'Statistics run',
+                      done: workspace.runs.length > 0,
+                      detail: workspace.runs.length ? `${workspace.runs.length} run(s)` : 'Descriptive or Tests',
+                    },
+                    {
+                      label: 'Report ready',
+                      done: workspace.runs.length > 0,
+                      detail: workspace.runs.length ? 'Exportable pack' : 'Run Statistics first',
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className={`rounded-lg border p-2.5 text-xs ${
+                        item.done
+                          ? 'border-[#45B692]/35 bg-[#182B26]/65 text-[#F5F5F6]'
+                          : 'border-[#30333C] bg-[#111216] text-[#A5A8B1]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 font-semibold">
+                        {item.done ? (
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#45B692]" aria-hidden="true" />
+                        ) : (
+                          <Circle className="h-3.5 w-3.5 shrink-0 text-[#8E939E]" aria-hidden="true" />
+                        )}
+                        <span className="truncate">{item.label}</span>
+                      </div>
+                      <p className="mt-1 truncate text-[11px] text-[#A5A8B1]">{item.detail}</p>
+                    </div>
+                  ))}
+                </div>
+
+                {(() => {
+                  const nextStep =
+                    unreviewed.length > 0 || (workspace.counts.included ?? 0) === 0
+                      ? {
+                          message: `${unreviewed.length} QC-passing recording(s) need explicit Reviewer approval in QC Review to unlock cohort statistics and clean exports.`,
+                          cta: `Review QC (${unreviewed.length} pending)`,
+                          targetTab: 'QC Review' as const,
+                        }
+                      : workspace.runs.length === 0
+                        ? {
+                            message:
+                              'All QC-passing recordings are included. Explore per-participant Features, run Descriptive Cohort EDA in Statistics, or load an Excel Time Frame workbook in Timeline.',
+                            cta: 'Configure Statistics & EDA',
+                            targetTab: 'Statistics' as const,
+                          }
+                        : {
+                            message:
+                              'Published statistical run available. Inspect publication figures/tables or export the verified evidence pack.',
+                            cta: 'Inspect Report & Export',
+                            targetTab: 'Report' as const,
+                          };
+                  return (
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#45B692]/35 bg-[#182B26]/70 px-4 py-3 text-xs">
+                      <span className="text-[#F5F5F6]">
+                        <strong className="text-[#45B692]">Recommended next step:</strong> {nextStep.message}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="inline-block" data-onboarding-target="rw-recommended-cta">
+                          <ActionButton
+                            variant="primary"
+                            size="sm"
+                            icon={<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />}
+                            onClick={() => setTab(nextStep.targetTab)}
+                          >
+                            {nextStep.cta}
+                          </ActionButton>
+                        </div>
+                        {(workspace.counts.included ?? 0) > 0 && (
+                          <>
+                            <ActionButton variant="secondary" size="sm" onClick={() => setTab('Features')}>
+                              Explore Features
+                            </ActionButton>
+                            {!workspace.conditions.length && (
+                              <ActionButton variant="secondary" size="sm" onClick={() => setTab('Timeline')}>
+                                Import Excel Timeline (Optional)
+                              </ActionButton>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                <details className="mt-3 border-t border-[#30333C] pt-3">
+                  <summary className="cursor-pointer text-xs font-medium text-[#A5A8B1] hover:text-[#F5F5F6]">
+                    Switch, reopen, or create another Research Workspace
+                  </summary>
+                  <div className="mt-3 grid gap-3">
+                    {pathField('Validated batch folder', batch, setBatch)}
+                    {pathField('Research destination', destination, setDestination)}
+                    <div>
+                      {act(
+                        'Create research workspace',
+                        () =>
+                          void task(
+                            () => background<Workspace>('create', { batch: cleanPath(batch), destination: cleanPath(destination) }),
+                            loadWorkspace,
+                          ),
+                        !batch.trim() || !destination.trim(),
+                        'Provide both a validated batch folder and a research destination folder.',
+                      )}
+                    </div>
+                    {pathField('Existing research workspace', open, setOpen)}
+                    <div>
+                      {act(
+                        'Open research workspace',
+                        () => void task(() => command<Workspace>('overview', { workspace: cleanPath(open) }), loadWorkspace),
+                        !open.trim(),
+                        'Enter or browse an existing research workspace directory.',
+                      )}
+                    </div>
+                    {researchRecents.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {researchRecents.map((item) => (
+                          <ActionButton
+                            key={item.path}
+                            variant="secondary"
+                            size="sm"
+                            disabled={disabled}
+                            onClick={() => {
+                              setOpen(item.path);
+                              void task(() => command<Workspace>('overview', { workspace: cleanPath(item.path) }), loadWorkspace);
+                            }}
+                          >
+                            {item.label}
+                          </ActionButton>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </details>
+              </PanelCard>
+            </>
+          )}
 
           {workspace && (
             <PanelCard title="Research dataset export" subtitle="QC-reviewed recordings with their measured channel order and sampling rate.">
@@ -1004,7 +1434,17 @@ export function ResearchWorkbenchScreen({
       )}
 
       {tab === 'QC Review' && (
-        <PanelCard title="Recording QC and review" subtitle="Compare measured QC evidence and record an inclusion or exclusion decision.">
+        <PanelCard
+          title="Recording QC and review"
+          subtitle="Compare measured QC evidence and record an inclusion or exclusion decision."
+          rightSlot={
+            <InfoTooltip
+              align="right"
+              label="Why QC review requires sign-off"
+              content="Automated batch QC checks flatline/clipping thresholds; an explicit Reviewer and Review reason audit entry is required before including recordings in cohort statistics or exports."
+            />
+          }
+        >
           <div className="grid gap-3">
             <div className={controls}>
               {recordingField}
@@ -1037,6 +1477,11 @@ export function ResearchWorkbenchScreen({
               )
             )}
             {reviewFields}
+            {unshareable && (
+              <p className="text-xs text-[#E0AF5A]">
+                Review required: enter both <strong>Reviewer</strong> and <strong>Review reason</strong> above to enable inclusion actions.
+              </p>
+            )}
             <div className={controls}>
               {act('Include inspected recording', () => viewQc({ decision: 'include', actor, reason }), unshareable || !qc || !selected?.qc_passed, 'Inspect QC and enter Reviewer + Review reason.')}
               {act('Exclude inspected recording', () => viewQc({ decision: 'exclude', actor, reason }), unshareable || !qc, 'Inspect QC and enter Reviewer + Review reason.')}
@@ -1060,7 +1505,17 @@ export function ResearchWorkbenchScreen({
       )}
 
       {tab === 'Features' && selected && (
-        <PanelCard title="Retained-window feature trajectory" subtitle="Time is measured relative to the recording origin. Shaded intervals indicate rejected candidates.">
+        <PanelCard
+          title="Retained-window feature trajectory"
+          subtitle="Time is measured per recording from origin (since durations differ). Use Statistics -> Descriptive and Figures & Tables for cohort-wide participant aggregation."
+          rightSlot={
+            <InfoTooltip
+              align="right"
+              label="Why trajectories show per recording"
+              content="Participants have different recording lengths and phase timings. Time-series trajectories display per recording, while cohort means across all participants are computed in Statistics and batch_output/cohort/."
+            />
+          }
+        >
           <div className="grid gap-3">
             <div className={controls}>
               {recordingField}

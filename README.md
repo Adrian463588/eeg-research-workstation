@@ -28,22 +28,22 @@ Aplikasi desktop riset EEG **offline-first** untuk Windows 11 x64 yang mencakup 
 
 ## Install & Rilis Terbaru (1-Klik — Windows 11 x64)
 
-> **Rilis Terbaru — [`v0.5.0` (`EEG Research Workstation v0.5.0 — Hardened Desktop Workstation`)](https://github.com/Adrian463588/eeg-research-workstation/releases/tag/v0.5.0)** · [*Catatan Rilis (`CHANGELOG.md`)*](CHANGELOG.md)
-> - **Pembaruan v0.5.0 (Sprint 09):** Micro-interaction & button state yang konsisten (`#C63338`, `:focus-visible`, `prefers-reduced-motion`), *loading skeleton* terstruktur, status job backend jujur (`IDLE / QUEUED / RUNNING / COMPLETED / FAILED / CANCELLED / REVIEW_REQUIRED`) dengan guard anti-duplikat klik & cancel/retry yang menunggu konfirmasi worker, navigasi *Breadcrumb* + `Back` (`Alt+Left`) + *Active Job Pill*, tabel tervirtualisasi, cache sesi (`Feature Explorer` & `Statistics & EDA`), `Open Folder`, audit WCAG 2.2 AA (`0` pelanggaran kritis/serius via `axe-core` di Chromium & WebView2), serta verifikasi E2E Windows offline + cold restart.
+> **Rilis Terbaru — [`v0.6.0` (`EEG Research Workstation v0.6.0 — Guided Research & Offline Manual`)](https://github.com/Adrian463588/eeg-research-workstation/releases/tag/v0.6.0)** · [*Catatan Rilis (`CHANGELOG.md`)*](CHANGELOG.md) · [*Panduan PDF Offline (`docs/manual/`)*](docs/manual/USER_MANUAL.md)
+> - **Pembaruan v0.6.0 (Sprint 10):** Kontinuitas **Batch -> Research Workbench** otomatis via verifikasi SHA-256 (`find_linked_research_workspaces`: auto-reopen workspace valid 1-klik, pemilih multi-workspace, recovery `MISSING/STALE/CORRUPT`, dan pre-fill destinasi), inspeksi cepat peserta `SKIPPED/FAILED`, onboarding kontekstual non-modal (*Welcome Goal Selector*, *Dockable Task Checklist* berbasis artifak nyata, *Anchored Spotlight* <= 3 langkah, tag `Required / Optional / Review Required`), serta **Offline Help Center (`F1`)** + [**Manual PDF 15 halaman (`EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf`)**](docs/manual/EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf) yang dibundel langsung di dalam installer & paket portable Windows.
 
 Unduhan tersedia di [**GitHub Releases**](https://github.com/Adrian463588/eeg-research-workstation/releases/latest) untuk akun yang memiliki akses ke repositori privat.
 
 ### Opsi 1 — Download Langsung Portable App (Paling Mudah, Tanpa Rust / Node.js)
 
 1. Unduh portable Windows x64:
-   - [**Download `EEG-Research-Workstation-v0.5.0-win64-offline-portable.zip`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.5.0/EEG-Research-Workstation-v0.5.0-win64-offline-portable.zip)
+   - [**Download `EEG-Research-Workstation-v0.6.0-win64-offline-portable.zip`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.6.0/EEG-Research-Workstation-v0.6.0-win64-offline-portable.zip)
    - [*Checksums (`SHA256SUMS.txt`)*](https://github.com/Adrian463588/eeg-research-workstation/releases/latest/download/SHA256SUMS.txt) · [*Semua Release*](https://github.com/Adrian463588/eeg-research-workstation/releases)
 2. Ekstrak folder ZIP ke lokasi kerja Anda (misalnya `Desktop` atau `Documents`).
-3. Klik ganda **`Run-EEG-Workstation.bat`**. Paket menyertakan Python 3.12 dan dependensi ilmiah yang dikunci. Windows perlu WebView2 x64 agar aplikasi dapat dibuka.
+3. Klik ganda **`Run-EEG-Workstation.bat`**. Paket menyertakan Python 3.12, dependensi ilmiah yang dikunci, serta **`resources/docs/EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf`**. Windows perlu WebView2 x64 agar aplikasi dapat dibuka.
 
 ### Opsi 2 — Windows Installer (`.exe` Setup)
 
-1. [**Download `EEG-Research-Workstation-v0.5.0-win64-setup.exe`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.5.0/EEG-Research-Workstation-v0.5.0-win64-setup.exe)
+1. [**Download `EEG-Research-Workstation-v0.6.0-win64-setup.exe`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.6.0/EEG-Research-Workstation-v0.6.0-win64-setup.exe)
 2. Klik ganda installer `.exe` dan ikuti wizard (`Next -> Install`). Bundel source sidecar Python ikut terpasang di folder aplikasi (`resources/python/eeg_worker/`).
 3. Jalankan `run-workstation.ps1` dari folder instalasi untuk menyiapkan dependensi Python. Jika dependensi belum tersedia di cache lokal, tahap ini membutuhkan jaringan.
 
@@ -78,25 +78,26 @@ Skrip `install-latest.ps1` otomatis mengunduh release terbaru, memverifikasi int
 
 ```mermaid
 flowchart TD
-    Start(["Entry Point<br/>eeg-research-workstation.exe / Run-EEG-Workstation.bat<br/>main.rs -> lib.rs::run -> App.tsx"]) --> Boot["Hidrasi Offline SQLite WAL<br/>OverviewSkeleton + Pulihkan Rute & Riwayat Terakhir"]
+    Start(["Entry Point<br/>eeg-research-workstation.exe / Run-EEG-Workstation.bat<br/>main.rs -> lib.rs::run -> App.tsx"]) --> Boot["Hidrasi Offline SQLite WAL<br/>OverviewSkeleton + Muat Preferensi & Workspace Aktif"]
     Boot --> EmptyOrSession{"SQLite Punya Rekaman<br/>atau Rute Tersimpan?"}
 
-    EmptyOrSession -->|"Kosong / EmptyState / Recent"| EntryChoice["Pilih Titik Masuk<br/>01 Import · Batch EEG · Reopen Recent Workspace"]
+    EmptyOrSession -->|"Kosong / First Launch"| Goal["Welcome Goal Selector + EmptyState<br/>Single EEG · Multiple Participants · Continue Research · Maybe Later"]
     EmptyOrSession -->|"Terisi / Sesi Aktif"| S3["02 Overview<br/>Pipeline Stepper · Recommended Next Step<br/>Saved Recording Switcher & Clear Session"]
 
-    EntryChoice -->|"Rekaman Tunggal / Folder"| S1["01 Import<br/>Drag-and-Drop / Browse EDF, BDF, VHDR, SET, FIF, CSV, XLSX, RAR / Sampel"]
-    EntryChoice -->|"Multi-Subjek / Reopen Batch"| B1["Batch EEG<br/>Drag-and-Drop / Browse Folder, ZIP / RAR · Scan Headers & Excel"]
-    EntryChoice -->|"Reopen Research"| RW["Research Workbench<br/>Overview · Timeline Mapping & Approval · Metadata<br/>QC Review · Features · Statistics/ANOVA · Figures · Report"]
+    Goal -->|"Process a Single EEG Recording"| S1["01 Import<br/>Drag-and-Drop / Browse EDF, BDF, VHDR, SET, FIF, CSV, XLSX, RAR / Sampel"]
+    Goal -->|"Process Multiple Participants"| B1["Batch EEG<br/>Drag-and-Drop / Browse Folder, ZIP / RAR · Tag Required / Optional"]
+    Goal -->|"Continue Previous Research / Recent"| RW["Research Workbench<br/>Active Research Workspace · Readiness Checklist<br/>Overview · Timeline · Metadata · QC Review · Features · Statistics · Report"]
 
     S1 -->|"> 1 File / Folder"| B1
     S1 --> S2["Probe & SHA-256 Read-Only Lock<br/>Wizard Mapping CSV/XLSX 50 Baris"]
     S2 --> S3
 
-    Nav(["Global Shell Navigation<br/>Sidebar 12 Layar · Back / Alt+Left · Breadcrumb · Active Job Pill"]) -.-> S1
+    Nav(["Global Shell Navigation<br/>Sidebar 12 Layar · Dockable Checklist · Anchored Spotlight <=3 Steps"]) -.-> S1
     Nav -.-> S3
     Nav -.-> B1
     Nav -.-> RW
-    Nav -.-> Sys["10 Settings<br/>Sidecar Python/MNE/ORT · Diagnostik Bundle<br/>Backup SQLite DB + Open Folder"]
+    Nav -.-> Help["Offline Help Center F1 + PDF User Manual<br/>open_user_manual -> resources/docs/*.pdf"]
+    Nav -.-> Sys["10 Settings<br/>Sidecar Python/MNE/ORT · Restart Guidance<br/>Offline Manual Card · Backup SQLite DB"]
 
     S3 -->|"Recommended / Tab"| S4["03 Signal Explorer<br/>Window 5s/10s/20s · Scrubber · Gain · Montage<br/>Toggle Bad Channel & Modal Anotasi"]
     S4 --> S5["04 Preprocessing<br/>Stack 7-Step MNE Reversibel<br/>JobProgress Cancel / Retry · Before vs After"]
@@ -105,9 +106,11 @@ flowchart TD
     S6 --> S7["06 Statistics & EDA<br/>EDA Ter-Cache · Heatmap 32x32 · Uji Guarded NOT_ESTIMABLE<br/>Export CSV / XLSX / PDF / HTML + Open Folder"]
     S6 --> S8["07 Datasets & Labels<br/>Skor PSS & Tahap / 6-Subjek Demo<br/>Audit Split LOSO / GroupKFold 0 Shared Subjects"]
 
-    B1 --> B2["Review Inventaris<br/>Filter/Pagination 25 Baris · Disambiguasi EDF/BDF<br/>Approval Readiness Checklist"]
-    B2 --> B3["Run Approved / Resume Saved Batch<br/>JobProgress Cancel & Retry<br/>Clean FIF, QC & Agregasi Cohort"]
-    B3 -->|"Buka Studi Terproses"| RW
+    B1 --> B2["Review Inventaris + Spotlight Step 1-2<br/>Disambiguasi EDF/BDF · Exclude/Skipped · Approval"]
+    B2 --> B3["COMPLETED / COMPLETED_WITH_ERRORS<br/>Inspect N Skipped/Failed · Auto SHA-256 Workspace Lookup"]
+    B3 -->|"Continue Research: 1 VALID"| RW
+    B3 -->|"Continue Research: >1 / 0 / Recovery"| RWPick["Explicit Chooser · 1-Click Pre-filled Create<br/>atau Recovery MISSING/STALE/CORRUPT"]
+    RWPick --> RW
     RW -->|"Apply Existing ONNX"| InfExt["Evaluasi Model Eksternal<br/>PREDICTED / ABSTAIN Guard"]
     RW -->|"Build Phase Dataset"| S9
 

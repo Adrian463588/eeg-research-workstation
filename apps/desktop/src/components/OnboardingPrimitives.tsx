@@ -1,0 +1,632 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Activity,
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Circle,
+  ExternalLink,
+  FolderKanban,
+  HelpCircle,
+  History,
+  RotateCcw,
+  Search,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { HELP_TOPICS } from '../lib/onboarding';
+import { getUserManualInfo, isTauriRuntime, openUserManual } from '../lib/ipc';
+import type {
+  DerivedWorkflowState,
+  HelpTopicId,
+  OnboardingGoal,
+  RouteId,
+  SpotlightStepSpec,
+  UserManualInfo,
+} from '../types/eeg';
+import { ActionButton } from './UiControls';
+import { ModalFrame } from './WorkstationModals';
+
+export function FieldRequirementBadge({
+  kind,
+}: {
+  kind: 'required' | 'optional' | 'review' | 'blocked';
+}) {
+  const styles = {
+    required: 'border-[#E5484D]/45 bg-[#302024] text-[#F36C70]',
+    optional: 'border-[#30333C] bg-[#202229] text-[#A5A8B1]',
+    review: 'border-[#E0AF5A]/45 bg-[#2E2618] text-[#E0AF5A]',
+    blocked: 'border-[#F36C70]/45 bg-[#351B1E] text-[#F36C70]',
+  }[kind];
+  const label = {
+    required: 'Required',
+    optional: 'Optional',
+    review: 'Review Required',
+    blocked: 'Blocked',
+  }[kind];
+  return (
+    <span
+      className={`ml-1.5 inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold tracking-wide uppercase ${styles}`}
+    >
+      {label}
+    </span>
+  );
+}
+
+export function WelcomeGoalSelector({
+  selectedGoal,
+  onSelectGoal,
+  onDismiss,
+}: {
+  selectedGoal: OnboardingGoal | null;
+  onSelectGoal: (goal: OnboardingGoal) => void;
+  onDismiss: () => void;
+}) {
+  const goals: Array<{
+    id: OnboardingGoal;
+    title: string;
+    detail: string;
+    icon: typeof Activity;
+  }> = [
+    {
+      id: 'single',
+      title: 'Process a Single EEG Recording',
+      detail: 'Import one EDF/BDF/FIF/CSV recording, inspect channels, clean, and extract PSD/features.',
+      icon: Activity,
+    },
+    {
+      id: 'batch',
+      title: 'Process Multiple Participants',
+      detail: 'Scan a study folder, ZIP, or RAR archive in Batch EEG and continue in Research Workbench.',
+      icon: FolderKanban,
+    },
+    {
+      id: 'continue',
+      title: 'Continue Previous Research',
+      detail: 'Reopen a saved Batch output, SQLite recording, or linked Research Workspace in 1 click.',
+      icon: History,
+    },
+  ];
+
+  return (
+    <section
+      aria-label="Choose research workflow"
+      className="ws-panel-enter rounded-xl border border-[#30333C] bg-[#17191E] p-4"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="text-[14px] font-semibold text-[#F5F5F6]">
+            Choose your workflow (optional)
+          </p>
+          <p className="text-[12px] text-[#A5A8B1]">
+            Highlights relevant next actions offline without restricting any sidebar tools.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <ActionButton variant="ghost" size="sm" onClick={onDismiss}>
+            Maybe Later
+          </ActionButton>
+          <button
+            type="button"
+            aria-label="Close workflow selector"
+            onClick={onDismiss}
+            className="ws-btn flex h-8 w-8 items-center justify-center rounded-lg border border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:text-[#F5F5F6]"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      <div className="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-3">
+        {goals.map((g) => {
+          const Icon = g.icon;
+          const active = selectedGoal === g.id;
+          return (
+            <button
+              key={g.id}
+              type="button"
+              onClick={() => onSelectGoal(g.id)}
+              aria-pressed={active}
+              className={`ws-btn flex min-h-11 flex-col items-start rounded-lg border p-3 text-left ${
+                active
+                  ? 'border-[#E5484D] bg-[#302024]'
+                  : 'border-[#30333C] bg-[#202229] hover:border-[#62687A] hover:bg-[#272A34]'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <Icon
+                  className={`h-4 w-4 ${active ? 'text-[#E5484D]' : 'text-[#A5A8B1]'}`}
+                  aria-hidden="true"
+                />
+                <span className="text-[13px] font-semibold text-[#F5F5F6]">{g.title}</span>
+              </div>
+              <span className="mt-1 text-[11px] leading-relaxed text-[#A5A8B1]">{g.detail}</span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+export function DockableTaskChecklist({
+  workflowState,
+  collapsed,
+  onToggleCollapsed,
+  onNavigateStep,
+  onOpenHelp,
+}: {
+  workflowState: DerivedWorkflowState;
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
+  onNavigateStep: (route: RouteId, tab?: string) => void;
+  onOpenHelp: () => void;
+}) {
+  const doneCount = workflowState.checklist.filter((item) => item.done).length;
+  const totalCount = workflowState.checklist.length;
+  const heading = workflowState.mode === 'batch' ? 'Batch Research Checklist' : 'Single Recording Checklist';
+
+  return (
+    <section
+      aria-label={heading}
+      className="mb-4 rounded-xl border border-[#30333C] bg-[#17191E] px-4 py-2.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            aria-expanded={!collapsed}
+            onClick={onToggleCollapsed}
+            className="ws-btn inline-flex min-h-9 items-center gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] font-semibold text-[#F5F5F6] hover:bg-[#272A34]"
+          >
+            <span>{heading}</span>
+            <span className="tnum rounded-full bg-[#111216] px-2 py-0.5 text-[11px] text-[#45B692]">
+              {doneCount}/{totalCount}
+            </span>
+            {collapsed ? (
+              <ChevronDown className="h-3.5 w-3.5 text-[#A5A8B1]" aria-hidden="true" />
+            ) : (
+              <ChevronUp className="h-3.5 w-3.5 text-[#A5A8B1]" aria-hidden="true" />
+            )}
+          </button>
+
+          {workflowState.recommendedAction && (
+            <span className="text-[12px] text-[#A5A8B1]">
+              Next:{' '}
+              <button
+                type="button"
+                onClick={() =>
+                  workflowState.recommendedAction &&
+                  onNavigateStep(workflowState.recommendedAction.route, workflowState.recommendedAction.tab)
+                }
+                className="font-semibold text-[#F5F5F6] underline decoration-[#E5484D] underline-offset-4 hover:text-white"
+              >
+                {workflowState.recommendedAction.label}
+              </button>
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={onOpenHelp}
+          className="ws-btn inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-[#A5A8B1] hover:bg-[#202229] hover:text-[#F5F5F6]"
+        >
+          <BookOpen className="h-3.5 w-3.5 text-[#E5484D]" aria-hidden="true" />
+          <span>Workflow Guide</span>
+        </button>
+      </div>
+
+      {!collapsed && (
+        <div className="mt-3 grid grid-cols-1 gap-2 border-t border-[#30333C] pt-3 sm:grid-cols-5">
+          {workflowState.checklist.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => item.route && onNavigateStep(item.route, item.tab)}
+              title={item.blockedReason ?? item.label}
+              className={`ws-btn flex min-h-11 items-start gap-2 rounded-lg border px-2.5 py-2 text-left text-[11px] ${
+                item.done
+                  ? 'border-[#45B692]/35 bg-[#182B26]/80 text-[#F5F5F6] hover:bg-[#1E3730]'
+                  : 'border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:border-[#434754] hover:text-[#F5F5F6]'
+              }`}
+            >
+              {item.done ? (
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#45B692]" aria-hidden="true" />
+              ) : (
+                <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8E939E]" aria-hidden="true" />
+              )}
+              <span className="min-w-0 leading-snug">{item.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+interface SpotlightRect {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+}
+
+export function AnchoredSpotlightPopover({
+  step,
+  onBack,
+  onDismissStep,
+  onMaybeLater,
+}: {
+  step: SpotlightStepSpec | null;
+  onBack?: () => void;
+  onDismissStep: (stepId: string) => void;
+  onMaybeLater: () => void;
+}) {
+  const titleId = useId();
+  const descId = useId();
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const [targetRect, setTargetRect] = useState<SpotlightRect | null>(null);
+  const [coords, setCoords] = useState<{ top: number; left: number }>({ top: 80, left: 24 });
+
+  useEffect(() => {
+    if (!step) {
+      setTargetRect(null);
+      return;
+    }
+
+    let cancelled = false;
+    let observer: ResizeObserver | null = null;
+    let rafId = 0;
+
+    const findAndMeasure = (ensureVisible: boolean) => {
+      if (cancelled) return;
+      const el = document.querySelector<HTMLElement>(`[data-onboarding-target="${step.targetId}"]`);
+      if (!el) {
+        setTargetRect(null);
+        return;
+      }
+
+      // Open collapsed <details> ancestors automatically so target is reachable
+      let parentDetails = el.closest('details');
+      while (parentDetails) {
+        if (!parentDetails.open) parentDetails.open = true;
+        parentDetails = parentDetails.parentElement?.closest('details') ?? null;
+      }
+
+      if (el.closest('[hidden]') || getComputedStyle(el).display === 'none') {
+        setTargetRect(null);
+        return;
+      }
+
+      if (ensureVisible && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) {
+        setTargetRect(null);
+        return;
+      }
+
+      setTargetRect({
+        top: rect.top,
+        left: rect.left,
+        width: rect.width,
+        height: rect.height,
+      });
+
+      const vw = Math.max(window.innerWidth || 1280, 320);
+      const vh = Math.max(window.innerHeight || 720, 320);
+      const popW = Math.min(340, vw - 24);
+      const popH = popoverRef.current?.offsetHeight || 200;
+
+      const preferBelow = rect.bottom + 12 + popH <= vh - 12;
+      const rawTop = preferBelow ? rect.bottom + 12 : rect.top - popH - 12;
+      const clampedTop = Math.max(12, Math.min(rawTop, vh - popH - 12));
+      const rawLeft = rect.left;
+      const clampedLeft = Math.max(12, Math.min(rawLeft, vw - popW - 12));
+
+      setCoords({ top: clampedTop, left: clampedLeft });
+    };
+
+    findAndMeasure(true);
+
+    const scheduleMeasure = () => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => findAndMeasure(false));
+    };
+
+    window.addEventListener('resize', scheduleMeasure);
+    window.addEventListener('scroll', scheduleMeasure, true);
+    const targetEl = document.querySelector<HTMLElement>(`[data-onboarding-target="${step.targetId}"]`);
+    if (targetEl && typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(scheduleMeasure);
+      observer.observe(targetEl);
+      observer.observe(document.body);
+    }
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onDismissStep(step.id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', scheduleMeasure);
+      window.removeEventListener('scroll', scheduleMeasure, true);
+      window.removeEventListener('keydown', onKeyDown);
+      observer?.disconnect();
+    };
+  }, [step, onDismissStep]);
+
+  if (!step || !targetRect || typeof document === 'undefined') return null;
+
+  return createPortal(
+    <>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed z-[var(--z-scrim)] rounded-lg border-2 border-[#E5484D] shadow-[0_0_0_2px_rgba(229,72,77,0.35)]"
+        style={{
+          top: Math.max(2, targetRect.top - 4),
+          left: Math.max(2, targetRect.left - 4),
+          width: targetRect.width + 8,
+          height: targetRect.height + 8,
+        }}
+      />
+      <aside
+        ref={popoverRef}
+        role="region"
+        aria-labelledby={titleId}
+        aria-describedby={descId}
+        className="ws-panel-enter fixed z-[var(--z-spotlight)] w-[340px] max-w-[calc(100vw-24px)] rounded-xl border border-[#E5484D] bg-[#17191E] p-4 text-[#F5F5F6] shadow-2xl"
+        style={{
+          top: coords.top,
+          left: coords.left,
+        }}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#E5484D]">
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>
+              Step {step.stepNumber} of {step.totalSteps}
+            </span>
+          </div>
+          <button
+            type="button"
+            aria-label="Close guide popover"
+            onClick={() => onDismissStep(step.id)}
+            className="ws-btn flex h-7 w-7 items-center justify-center rounded-md text-[#A5A8B1] hover:bg-[#272A34] hover:text-[#F5F5F6]"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <h3 id={titleId} className="mt-1.5 text-[14px] font-semibold text-[#F5F5F6]">
+          {step.title}
+        </h3>
+        <p id={descId} className="mt-1 text-[12px] leading-relaxed text-[#A5A8B1]">
+          {step.description}
+        </p>
+        {step.nextPreview && (
+          <p className="mt-2 rounded-md border border-[#30333C] bg-[#111216] px-2.5 py-1.5 text-[11px] text-[#A5A8B1]">
+            {step.nextPreview}
+          </p>
+        )}
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#30333C] pt-2.5">
+          <div className="flex items-center gap-1.5">
+            {onBack && step.prevStepId && (
+              <ActionButton variant="secondary" size="sm" onClick={onBack}>
+                Back
+              </ActionButton>
+            )}
+            <ActionButton variant="ghost" size="sm" onClick={onMaybeLater}>
+              Maybe Later
+            </ActionButton>
+          </div>
+          <span className="text-[11px] text-[#8E939E]">Esc to dismiss</span>
+        </div>
+      </aside>
+    </>,
+    document.body,
+  );
+}
+
+export function OfflineHelpHub({
+  open,
+  initialTopic,
+  selectedGoal,
+  onSelectGoal,
+  onChangeTopic,
+  onRestartGuidance,
+  onClose,
+}: {
+  open: boolean;
+  initialTopic: HelpTopicId;
+  selectedGoal: OnboardingGoal | null;
+  onSelectGoal: (goal: OnboardingGoal) => void;
+  onChangeTopic: (topic: HelpTopicId) => void;
+  onRestartGuidance: () => void;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [manualInfo, setManualInfo] = useState<UserManualInfo | null>(null);
+  const [manualStatus, setManualStatus] = useState('');
+  const [openingPdf, setOpeningPdf] = useState(false);
+
+  useEffect(() => {
+    if (!open || !isTauriRuntime()) return;
+    let active = true;
+    void getUserManualInfo()
+      .then((info) => {
+        if (active) setManualInfo(info);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [open]);
+
+  const filteredTopics = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return HELP_TOPICS;
+    return HELP_TOPICS.filter(
+      (t) =>
+        t.title.toLowerCase().includes(q) ||
+        t.summary.toLowerCase().includes(q) ||
+        t.steps.some((s) => s.toLowerCase().includes(q)) ||
+        t.notes.some((n) => n.toLowerCase().includes(q)),
+    );
+  }, [query]);
+
+  const activeTopic =
+    filteredTopics.find((t) => t.id === initialTopic) ?? filteredTopics[0] ?? HELP_TOPICS[0];
+
+  if (!open) return null;
+
+  async function handleOpenPdf() {
+    if (openingPdf) return;
+    if (!isTauriRuntime()) {
+      setManualStatus('Bundled PDF User Manual is located at docs/manual/EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf inside the desktop distribution.');
+      return;
+    }
+    setOpeningPdf(true);
+    setManualStatus('');
+    try {
+      const res = await openUserManual();
+      setManualStatus(`Opened offline PDF User Manual (v${res.version}): ${res.path}`);
+    } catch (err) {
+      setManualStatus(err instanceof Error ? err.message : String(err));
+    } finally {
+      setOpeningPdf(false);
+    }
+  }
+
+  return (
+    <ModalFrame title="Offline Help Center & User Manual" onClose={onClose} maxWidthClass="max-w-3xl">
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#111216] p-3">
+          <div className="min-w-0">
+            <p className="text-[12px] font-semibold text-[#F5F5F6]">
+              100% Offline Guidance · Version {manualInfo?.version ?? '0.6.0'}
+            </p>
+            <p className="text-[11px] text-[#A5A8B1]">
+              {manualInfo
+                ? manualInfo.exists
+                  ? `Verified PDF bundled (${(manualInfo.size_bytes / 1024).toFixed(0)} KiB)`
+                  : `Manual expected at ${manualInfo.path}`
+                : 'Bundled documentation for Single Recording & Batch Research workflows.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <ActionButton
+              variant="primary"
+              size="sm"
+              loading={openingPdf}
+              loadingLabel="Opening PDF..."
+              icon={<ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />}
+              onClick={() => { void handleOpenPdf(); }}
+            >
+              Open PDF User Manual
+            </ActionButton>
+            <ActionButton
+              variant="secondary"
+              size="sm"
+              icon={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
+              onClick={() => {
+                onRestartGuidance();
+                setManualStatus('Contextual onboarding guidance restarted.');
+              }}
+            >
+              Restart Contextual Guidance
+            </ActionButton>
+          </div>
+        </div>
+
+        {manualStatus && (
+          <p role="status" className="break-all rounded-lg border border-[#45B692]/35 bg-[#182B26] px-3 py-2 text-[12px] text-[#45B692]">
+            {manualStatus}
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="relative min-w-60 flex-1">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#8E939E]"
+              aria-hidden="true"
+            />
+            <input
+              aria-label="Search offline help topics"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search help topics (e.g., BDF, Time Frame, QC, ONNX)..."
+              className="h-9 w-full rounded-lg border border-[#30333C] bg-[#202229] pr-3 pl-8 text-[12px] text-[#F5F5F6] placeholder:text-[#8E939E]"
+            />
+          </div>
+
+          <label className="flex items-center gap-2 text-[11px] text-[#A5A8B1]">
+            <span>Goal:</span>
+            <select
+              aria-label="Active workflow goal"
+              value={selectedGoal ?? ''}
+              onChange={(e) => {
+                const v = e.target.value as OnboardingGoal | '';
+                if (v) onSelectGoal(v);
+              }}
+              className="h-9 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 text-[12px] text-[#F5F5F6]"
+            >
+              <option value="">Any workflow</option>
+              <option value="single">Single EEG Recording</option>
+              <option value="batch">Batch Multi-Participant</option>
+              <option value="continue">Continue Previous Research</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-[220px_minmax(0,1fr)]">
+          <nav aria-label="Help topics" className="space-y-1">
+            {filteredTopics.map((topic) => (
+              <button
+                key={topic.id}
+                type="button"
+                aria-pressed={activeTopic.id === topic.id}
+                onClick={() => onChangeTopic(topic.id)}
+                className={`ws-btn flex min-h-9 w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[12px] font-medium ${
+                  activeTopic.id === topic.id
+                    ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
+                    : 'border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:bg-[#272A34] hover:text-[#F5F5F6]'
+                }`}
+              >
+                <HelpCircle className="h-3.5 w-3.5 shrink-0 text-[#E5484D]" aria-hidden="true" />
+                <span className="truncate">{topic.title}</span>
+              </button>
+            ))}
+          </nav>
+
+          <article className="rounded-lg border border-[#30333C] bg-[#111216] p-4">
+            <h3 className="text-[15px] font-semibold text-[#F5F5F6]">{activeTopic.title}</h3>
+            <p className="mt-1 text-[12px] text-[#A5A8B1]">{activeTopic.summary}</p>
+            <ol className="mt-3 list-decimal space-y-2 pl-5 text-[12px] leading-relaxed text-[#F5F5F6]">
+              {activeTopic.steps.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+            {activeTopic.notes.length > 0 && (
+              <div className="mt-3 space-y-1 border-t border-[#30333C] pt-2.5 text-[11px] text-[#E0AF5A]">
+                {activeTopic.notes.map((note) => (
+                  <p key={note}>Note: {note}</p>
+                ))}
+              </div>
+            )}
+          </article>
+        </div>
+      </div>
+    </ModalFrame>
+  );
+}

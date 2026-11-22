@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { UploadCloud } from 'lucide-react';
+import { ArrowRight, UploadCloud } from 'lucide-react';
+import { FieldRequirementBadge } from '../components/OnboardingPrimitives';
 import { useToast } from '../components/ToastProvider';
 import {
   ActionButton,
@@ -8,9 +9,25 @@ import {
   TableSkeleton,
 } from '../components/UiControls';
 import { JobProgress, PanelCard, QCNotice, SessionHeader } from '../components/WorkstationPrimitives';
-import { cancelJob, invokeBackend, isTauriRuntime, trackJobProgress } from '../lib/ipc';
-import type { ReportJobStateFn } from '../lib/workspaceCache';
-import type { JobAccepted, OperationStatus, RecentStudyItem } from '../types/eeg';
+import {
+  cancelJob,
+  findLinkedResearchWorkspaces,
+  invokeBackend,
+  isTauriRuntime,
+  trackJobProgress,
+} from '../lib/ipc';
+import type { BatchSummaryForOnboarding } from '../lib/onboarding';
+import {
+  loadBatchWorkspaceLinks,
+  loadRecentStudies,
+  type ReportJobStateFn,
+} from '../lib/workspaceCache';
+import type {
+  JobAccepted,
+  LinkedWorkspaceLookupResult,
+  OperationStatus,
+  RecentStudyItem,
+} from '../types/eeg';
 
 interface ReviewRow {
   id: string;
@@ -69,11 +86,13 @@ export function BatchScreen({
   openResearch,
   initialSource,
   onRecordRecentStudy,
+  onStateChange,
   reportJobState,
 }: {
-  openResearch?: (batch: string, sources: string[]) => void;
+  openResearch?: (batch: string, sources: string[], linkedWorkspacePath?: string) => void;
   initialSource?: string;
   onRecordRecentStudy?: (item: RecentStudyItem) => void;
+  onStateChange?: (state: BatchSummaryForOnboarding) => void;
   reportJobState?: ReportJobStateFn;
 }) {
   const { pushToast } = useToast();
@@ -112,8 +131,10 @@ export function BatchScreen({
   const [recordFilter, setRecordFilter] = useState<'all' | 'SUCCEEDED' | 'FAILED' | 'SKIPPED' | 'REUSED'>('all');
   const [recordSearch, setRecordSearch] = useState('');
   const [dragActive, setDragActive] = useState(false);
+  const [linkedLookup, setLinkedLookup] = useState<LinkedWorkspaceLookupResult | null>(null);
 
   const inFlightRef = useRef(false);
+  const recordsSectionRef = useRef<HTMLDivElement | null>(null);
   const desktop = isTauriRuntime();
   const busy = scanning || working;
 
@@ -134,8 +155,75 @@ export function BatchScreen({
     setStudy(null);
     setApproved(false);
     setResult(null);
+    setLinkedLookup(null);
     setPage(0);
   };
+
+  useEffect(() => {
+    if (!result?.path || !desktop) {
+      setLinkedLookup(null);
+      return;
+    }
+    let active = true;
+    const batchFolderName = result.path.split(/[\\/]/).pop() || '';
+    const linkKnown = loadBatchWorkspaceLinks()
+      .filter((entry) => entry.batchId === batchFolderName || entry.batchPath === result.path)
+      .map((entry) => entry.workspacePath);
+    const recentKnown = loadRecentStudies()
+      .filter((item) => item.kind === 'research' && (!item.batchPath || item.batchPath === result.path))
+      .map((item) => item.path);
+    const known = [...new Set([...linkKnown, ...recentKnown])];
+    void findLinkedResearchWorkspaces(result.path, known)
+      .then((res) => {
+        if (active) setLinkedLookup(res);
+      })
+      .catch(() => {
+        if (active) setLinkedLookup(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [result?.path, desktop]);
+
+  const batchStatusSummary: BatchSummaryForOnboarding['status'] = working
+    ? 'RUNNING'
+    : jobStatus === 'CANCELLED'
+      ? 'CANCELLED'
+      : jobStatus === 'FAILED'
+        ? 'FAILED'
+        : result
+          ? result.state === 'COMPLETED_WITH_ERRORS'
+            ? 'COMPLETED_WITH_ERRORS'
+            : result.state === 'FAILED'
+              ? 'FAILED'
+              : 'COMPLETED'
+          : 'NOT_STARTED';
+
+  useEffect(() => {
+    const validMatches = linkedLookup?.valid_matches ?? [];
+    const recMatches = linkedLookup?.recovery_matches ?? [];
+    const lookupStatus: BatchSummaryForOnboarding['workspaceLookupStatus'] = !linkedLookup
+      ? 'NONE'
+      : validMatches.length === 1
+        ? 'VALID'
+        : validMatches.length > 1
+          ? 'MULTIPLE'
+          : recMatches[0]?.status ?? 'NONE';
+    onStateChange?.({
+      batchPath: result?.path,
+      batchId: linkedLookup?.batch_id ?? (result?.path ? result.path.split(/[\\/]/).pop() : undefined),
+      scanned: Boolean(review && review.groups.length > 0),
+      unresolvedPairs: review?.groups.filter((r) => !r.excluded && !r.selected).length ?? 0,
+      outputSelected: Boolean(output.trim()),
+      approved,
+      status: batchStatusSummary,
+      succeeded: result?.succeeded ?? 0,
+      skipped: result?.skipped ?? 0,
+      failed: result?.failed ?? 0,
+      workspaceLookupStatus: lookupStatus,
+      linkedWorkspaceId: validMatches.length === 1 ? validMatches[0].workspace_id : undefined,
+    });
+  }, [result, review, output, approved, linkedLookup, batchStatusSummary, onStateChange]);
   const pick = (kind: 'folder' | 'sources' | 'labels') => invokeBackend<string[]>('pick_batch_paths', { kind });
   const showError = (err: unknown) => setError(err instanceof Error ? err.message : String(err));
 
@@ -481,6 +569,7 @@ export function BatchScreen({
               <span className="inline-flex items-center gap-1.5">
                 <UploadCloud className="h-3.5 w-3.5 text-[#E5484D]" aria-hidden="true" />
                 Local source path
+                <FieldRequirementBadge kind="required" />
               </span>
               <input
                 className={`${field} mt-1`}
@@ -588,11 +677,12 @@ export function BatchScreen({
             </p>
           )}
           {review.groups.some((row) => row.alternatives.length > 1) && (
-            <div className="my-3 flex flex-wrap gap-2">
+            <div className="my-3 flex flex-wrap items-center gap-2">
               {['BDF', 'EDF'].map((ext) => (
                 <button
                   key={ext}
                   type="button"
+                  data-onboarding-target={ext === 'BDF' ? 'batch-choose-bdf' : undefined}
                   className={button}
                   disabled={busy}
                   onClick={() => {
@@ -611,6 +701,10 @@ export function BatchScreen({
                   Choose {ext} for unresolved pairs
                 </button>
               ))}
+              <InfoTooltip
+                label="About EDF vs BDF pairs"
+                content="Folders containing both .BDF (24-bit precision) and .EDF (16-bit precision) require picking one format per participant. Click Choose BDF once to resolve all paired acquisitions safely."
+              />
             </div>
           )}
           <div className="grid gap-2 pb-3">
@@ -645,8 +739,15 @@ export function BatchScreen({
                 </ul>
               </div>
             )}
-            <p className="text-sm text-[#A5A8B1]">
-              To establish a pair, enter the same participant pseudonym and study group for each reviewed pre/post recording.
+            <p className="flex flex-wrap items-center gap-1.5 text-sm text-[#A5A8B1]">
+              <span>
+                Multi-group / pre-post study assignment (leave empty when processing a single cohort folder):
+              </span>
+              <FieldRequirementBadge kind="optional" />
+              <InfoTooltip
+                label="About study group and visit"
+                content="Group and visit labels are never inferred from folder names. Only fill both Folder study group and Folder visit when combining multiple groups/visits in one batch."
+              />
             </p>
             <div className="flex flex-wrap items-end gap-2">
               <label className="grid gap-1 text-sm text-[#A5A8B1]">
@@ -876,25 +977,46 @@ export function BatchScreen({
         <PanelCard title="Output and processing">
           <fieldset disabled={busy} className="space-y-3">
             <div className="flex flex-wrap items-end gap-2">
-              <label className="min-w-0 basis-full text-sm lg:flex-1">
-                Output folder
+              <div className="min-w-0 basis-full text-sm lg:flex-1">
+                <div className="mb-1 flex items-center gap-1">
+                  <label htmlFor="batch-output-folder" className="text-[#F5F5F6]">
+                    Output folder
+                    <FieldRequirementBadge kind="required" />
+                  </label>
+                  <InfoTooltip
+                    label="Destination guidance"
+                    content="Must be a separate folder outside your EEG source directory. Cleaned FIF/NPY epochs, Parquet features, and cohort statistics are written here."
+                  />
+                </div>
                 <input
+                  id="batch-output-folder"
                   className={field}
                   value={output}
+                  placeholder="Select folder outside source directory..."
                   onChange={(e) => {
                     setOutput(e.target.value);
                     setApproved(false);
                   }}
                 />
-              </label>
+              </div>
               <button type="button" className={button} onClick={() => { void browseRunFolder(false); }}>
                 Choose output folder
               </button>
             </div>
             <div className="grid gap-2 sm:grid-cols-3">
-              <label>
-                Cleaning preset
+              <div>
+                <div className="mb-1 flex items-center gap-1 text-sm">
+                  <label htmlFor="batch-cleaning-preset">
+                    Cleaning preset
+                    <FieldRequirementBadge kind="optional" />
+                  </label>
+                  <InfoTooltip
+                    label="About cleaning presets"
+                    content="Research default uses 500 µV clipping and 0.1 µV flatline thresholds; Strict amplitude QC tightens to 250 µV / 0.5 µV."
+                  />
+                </div>
                 <select
+                  id="batch-cleaning-preset"
                   className={field}
                   value={preset}
                   onChange={(e) => {
@@ -905,7 +1027,7 @@ export function BatchScreen({
                   <option value="research">Research default</option>
                   <option value="strict">Strict amplitude QC</option>
                 </select>
-              </label>
+              </div>
               <label>
                 Epoch duration (seconds)
                 <input
@@ -920,9 +1042,16 @@ export function BatchScreen({
                   }}
                 />
               </label>
-              <label>
-                Epoch overlap (%)
+              <div>
+                <div className="mb-1 flex items-center gap-1 text-sm">
+                  <label htmlFor="batch-epoch-overlap">Epoch overlap (%)</label>
+                  <InfoTooltip
+                    label="About epoch overlap"
+                    content="50% overlap creates sliding windows every half-duration without crossing subject boundaries during ML splits."
+                  />
+                </div>
                 <input
+                  id="batch-epoch-overlap"
                   className={field}
                   type="number"
                   min="0"
@@ -933,20 +1062,31 @@ export function BatchScreen({
                     setApproved(false);
                   }}
                 />
-              </label>
+              </div>
             </div>
             <div className="flex flex-wrap items-end gap-2">
-              <label className="min-w-0 basis-full text-sm lg:flex-1">
-                Verified condition mapping (CSV/XLSX, optional)
+              <div className="min-w-0 basis-full text-sm lg:flex-1">
+                <div className="mb-1 flex items-center gap-1">
+                  <label htmlFor="batch-condition-mapping">
+                    Verified condition mapping (CSV/XLSX, optional)
+                    <FieldRequirementBadge kind="optional" />
+                  </label>
+                  <InfoTooltip
+                    label="About condition mapping vs Excel Time Frame"
+                    content="Use only a flat table with columns participant_id, recording_id, condition. Multi-sheet Excel Time Frame - TM - *.xlsx workbooks belong later in Research Workbench -> Timeline."
+                  />
+                </div>
                 <input
+                  id="batch-condition-mapping"
                   className={field}
                   value={labels}
+                  placeholder="Optional flat condition table (leave empty for Excel Time Frame workbooks)"
                   onChange={(e) => {
                     setLabels(e.target.value);
                     setApproved(false);
                   }}
                 />
-              </label>
+              </div>
               <button
                 type="button"
                 className={button}
@@ -966,7 +1106,10 @@ export function BatchScreen({
             </div>
             <div className="grid gap-2 sm:grid-cols-3">
               <label>
-                Study test
+                <span className="inline-flex items-center gap-1">
+                  Study test
+                  <FieldRequirementBadge kind="optional" />
+                </span>
                 <select
                   className={field}
                   value={design}
@@ -1026,19 +1169,22 @@ export function BatchScreen({
 
             <label className="flex min-h-11 cursor-pointer items-center gap-2">
               <input type="checkbox" checked={approved} onChange={(e) => setApproved(e.target.checked)} />
-              Approve participant mappings, sources and processing settings
+              <span>Approve participant mappings, sources and processing settings</span>
+              <FieldRequirementBadge kind="review" />
             </label>
-            <ActionButton
-              variant="primary"
-              loading={working && !measuringStudy}
-              loadingLabel="Running batch..."
-              disabled={!ready || busy}
-              disabledReason={blockers[0]}
-              onClick={start}
-              className="min-h-11"
-            >
-              Run approved batch
-            </ActionButton>
+            <div className="inline-block" data-onboarding-target="batch-run-approved">
+              <ActionButton
+                variant="primary"
+                loading={working && !measuringStudy}
+                loadingLabel="Running batch..."
+                disabled={!ready || busy}
+                disabledReason={blockers[0]}
+                onClick={start}
+                className="min-h-11"
+              >
+                Run approved batch
+              </ActionButton>
+            </div>
           </fieldset>
         </PanelCard>
       )}
@@ -1052,22 +1198,100 @@ export function BatchScreen({
             title="Batch Output Directory"
             paths={[{ label: 'Batch Output Root', path: result.path }]}
           />
-          <div className="my-3 flex flex-wrap gap-2">
+
+          <div className="my-3 rounded-lg border border-[#E0AF5A]/40 bg-[#2E2618]/45 px-3.5 py-2.5 text-xs leading-relaxed text-[#E0AF5A]">
+            <strong>Next scientific gate:</strong>{' '}
+            {result.succeeded > 0
+              ? `Batch processing completed for ${result.succeeded} recording(s). COMPLETED indicates worker execution finished — human QC approval in Research Workbench is still required before statistics/exports, and verified condition labels are required before supervised ML.`
+              : 'No recordings succeeded. Inspect FAILED or SKIPPED entries below before retrying.'}
+          </div>
+
+          {linkedLookup && (
+            <div
+              role="status"
+              className="mb-3 rounded-lg border border-[#30333C] bg-[#111216] px-3.5 py-2.5 text-xs text-[#A5A8B1]"
+            >
+              {linkedLookup.valid_matches.length === 1 && (
+                <span>
+                  <strong className="text-[#45B692]">Linked Research Workspace found:</strong>{' '}
+                  <span className="font-mono-tech text-[#F5F5F6]">{linkedLookup.valid_matches[0].workspace_id}</span> — Continue Research will reopen it directly.
+                </span>
+              )}
+              {linkedLookup.valid_matches.length > 1 && (
+                <span>
+                  <strong className="text-[#45B692]">{linkedLookup.valid_matches.length} linked Research Workspaces found:</strong>{' '}
+                  Continue Research will let you choose which workspace to reopen.
+                </span>
+              )}
+              {linkedLookup.valid_matches.length === 0 && linkedLookup.recovery_matches.length > 0 && (
+                <span className="text-[#E0AF5A]">
+                  <strong>Workspace recovery needed ({linkedLookup.recovery_matches[0].status}):</strong>{' '}
+                  {linkedLookup.recovery_matches[0].reason} Click Continue Research to locate or recreate.
+                </span>
+              )}
+              {linkedLookup.valid_matches.length === 0 && linkedLookup.recovery_matches.length === 0 && (
+                <span>
+                  <strong className="text-[#F5F5F6]">Ready for Research Workbench:</strong>{' '}
+                  Continue Research carries this batch folder automatically and suggests{' '}
+                  <span className="font-mono-tech">{linkedLookup.default_destination}</span>.
+                </span>
+              )}
+            </div>
+          )}
+
+          <div className="my-3 flex flex-wrap items-center gap-2">
+            {openResearch && result.succeeded > 0 && (
+              <div className="inline-block" data-onboarding-target="batch-continue-research">
+                <ActionButton
+                  variant="primary"
+                  icon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
+                  onClick={() =>
+                    openResearch(
+                      result.path,
+                      review?.sources ?? [],
+                      linkedLookup?.valid_matches.length === 1
+                        ? linkedLookup.valid_matches[0].workspace_path
+                        : undefined,
+                    )
+                  }
+                  className="min-h-11"
+                >
+                  {linkedLookup?.valid_matches.length === 1
+                    ? `Continue Research · Open ${linkedLookup.valid_matches[0].workspace_id}`
+                    : 'Continue Research'}
+                </ActionButton>
+              </div>
+            )}
+            {result.skipped > 0 && (
+              <ActionButton
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setRecordFilter('SKIPPED');
+                  recordsSectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+                }}
+              >
+                Inspect {result.skipped} skipped recordings
+              </ActionButton>
+            )}
+            {result.failed > 0 && (
+              <ActionButton
+                variant="danger"
+                size="sm"
+                onClick={() => {
+                  setRecordFilter('FAILED');
+                  recordsSectionRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+                }}
+              >
+                Inspect {result.failed} failed recordings
+              </ActionButton>
+            )}
             <button className={button} type="button" onClick={() => open(false)}>
               Open output folder
             </button>
             <button className={button} type="button" onClick={() => open(true)}>
               Open batch report
             </button>
-            {openResearch && result.succeeded > 0 && (
-              <ActionButton
-                variant="primary"
-                onClick={() => openResearch(result.path, review?.sources ?? [])}
-                className="min-h-11"
-              >
-                Continue to Research Workbench
-              </ActionButton>
-            )}
           </div>
           {result.statistics && (
             <p className="text-sm">
@@ -1087,7 +1311,7 @@ export function BatchScreen({
           )}
 
           {result.records.length > 0 && (
-            <div className="mt-4 space-y-2 border-t border-[#30333C] pt-3">
+            <div ref={recordsSectionRef} className="mt-4 space-y-2 border-t border-[#30333C] pt-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex flex-wrap gap-1.5">
                   {(['all', 'SUCCEEDED', 'FAILED', 'SKIPPED', 'REUSED'] as const).map((st) => (
