@@ -16,6 +16,7 @@ from scipy.signal import welch
 from sklearn.exceptions import ConvergenceWarning
 
 from .constants import PIPELINE_VERSION
+from .importer import compute_sha256
 from .viewer import _decimate_traces
 
 
@@ -345,7 +346,9 @@ def preprocess_recording(
         "ica_excluded_components": ica_excluded_components,
     }
     if save_cleaned:
-        raw.save(out_dir / "cleaned_raw.fif", verbose=False)
+        cleaned_path = out_dir / "cleaned_raw.fif"
+        raw.save(cleaned_path, verbose=False)
+        manifest["cleaned_sha256"] = compute_sha256(cleaned_path)
         manifest["cleaned_qc"] = _scan_channel_qc(raw, float(cfg["clip_uv"]), float(cfg["flatline_uv"]),
                                                   use_qc=bool(cfg["use_qc"]))
         candidates = mne.make_fixed_length_events(raw, duration=duration_s, overlap=overlap_s)[:, 0] - raw.first_samp

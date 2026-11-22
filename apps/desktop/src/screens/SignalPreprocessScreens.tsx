@@ -588,6 +588,11 @@ export function PreprocessingScreen(props: {
             disabled: !props.session.epochsFifPath || running,
             disabledReason: !props.session.epochsFifPath ? 'Run Auto-Cleaning first to produce epochs.' : undefined,
           },
+          ...(['edf', 'bdf'].includes(props.session.format) ? [{
+            label: 'Map band power',
+            onClick: () => props.onNavigate('qeeg'),
+            disabled: !props.session.processingRunId || running,
+          }] : []),
         ]}
         primaryAction={{
           label: running ? 'Running...' : 'Run Auto-Cleaning',

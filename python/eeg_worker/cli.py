@@ -90,6 +90,8 @@ def build_parser() -> argparse.ArgumentParser:
     batch_run.add_argument("--request", required=True)
     research = sub.add_parser("research-command")
     research.add_argument("--request", required=True)
+    qeeg = sub.add_parser("qeeg")
+    qeeg.add_argument("--request", required=True)
 
     p_health = sub.add_parser("health")
     p_health.add_argument("--fast", action="store_true")
@@ -123,6 +125,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_prep.add_argument("--output-dir", required=True)
     p_prep.add_argument("--recording-id", required=True)
     p_prep.add_argument("--config-json", default="{}")
+    p_prep.add_argument("--save-cleaned", action="store_true")
 
     p_feat = sub.add_parser("extract-features")
     p_feat.add_argument("--epochs-fif", required=True)
@@ -228,6 +231,14 @@ def main(argv: list[str] | None = None) -> int:
 
             request = json.loads(Path(args.request).read_text(encoding="utf-8-sig"))
             return _emit_ok(execute(request, lambda event: _emit_progress({"event": "progress", **event})))
+        if args.command == "qeeg":
+            from .qeeg import execute
+
+            try:
+                return _emit_ok(execute(json.loads(Path(args.request).read_text(encoding="utf-8")),
+                                        lambda event: _emit_progress({"event": "progress", **event})))
+            except TypeError as exc:
+                return _emit_error("QEEG_INVALID_REQUEST", str(exc))
         if args.command == "health":
             return _emit_ok(collect_runtime_health(fast=bool(args.fast)))
         if args.command == "probe":
@@ -278,6 +289,7 @@ def main(argv: list[str] | None = None) -> int:
                     args.recording_id,
                     config=json.loads(args.config_json),
                     progress_cb=_emit_progress,
+                    save_cleaned=args.save_cleaned,
                 )
             )
         if args.command == "extract-features":

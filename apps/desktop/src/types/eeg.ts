@@ -7,6 +7,7 @@ export type RouteId =
   | 'features'
   | 'statistics'
   | 'research'
+  | 'qeeg'
   | 'datasets'
   | 'models'
   | 'results'

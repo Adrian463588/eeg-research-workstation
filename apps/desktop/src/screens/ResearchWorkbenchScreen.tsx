@@ -213,6 +213,7 @@ export function ResearchWorkbenchScreen({
   requestedTab,
   onClearRequestedTab,
   openModels,
+  openQeeg,
   recentStudies,
   onRecordRecentStudy,
   onStateChange,
@@ -222,6 +223,7 @@ export function ResearchWorkbenchScreen({
   requestedTab?: (typeof tabs)[number] | null;
   onClearRequestedTab?: () => void;
   openModels?: (snapshot: DatasetSnapshotOutcome) => void;
+  openQeeg?: (path: string) => void;
   recentStudies?: RecentStudyItem[];
   onRecordRecentStudy?: (item: RecentStudyItem) => void;
   onStateChange?: (summary: ResearchSummaryForOnboarding) => void;
@@ -663,6 +665,7 @@ export function ResearchWorkbenchScreen({
         title="Research Workbench"
         subtitle="Review validated batch evidence, define participant-level analyses, and export publication artifacts."
         statusBadge={workspace ? { label: workspace.batch_id, tone: 'neutral' } : undefined}
+        secondaryActions={workspace && openQeeg ? [{ label: 'Map band power', onClick: () => openQeeg(workspace.workspace) }] : undefined}
       />
 
       <nav className="flex flex-wrap gap-2" aria-label="Research sections">

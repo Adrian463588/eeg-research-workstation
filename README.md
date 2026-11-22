@@ -92,7 +92,7 @@ flowchart TD
     S1 --> S2["Probe & SHA-256 Read-Only Lock<br/>Wizard Mapping CSV/XLSX 50 Baris"]
     S2 --> S3
 
-    Nav(["Global Shell Navigation<br/>Sidebar 12 Layar · Dockable Checklist · Anchored Spotlight <=3 Steps"]) -.-> S1
+    Nav(["Global Shell Navigation<br/>Sidebar · Dockable Checklist · Anchored Spotlight <=3 Steps"]) -.-> S1
     Nav -.-> S3
     Nav -.-> B1
     Nav -.-> RW
@@ -102,6 +102,7 @@ flowchart TD
     S3 -->|"Recommended / Tab"| S4["03 Signal Explorer<br/>Window 5s/10s/20s · Scrubber · Gain · Montage<br/>Toggle Bad Channel & Modal Anotasi"]
     S4 --> S5["04 Preprocessing<br/>Stack 7-Step MNE Reversibel<br/>JobProgress Cancel / Retry · Before vs After"]
     S5 -->|"Opsional QC Pass"| ExpClean["Export Clean EEG Package<br/>FIF, NPY Epoch & ZIP + Open Folder"]
+    S5 -->|"Clean EDF/BDF"| QEEG["QEEG Brain Mapping<br/>Montage review · Welch band power · Paired maps<br/>PNG / SVG / PDF / CSV / Parquet"]
     S5 --> S6["05 Feature Explorer<br/>Welch PSD Ter-Cache · Time-Domain Stats<br/>Parquet/CSV Schema & Export + Open Folder"]
     S6 --> S7["06 Statistics & EDA<br/>EDA Ter-Cache · Heatmap 32x32 · Uji Guarded NOT_ESTIMABLE<br/>Export CSV / XLSX / PDF / HTML + Open Folder"]
     S6 --> S8["07 Datasets & Labels<br/>Skor PSS & Tahap / 6-Subjek Demo<br/>Audit Split LOSO / GroupKFold 0 Shared Subjects"]
@@ -109,10 +110,12 @@ flowchart TD
     B1 --> B2["Review Inventaris + Spotlight Step 1-2<br/>Disambiguasi EDF/BDF · Exclude/Skipped · Approval"]
     B2 --> B3["COMPLETED / COMPLETED_WITH_ERRORS<br/>Inspect N Skipped/Failed · Auto SHA-256 Workspace Lookup"]
     B3 -->|"Continue Research: 1 VALID"| RW
+    B3 -->|"Map band power"| QEEG
     B3 -->|"Continue Research: >1 / 0 / Recovery"| RWPick["Explicit Chooser · 1-Click Pre-filled Create<br/>atau Recovery MISSING/STALE/CORRUPT"]
     RWPick --> RW
     RW -->|"Apply Existing ONNX"| InfExt["Evaluasi Model Eksternal<br/>PREDICTED / ABSTAIN Guard"]
     RW -->|"Build Phase Dataset"| S9
+    RW -->|"Verified timeline / matched sessions"| QEEG
 
     S8 -->|"Proceed to Model Training"| S9["08 Models Workbench<br/>Track A SVM-RBF / RF / LDA · Track B EEGNet-v4<br/>Leaderboard SQLite & Inspect in Results"]
     S9 --> S10["09 Results & Guard<br/>Banner Non-Diagnostik · Paritas ONNX <= 1e-5<br/>Ref Test PREDICTED / Mismatch ABSTAIN · PDF/CSV/Parquet + Open Folder"]
@@ -158,6 +161,14 @@ flowchart TD
 ---
 
 ## Cara Menggunakan Aplikasi (End-to-End)
+
+### QEEG Brain Mapping (Sprint 11)
+
+Setelah membersihkan EDF/BDF, pilih **Map band power** di Preprocessing, lalu **Use current cleaned recording**. Untuk beberapa peserta, buka batch yang sudah selesai atau lanjutkan dari **Research Workbench**. Peta kondisi memerlukan interval yang sudah disetujui di **Timeline**.
+
+Periksa elektroda, konfigurasi Welch, dan rentang referensi sebelum menjalankan analisis. Jika koordinat rekaman belum lengkap, pilih montage standar hanya setelah peneliti memeriksa kecocokan setiap label. Tabel daya tersedia saat peta tidak dapat dibuat. Band di luar passband dilaporkan tidak tersedia. Untuk perbandingan, tambahkan dua pilihan peserta yang sama dalam urutan sebelum dan sesudah, lalu isikan peninjau pasangan.
+
+Pilih **View results**, lalu **Open export folder** untuk PNG, SVG, PDF, CSV, Parquet, dan manifest reproduksibilitas. **Resume latest job** memeriksa ulang masukan serta menggunakan kembali keluaran lengkap dengan checksum yang cocok. Skor-Z normatif memerlukan referensi yang tervalidasi.
 
 ### Batch EEG (Sprint 06)
 

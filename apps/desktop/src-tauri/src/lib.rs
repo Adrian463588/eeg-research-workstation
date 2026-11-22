@@ -16,6 +16,8 @@ use eeg_workstation_core::storage::{
 use serde_json::{json, Value};
 use tauri::Emitter;
 
+mod qeeg;
+
 #[derive(Default)]
 struct AppState {
     jobs: Arc<JobManager>,
@@ -1163,6 +1165,7 @@ async fn start_preprocessing_job(
                     &recording_id,
                     "--config-json",
                     &config_json,
+                    "--save-cleaned",
                 ],
                 Duration::from_secs(900),
                 cancel_flag,
@@ -2235,6 +2238,8 @@ pub fn run() {
             start_batch_job,
             research_command,
             start_research_job,
+            qeeg::qeeg_command,
+            qeeg::start_qeeg_job,
             open_batch_result,
             pick_eeg_file,
             workspace_diagnostics,

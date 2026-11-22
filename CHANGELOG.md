@@ -2,6 +2,12 @@
 
 All notable changes to the offline **EEG Research Workstation** Windows desktop application are documented here.
 
+## [0.7.0] - 2026-11-22
+
+- Added QEEG Brain Mapping for cleaned EDF/BDF, completed batches, and Research Workspaces with verified timelines.
+- Added Welch band-power maps, per-channel tables, and matched before/after figures with common limits and signed differences.
+- Added offline figure exports and provenance manifests with montage, preprocessing, QC, settings, and checksums. Numeric tables remain available when electrode geometry cannot support a map.
+
 ## [0.6.0] - 2026-11-22
 
 ### Sprint 10 — Progressive Onboarding, Batch-to-Research Continuity & Bundled PDF User Manual
