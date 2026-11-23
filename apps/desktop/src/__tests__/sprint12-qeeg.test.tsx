@@ -223,7 +223,7 @@ describe('Sprint 12 QEEG Montage Repair & Interactive Signal Explorer', () => {
     );
 
     // Channel filter, region filter, Select valid EEG, QC badges
-    expect(await screen.findByText(/loading actual signal window|0\.000–10\.000 s/i)).toBeInTheDocument();
+    expect(await screen.findByRole('img', { name: /EEG waveform in microvolts/i })).toBeInTheDocument();
     expect(screen.getAllByTitle(/std 12\.0 µV/i).length).toBeGreaterThanOrEqual(1);
     const channelPicker = within(screen.getByRole('region', { name: 'Channels and quality control' }));
     expect(channelPicker.getByRole('checkbox', { name: /O1-A1/ })).toBeInTheDocument();
