@@ -57,6 +57,10 @@ export async function probeFile(sourcePath: string): Promise<ProbeResult> {
   return invokeBackend<ProbeResult>('probe_file', { sourcePath });
 }
 
+export async function savePartialRecording(sourcePath: string, expectedSha256: string, reviewer: string) {
+  return invokeBackend<{ folder: string; sample_count: number }>('save_partial_recording', { sourcePath, expectedSha256, reviewer });
+}
+
 export async function generateSampleFile(kind: 'edf' | 'csv' | 'unknown_dat'): Promise<{ path: string; kind: string }> {
   return invokeBackend<{ path: string; kind: string }>('generate_sample_file', { kind });
 }

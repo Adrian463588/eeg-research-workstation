@@ -164,6 +164,12 @@ flowchart TD
 
 ## Cara Menggunakan Aplikasi (End-to-End)
 
+### Jika validasi EDF/BDF tertahan
+
+Klik **Inspect File Details** untuk melihat format biner, jumlah record, durasi tervalidasi, dan SHA-256. File yang lengkap dapat dilanjutkan melalui **Validate & Import**. Format yang tidak cocok dengan ekstensi memerlukan ekspor yang benar melalui **Choose Alternative Recording**. Gunakan **Retry Validation** setelah memilih atau memperbaiki sumber dari perangkat.
+
+Jika muncul **Review Partial Import**, peneliti dapat menyetujui pengambilan record utuh yang tersedia. Aplikasi menyimpan FIF dan manifest berlabel tidak lengkap di `data/partial/`. Analisis standar dan batch tetap memerlukan rekaman lengkap. [Audit dan batas verifikasi](docs/EEG32_IMPORT_FINAL_VERIFICATION.md).
+
 ### Interactive QEEG Explorer (Sprint 12)
 
 Setelah cleaning EDF/BDF atau membuka hasil batch, buka **QEEG Brain Mapping** dan klik **Inspect electrodes**. Untuk label seperti `Fp1-A1`, periksa usulan lokasi dan referensi di **Review channel positions and reference labels**. Jika sesuai dengan pemasangan, pilih montage standar, isi peninjau, lalu aktifkan penggunaan usulan dan pengecualian posisi yang tidak terverifikasi. Lead yang belum punya posisi tetap dapat diperiksa secara numerik.

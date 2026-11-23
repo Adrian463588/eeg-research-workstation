@@ -893,6 +893,32 @@ async fn probe_file(source_path: String) -> Result<Value, String> {
 }
 
 #[tauri::command]
+async fn save_partial_recording(
+    source_path: String,
+    expected_sha256: String,
+    reviewer: String,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = workspace_root();
+        let workspace = root.join("data");
+        make_runner(&root)
+            .run_subcommand(&[
+                "save-partial-recording",
+                "--source",
+                &source_path,
+                "--workspace",
+                &workspace.to_string_lossy(),
+                "--expected-sha256",
+                &expected_sha256,
+                &format!("--reviewer={reviewer}"),
+            ])
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 async fn generate_sample_file(kind: String) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let root = workspace_root();
@@ -2245,6 +2271,7 @@ pub fn run() {
             workspace_diagnostics,
             sidecar_health,
             probe_file,
+            save_partial_recording,
             generate_sample_file,
             import_recording,
             create_and_import_sample,

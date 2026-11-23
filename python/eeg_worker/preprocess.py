@@ -16,7 +16,7 @@ from scipy.signal import welch
 from sklearn.exceptions import ConvergenceWarning
 
 from .constants import PIPELINE_VERSION
-from .importer import compute_sha256
+from .importer import compute_sha256, reject_partial_export
 from .viewer import _decimate_traces
 
 
@@ -183,8 +183,10 @@ def preprocess_recording(
             progress_cb({"event": "progress", "step": step, "completed": step, "total": 7, "stage": stage, "message": message})
 
     out_dir = Path(output_dir)
+    raw = mne.io.read_raw_fif(Path(canonical_raw_path), preload=False, verbose=False)
+    reject_partial_export(raw)
+    raw.load_data(verbose=False)
     out_dir.mkdir(parents=True, exist_ok=True)
-    raw = mne.io.read_raw_fif(Path(canonical_raw_path), preload=True, verbose=False)
     if raw.n_times < 16 or len(raw.ch_names) == 0:
         raise ValueError("Recording contains insufficient samples or zero EEG channels.")
 

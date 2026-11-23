@@ -17,9 +17,11 @@ import {
   hasTauriEventPlugin,
   importRecording,
   isTauriRuntime,
+  openLocalFolder,
   pickEegFile,
   probeFile,
   readSignalWindow,
+  savePartialRecording,
   stageRecordingArchive,
 } from '../lib/ipc';
 import type {
@@ -119,6 +121,11 @@ export function ImportScreen(props: {
   const [importing, setImporting] = useState(false);
   const [generatingKind, setGeneratingKind] = useState<'edf' | 'csv' | 'unknown_dat' | null>(null);
   const [importError, setImportError] = useState('');
+  const [partialReview, setPartialReview] = useState(false);
+  const [partialReviewer, setPartialReviewer] = useState('');
+  const [partialApproved, setPartialApproved] = useState(false);
+  const [partialSaving, setPartialSaving] = useState(false);
+  const [partialFolder, setPartialFolder] = useState('');
   const [readOnlyCopy, setReadOnlyCopy] = useState(true);
   const [confirmUnlockOpen, setConfirmUnlockOpen] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
@@ -151,6 +158,9 @@ export function ImportScreen(props: {
       setFolderFiles([]);
     }
     setProbe(null);
+    setPartialReview(false);
+    setPartialApproved(false);
+    setPartialFolder('');
     setShowPreview(false);
     setImportError('');
     setProbing(true);
@@ -254,13 +264,15 @@ export function ImportScreen(props: {
   const unitInvalid = isTabular && csvDraft.unit === '';
   const channelsInvalid = isTabular && csvDraft.channelColumns.length === 0;
   const csvValid = !isTabular || (!sfreqInvalid && !unitInvalid && !channelsInvalid);
-  const busy = probing || importing || Boolean(generatingKind);
+  const busy = probing || importing || partialSaving || Boolean(generatingKind);
   const isBlocked = !probe?.supported || !csvValid || busy;
 
+  const integrity = probe?.source_integrity;
+  const recoverable = integrity?.status === 'RECOVERABLE_PARTIAL' && Boolean(probe?.sha256);
   const probeError =
     probe && !probe.supported
       ? {
-          title: `${probe.error_code ?? 'UNSUPPORTED_FORMAT'} (${probe.format})`,
+          title: recoverable ? 'Incomplete recording · researcher review required' : `${probe.error_code ?? 'UNSUPPORTED_FORMAT'} (${probe.format})`,
           detail: `${probe.message ?? 'File rejected.'} ${probe.remediation ?? ''}`.trim(),
         }
       : probe && isTabular && !csvValid
@@ -269,6 +281,24 @@ export function ImportScreen(props: {
             detail: 'Sampling rate (Hz > 0), amplitude unit, and >= 1 EEG channel column are required before import.',
           }
         : null;
+
+  async function handleSavePartial() {
+    if (!recoverable || !probe?.sha256 || !partialApproved || !partialReviewer.trim() || busy || inFlightRef.current) return;
+    inFlightRef.current = true;
+    setImportError('');
+    setPartialSaving(true);
+    try {
+      const result = await savePartialRecording(sourcePath, probe.sha256, partialReviewer.trim());
+      setPartialFolder(result.folder);
+      setPartialReview(false);
+      setPartialApproved(false);
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPartialSaving(false);
+      inFlightRef.current = false;
+    }
+  }
 
   async function handleValidateAndImport() {
     if (isBlocked || inFlightRef.current) return;
@@ -384,6 +414,38 @@ export function ImportScreen(props: {
         />
       )}
       {probeError && <QCNotice tone="error" title={probeError.title} detail={probeError.detail} />}
+      {integrity && probe && <section className="rounded-xl border border-[#30333C] bg-[#17191E] p-4" aria-label="Recording integrity">
+        <h2 className="font-semibold">{candidateName} <span className="text-sm font-normal text-[#A5A8B1]">· {probe.format.toUpperCase()} · {integrity.status}</span></h2>
+        <p className="mt-1 break-all text-sm text-[#A5A8B1]">{sourcePath}</p>
+        <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+          <div><dt className="text-[#A5A8B1]">Declared duration</dt><dd>{integrity.declared_duration_s == null ? 'Unavailable' : `${integrity.declared_duration_s} s`}</dd></div>
+          <div><dt className="text-[#A5A8B1]">Available validated duration</dt><dd>{integrity.validated_duration_s == null ? 'Unavailable' : `${integrity.validated_duration_s} s`}</dd></div>
+          {integrity.missing_interval_s && <div><dt className="text-[#A5A8B1]">Declared interval absent from the payload</dt><dd>{integrity.missing_interval_s.join('–')} s</dd></div>}
+        </dl>
+        <details className="mt-3 text-sm">
+          <summary className="min-h-11 cursor-pointer py-3 focus-visible:outline-[#F25F63]">Inspect File Details</summary>
+          <p>Records in header {integrity.declared_records === -1 ? 'unknown' : integrity.declared_records ?? 'unavailable'} · Whole records {integrity.records ?? 'unavailable'} · Trailing bytes {integrity.trailing_bytes ?? 'unavailable'}</p>
+          {probe.sha256 && <p className="mt-1 break-all font-mono text-[#A5A8B1]">SHA-256 {probe.sha256}</p>}
+        </details>
+        {!probe.supported && <div className="flex flex-wrap gap-2">
+          <ActionButton disabled={busy} onClick={() => void handleBrowseNative()}>Choose Alternative Recording</ActionButton>
+          <ActionButton disabled={busy} onClick={() => void inspectLocalPath(sourcePath, true)}>Retry Validation</ActionButton>
+          {recoverable && !partialReview && <ActionButton disabled={busy} onClick={() => setPartialReview(true)}>Review Partial Import</ActionButton>}
+        </div>}
+        {partialReview && recoverable && <div className="mt-3 grid gap-2 border-t border-[#30333C] pt-3 text-sm">
+          <p>The verified samples will be saved as a separate incomplete FIF and review manifest. Standard analysis requires a complete recording.</p>
+          <label className="grid max-w-sm gap-1">Researcher name<input className="min-h-11 rounded-lg border border-[#434754] bg-[#202229] px-3 focus-visible:outline-[#F25F63]" maxLength={100} value={partialReviewer} disabled={partialSaving} onChange={(event) => setPartialReviewer(event.target.value)} /></label>
+          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={partialApproved} disabled={partialSaving} onChange={(event) => setPartialApproved(event.target.checked)} /> I approve saving only the verified available samples.</label>
+          <div className="flex flex-wrap gap-2">
+            <ActionButton disabled={busy || !partialApproved || !partialReviewer.trim()} onClick={() => void handleSavePartial()}>{partialSaving ? 'Verifying and saving…' : 'Save Partial Recording'}</ActionButton>
+            <ActionButton disabled={busy} onClick={() => { setPartialReview(false); setPartialApproved(false); }}>Cancel review</ActionButton>
+          </div>
+        </div>}
+        {partialFolder && <div className="mt-3 flex flex-wrap items-center gap-3 text-sm" role="status">
+          <span>Incomplete recording saved separately.</span>
+          <ActionButton onClick={() => void openLocalFolder(partialFolder).catch((err) => setImportError(String(err)))}>Open partial export</ActionButton>
+        </div>}
+      </section>}
       {probe?.parser_warnings?.map((warning) => (
         <QCNotice
           key={warning}

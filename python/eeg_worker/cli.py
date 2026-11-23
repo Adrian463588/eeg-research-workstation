@@ -99,6 +99,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_probe = sub.add_parser("probe")
     p_probe.add_argument("--path", required=True)
 
+    partial = sub.add_parser("save-partial-recording")
+    partial.add_argument("--source", required=True)
+    partial.add_argument("--workspace", required=True)
+    partial.add_argument("--expected-sha256", required=True)
+    partial.add_argument("--reviewer", required=True)
+
     p_imp = sub.add_parser("import-recording")
     p_imp.add_argument("--source", required=True)
     p_imp.add_argument("--workspace", required=True)
@@ -245,6 +251,11 @@ def main(argv: list[str] | None = None) -> int:
             from .importer import probe_recording
 
             return _emit_ok(probe_recording(Path(args.path)))
+        if args.command == "save-partial-recording":
+            from .importer import save_partial_recording
+
+            return _emit_ok(save_partial_recording(Path(args.source), Path(args.workspace),
+                                                   args.expected_sha256, args.reviewer))
         if args.command == "import-recording":
             from .importer import import_recording
 

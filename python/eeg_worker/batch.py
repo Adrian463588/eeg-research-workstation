@@ -26,7 +26,13 @@ from .batch_analysis import (
 from .batch_sources import BatchSources, checked_member, local_path, signature_of
 from .constants import PIPELINE_VERSION
 from .features import extract_features_to_parquet
-from .importer import _load_native_raw, compute_sha256, import_recording
+from .importer import (
+    ImportValidationError,
+    _load_native_raw,
+    compute_sha256,
+    import_recording,
+    require_supported_recording,
+)
 from .preprocess import preprocess_recording
 from .viewer import compute_welch_psd
 
@@ -133,6 +139,7 @@ def _compare_exports(sources, row, selected, temporary):
         report = {"source": entry["path"], "status": "UNVERIFIED_ALTERNATE"}
         try:
             other = sources.materialize(entry["ref"], temporary)
+            require_supported_recording(other)
             left = _load_native_raw(selected, selected.suffix.lower(), preload=False)
             right = _load_native_raw(other, other.suffix.lower(), preload=False)
             same_layout = (left.info["sfreq"] == right.info["sfreq"] and left.n_times == right.n_times
@@ -142,6 +149,8 @@ def _compare_exports(sources, row, selected, temporary):
                 point = min(400, left.n_times)
                 difference = np.max(np.abs(left.get_data(stop=point) - right.get_data(stop=point)))
                 report.update(sampled_max_difference_uv=float(difference * 1e6), samples_compared=point)
+        except ImportValidationError as exc:
+            report.update(status="UNREADABLE_ALTERNATE", detail=str(exc), source_integrity=exc.integrity)
         except (ValueError, OSError, RuntimeError) as exc:
             report.update(status="UNREADABLE_ALTERNATE", detail=str(exc))
         alternatives.append(report)
@@ -319,6 +328,7 @@ def run_batch(request: dict, progress_cb=None) -> dict:
                         if digest in hashes:
                             raise ValueError("Identical source already selected in this batch. Review duplicate acquisition.")
                         if output.is_dir():
+                            require_supported_recording(selected)
                             result = _checkpoint(output, digest, f"{root.name}-{rec}")
                             if any(result.get(key) != info.get(key) for key in ("study_group", "visit")):
                                 raise ValueError("Study identity differs from the saved recording checkpoint.")
@@ -333,6 +343,9 @@ def run_batch(request: dict, progress_cb=None) -> dict:
                         successful.append({**result, "folder": output.relative_to(root).as_posix()})
                     outcome = {**info, "status": "SUCCEEDED", "retained_epochs": result["retained_epochs"],
                                "rejected_epochs": result["rejected_epochs"], "feature_rows": result["feature_rows"]}
+                except ImportValidationError as exc:
+                    outcome = {**info, "status": "FAILED", "detail": str(exc),
+                               "error_code": exc.code, "source_integrity": exc.integrity}
                 except Exception as exc:  # noqa: BLE001 - isolate a recording failure from the other acquisitions
                     outcome = {**info, "status": "FAILED", "detail": str(exc)}
             status(rec, outcome["status"], outcome.get("detail", ""))

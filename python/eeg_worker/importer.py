@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import os
 import shutil
 import uuid
 import xml.etree.ElementTree as ET
 import zipfile
+from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 
 from .constants import NATIVE_MNE_EXTENSIONS, TABULAR_EXTENSIONS, UNIT_TO_VOLTS
@@ -18,15 +21,22 @@ if TYPE_CHECKING:
     import mne
     import pandas as pd
 
+_EDF_SIGNATURES = {b"0       ": "edf", b"\xffBIOSEMI": "bdf"}
+_PARTIAL_DESCRIPTION = "EEG_WORKSTATION_INCOMPLETE_SOURCE_REVIEW_ONLY"
+_MAX_PARTIAL_BYTES = 256 * 1024**2
+
 
 class ImportValidationError(ValueError):
     """Structured ingestion validation failure leaving database/workspace unmodified."""
 
-    def __init__(self, code: str, message: str, remediation: str = "") -> None:
+    def __init__(
+        self, code: str, message: str, remediation: str = "", integrity=None
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.remediation = remediation
+        self.integrity = integrity
 
 
 class RecordCountMismatch(ValueError):
@@ -42,69 +52,317 @@ def compute_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def edf_layout(path: Path) -> dict[str, Any]:
-    """Validate fixed-width headers and whole binary record counts before MNE."""
-    is_bdf = path.suffix.lower() == ".bdf"
-    width = 3 if is_bdf else 2
+def _inspect_edf_layout(
+    path: Path,
+) -> tuple[dict[str, Any], list[tuple[int, int, int, int]]]:
+    """Read the fixed header and binary record boundaries without decoder inference."""
     with path.open("rb") as stream:
         fixed = stream.read(256)
-        if os.fstat(stream.fileno()).st_size <= 256:
-            raise ValueError("The file is incomplete and contains no signal data.")
-        if len(fixed) != 256 or fixed[:8] != (b"\xffBIOSEMI" if is_bdf else b"0       "):
+        detected = _EDF_SIGNATURES.get(fixed[:8])
+        if len(fixed) == 256 and os.fstat(stream.fileno()).st_size == 256:
+            raise ValueError(
+                "The file contains only a fixed header and no signal data."
+            )
+        if len(fixed) != 256 or detected is None:
             raise ValueError("Invalid EDF/BDF signature or incomplete fixed header.")
+        width = 3 if detected == "bdf" else 2
         count = int(fixed[252:256])
         header_bytes = int(fixed[184:192])
         declared = int(fixed[236:244])
         seconds = float(fixed[244:252])
-        if not (1 <= count <= 4096 and header_bytes == 256 * (1 + count)
-                and math.isfinite(seconds) and seconds > 0 and declared >= -1):
-            raise ValueError("Invalid EDF/BDF channel count, header size, duration or record count.")
+        if not (
+            1 <= count <= 4096
+            and header_bytes == 256 * (1 + count)
+            and math.isfinite(seconds)
+            and seconds > 0
+            and declared >= -1
+            and math.isfinite(seconds * max(declared, 1))
+        ):
+            raise ValueError(
+                "Invalid EDF/BDF channel count, header size, duration or record count."
+            )
         columns = stream.read(256 * count)
         if len(columns) != 256 * count:
             raise ValueError("Incomplete EDF/BDF signal headers.")
+
         def field(offset, index, parse):
             start = offset * count + index * 8
-            return parse(columns[start:start + 8])
+            return parse(columns[start : start + 8])
+
         samples = [field(216, index, int) for index in range(count)]
         if min(samples) <= 0:
-            raise ValueError("Every EDF/BDF signal must declare positive samples per record.")
-        for index in range(count):
+            raise ValueError(
+                "Every EDF/BDF signal must declare positive samples per record."
+            )
+        labels = [
+            columns[index * 16 : (index + 1) * 16].decode("latin-1").strip()
+            for index in range(count)
+        ]
+        if not all(labels):
+            raise ValueError("Every EDF/BDF signal must have a label.")
+        first = 0
+        restricted = []
+        encoding_min = -(1 << (width * 8 - 1))
+        encoding_max = -encoding_min - 1
+        for index, label in enumerate(labels):
             low, high = (field(offset, index, float) for offset in (104, 112))
             lo_code, hi_code = (field(offset, index, int) for offset in (120, 128))
-            if (not math.isfinite(low) or not math.isfinite(high) or low == high
-                    or not -(1 << (width * 8 - 1)) <= lo_code < hi_code < (1 << (width * 8 - 1))):
+            if (
+                not math.isfinite(high - low)
+                or low == high
+                or not encoding_min <= lo_code < hi_code <= encoding_max
+            ):
                 raise ValueError("Invalid EDF/BDF channel calibration.")
+            end = first + samples[index]
+            if (lo_code, hi_code) != (
+                encoding_min,
+                encoding_max,
+            ) and label.casefold() not in {
+                "status",
+                "trigger",
+                "edf annotations",
+                "bdf annotations",
+            }:
+                restricted.append((first, end, lo_code, hi_code))
+            first = end
         payload = os.fstat(stream.fileno()).st_size - header_bytes
     stride = sum(samples) * width
     records, remainder = divmod(payload, stride)
-    if remainder or records < 1 or (declared != -1 and records != declared):
-        raise RecordCountMismatch(f"Header declares {declared} data records; payload contains {records} complete records "
-                                  f"and {remainder} trailing bytes. Obtain a verified export before analysis.")
-    return {"declared_records": declared, "records": records, "payload_bytes": payload,
-            "record_duration_s": seconds, "sample_rates_hz": sorted({n / seconds for n in samples})}
+    signal_samples = [
+        n
+        for label, n in zip(labels, samples, strict=True)
+        if label not in {"EDF Annotations", "BDF Annotations"}
+    ]
+    rates = sorted({n / seconds for n in signal_samples})
+    if (
+        not rates
+        or not all(math.isfinite(rate) for rate in rates)
+        or not math.isfinite(records * seconds)
+    ):
+        raise ValueError("Invalid EDF/BDF signal sampling metadata.")
+    return {
+        "format": detected,
+        "header_bytes": header_bytes,
+        "record_bytes": stride,
+        "declared_records": declared,
+        "records": records,
+        "trailing_bytes": remainder,
+        "payload_bytes": payload,
+        "expected_payload_bytes": None if declared == -1 else declared * stride,
+        "record_duration_s": seconds,
+        "sample_rates_hz": rates,
+        "declared_duration_s": None if declared == -1 else declared * seconds,
+        "available_duration_s": records * seconds,
+        "validated_duration_s": None,
+        "continuous": fixed[192:197] not in {b"EDF+D", b"BDF+D"},
+        "has_annotations": len(signal_samples) != len(samples),
+    }, restricted
 
 
-def _probe_native_header(path: Path, ext: str) -> dict[str, Any]:
-    """Read native EEG file header safely without preloading full sample matrix."""
+def _count_issue(layout: dict) -> str:
+    return (
+        f"Header declares {layout['declared_records']} data records; payload contains "
+        f"{layout['records']} complete records and {layout['trailing_bytes']} trailing bytes."
+    )
+
+
+def _complete_layout(layout: dict) -> bool:
+    return (
+        layout["continuous"]
+        and layout["records"] > 0
+        and not layout["trailing_bytes"]
+        and layout["declared_records"] in (-1, layout["records"])
+    )
+
+
+def edf_layout(path: Path) -> dict[str, Any]:
+    """Strict canonical source check. QEEG uses this to recheck recorded provenance."""
+    layout, _ = _inspect_edf_layout(path)
+    if path.suffix.lower() != f".{layout['format']}":
+        raise ValueError("The extension does not match the EDF/BDF signature.")
+    if not layout["continuous"]:
+        raise ValueError("Discontinuous EDF+D/BDF+D timing is unsupported.")
+    if not _complete_layout(layout):
+        raise RecordCountMismatch(_count_issue(layout))
+    return layout
+
+
+def _open_probe_reader(path: Path, ext: str):
     import warnings
-
-    if ext in {".edf", ".bdf"} and path.stat().st_size <= 256:
-        raise ValueError("The file is incomplete and contains no signal data.")
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         raw = _load_native_raw(path, ext, preload=False)
+    return raw, sorted({str(w.message) for w in caught})
+
+
+def _header_metadata(raw, warnings) -> dict[str, Any]:
     sfreq = float(raw.info["sfreq"])
     duration_s = float(raw.n_times / sfreq) if sfreq > 0 else 0.0
-    warn_msgs = sorted({str(w.message) for w in caught})
     return {
         "channel_names": list(raw.ch_names),
         "n_channels": len(raw.ch_names),
         "sfreq_hz": sfreq,
         "n_samples": int(raw.n_times),
         "duration_s": round(duration_s, 3),
-        "parser_warnings": warn_msgs,
+        "parser_warnings": warnings,
     }
+
+
+def _verify_decoded_edf(raw, layout: dict, *, entire: bool) -> None:
+    import warnings
+
+    import numpy as np
+
+    rate = raw.info["sfreq"]
+    if (
+        not raw.ch_names
+        or not raw.n_times
+        or not math.isfinite(rate)
+        or rate <= 0
+        or not math.isclose(
+            raw.n_times / rate, layout["available_duration_s"], rel_tol=1e-9
+        )
+    ):
+        raise ValueError(
+            "The reader's decoded length or sampling rate disagrees with the complete data records."
+        )
+    chunk = max(1, (1024 * 1024) // len(raw.ch_names)) if entire else 128
+    starts = (
+        range(0, raw.n_times, chunk) if entire else {0, max(0, raw.n_times - chunk)}
+    )
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore", message="Loading an EDF with mixed sampling frequencies.*"
+        )
+        for start in starts:
+            stop = min(start + chunk, raw.n_times)
+            values = raw.get_data(start=start, stop=stop)
+            if (
+                values.shape != (len(raw.ch_names), stop - start)
+                or not np.isfinite(values).all()
+            ):
+                raise ValueError(
+                    "The EDF/BDF decoder returned missing or non-finite signal samples."
+                )
+
+
+def _verify_digital_ranges(
+    path: Path, layout: dict, restricted: list[tuple[int, int, int, int]]
+) -> None:
+    if not restricted:
+        return
+    import numpy as np
+
+    stride = layout["record_bytes"]
+    batch = max(1, 2**20 // stride)
+    with path.open("rb") as source:
+        source.seek(layout["header_bytes"])
+        for start in range(0, layout["records"], batch):
+            records = min(batch, layout["records"] - start)
+            block = source.read(records * stride)
+            if len(block) != records * stride:
+                raise ValueError("The source changed while reading complete records.")
+            if layout["format"] == "edf":
+                codes = np.frombuffer(block, dtype="<i2").reshape(records, -1)
+            else:
+                triples = (
+                    np.frombuffer(block, dtype=np.uint8)
+                    .reshape(records, -1, 3)
+                    .astype(np.int32)
+                )
+                codes = (
+                    triples[..., 0] | (triples[..., 1] << 8) | (triples[..., 2] << 16)
+                )
+                codes = (codes ^ 0x800000) - 0x800000
+            for first, end, low, high in restricted:
+                channel = codes[:, first:end]
+                if channel.min() < low or channel.max() > high:
+                    raise ValueError(
+                        "A decoded sample falls outside its declared digital calibration range."
+                    )
+
+
+def _probe_edf(path: Path) -> dict[str, Any]:
+    ext = path.suffix.lower()
+    status = "CORRUPT_UNSUPPORTED"
+    layout: dict[str, Any] = {"status": status}
+    detected = "unknown"
+    reason = ""
+    code = "INVALID_EEG_FILE"
+    header_meta: dict[str, Any] = {}
+    digest = ""
+    try:
+        measured, restricted = _inspect_edf_layout(path)
+        layout.update(measured)
+        detected = layout["format"]
+        digest = compute_sha256(path)
+        if ext != f".{detected}":
+            code = "FORMAT_MISMATCH"
+            raise ValueError(
+                f"The binary signature is {detected.upper()}, but its filename ends with {ext}."
+            )
+        if not layout["continuous"]:
+            code = "UNSUPPORTED_FORMAT"
+            raise ValueError("Discontinuous EDF+D/BDF+D timing is unsupported.")
+        complete = _complete_layout(layout)
+        if not complete:
+            code = "CORRUPT_SOURCE"
+            reason = _count_issue(layout)
+            if not (
+                0 < layout["records"] < layout["declared_records"]
+                and not layout["has_annotations"]
+                and len(layout["sample_rates_hz"]) == 1
+                and layout["header_bytes"] + layout["payload_bytes"]
+                <= _MAX_PARTIAL_BYTES
+            ):
+                raise ValueError(
+                    "A continuous, uniform-rate complete-record prefix could not be established."
+                )
+        _verify_digital_ranges(path, layout, restricted)
+        raw, parser_warnings = _open_probe_reader(path, ext)
+        _verify_decoded_edf(raw, layout, entire=not complete)
+        if not complete and compute_sha256(path) != digest:
+            raise ValueError(
+                "The source changed during partial verification. Probe the current source again."
+            )
+        header_meta = _header_metadata(raw, parser_warnings if complete else [])
+        layout["validated_duration_s"] = layout["available_duration_s"]
+        status = "VALID" if complete else "RECOVERABLE_PARTIAL"
+        if not complete:
+            layout["missing_interval_s"] = [
+                layout["available_duration_s"],
+                layout["declared_duration_s"],
+            ]
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        EOFError,
+        IndexError,
+        AssertionError,
+    ) as exc:
+        reason = f"{reason} {exc}".strip()
+    layout["status"] = status
+    response = {
+        **header_meta,
+        "supported": status == "VALID",
+        "format": detected,
+        "requires_mapping": False,
+        "source_integrity": layout,
+    }
+    if digest:
+        response.update(
+            sha256=digest, size_bytes=layout["header_bytes"] + layout["payload_bytes"]
+        )
+    if not response["supported"]:
+        remediation = (
+            "Review the available data for a separate partial export or choose a verified recording."
+            if status == "RECOVERABLE_PARTIAL"
+            else "Choose a verified recording export with the correct file extension."
+        )
+        response.update(error_code=code, message=reason, remediation=remediation)
+    return response
 
 
 def probe_recording(source_path: Path) -> dict[str, Any]:
@@ -141,6 +399,8 @@ def probe_recording(source_path: Path) -> dict[str, Any]:
         }
 
     ext = path.suffix.lower()
+    if ext in {".edf", ".bdf"}:
+        return _probe_edf(path)
     if ext in NATIVE_MNE_EXTENSIONS:
         companions: list[str] = []
         if ext == ".vhdr":
@@ -159,12 +419,11 @@ def probe_recording(source_path: Path) -> dict[str, Any]:
                 "remediation": "Keep .vhdr, .eeg, and .vmrk files in the same directory.",
             }
         try:
-            integrity = edf_layout(path) if ext in {".edf", ".bdf"} else {}
-            header_meta = _probe_native_header(path, ext)
-        except RecordCountMismatch as exc:
+            header_meta = _header_metadata(*_open_probe_reader(path, ext))
+        except ImportValidationError as exc:
             return {"supported": False, "format": ext[1:], "requires_mapping": False,
-                    "error_code": "CORRUPT_SOURCE", "message": str(exc),
-                    "remediation": "Obtain a verified recording export. The original bytes were preserved."}
+                    "error_code": exc.code, "message": exc.message, "remediation": exc.remediation,
+                    "source_integrity": exc.integrity}
         except (OSError, ValueError, RuntimeError, EOFError) as exc:
             return {
                 "supported": False,
@@ -181,7 +440,6 @@ def probe_recording(source_path: Path) -> dict[str, Any]:
             "missing_companions": companions,
             "size_bytes": path.stat().st_size,
             "sha256": compute_sha256(path),
-            "source_integrity": integrity,
             **header_meta,
         }
 
@@ -311,9 +569,19 @@ def _load_native_raw(path: Path, ext: str, preload: bool = True) -> mne.io.BaseR
     prev_level = mne.set_log_level("CRITICAL", return_old_level=True)
     try:
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-            return loader(path, preload=preload, verbose="CRITICAL")
+            raw = loader(path, preload=preload, verbose="CRITICAL")
+        reject_partial_export(raw)
+        return raw
     finally:
         mne.set_log_level(prev_level)
+
+
+def reject_partial_export(raw: mne.io.BaseRaw) -> None:
+    if raw.info.get("description") == _PARTIAL_DESCRIPTION:
+        raise ImportValidationError(
+            "PARTIAL_REVIEW_ONLY", "This FIF is an incomplete-source review export.",
+            "Choose a complete recording for standard analysis.", {"status": "CORRUPT_UNSUPPORTED"},
+        )
 
 
 def _build_raw_from_tabular(path: Path, mapping: dict[str, Any] | None) -> mne.io.RawArray:
@@ -374,6 +642,79 @@ def _build_raw_from_tabular(path: Path, mapping: dict[str, Any] | None) -> mne.i
     return mne.io.RawArray(data_volts, info, verbose=False)
 
 
+def require_supported_recording(source: Path) -> dict[str, Any]:
+    probe = probe_recording(source)
+    if not probe.get("supported"):
+        raise ImportValidationError(
+            str(probe.get("error_code", "UNSUPPORTED_FORMAT")),
+            str(probe.get("message", "Unsupported file format.")),
+            str(probe.get("remediation", "")),
+            probe.get("source_integrity"),
+        )
+    return probe
+
+
+def save_partial_recording(
+    source: Path, workspace: Path, expected_sha256: str, reviewer: str
+) -> dict:
+    """Export the verified prefix for review outside the registered analysis workflow."""
+    reviewer = reviewer.strip()
+    if not 1 <= len(reviewer) <= 100 or not expected_sha256:
+        raise ImportValidationError(
+            "REVIEW_REQUIRED", "Provide the reviewer's name and the probed SHA-256."
+        )
+    if source.suffix.lower() not in {".edf", ".bdf"}:
+        raise ImportValidationError(
+            "PARTIAL_UNAVAILABLE", "Partial export requires an eligible EDF/BDF source."
+        )
+    probe = probe_recording(source)
+    layout = probe.get("source_integrity", {})
+    if (
+        layout.get("status") != "RECOVERABLE_PARTIAL"
+        or probe.get("sha256") != expected_sha256
+    ):
+        raise ImportValidationError(
+            "PARTIAL_UNAVAILABLE",
+            "The source is ineligible or has changed. Probe it again.",
+        )
+    raw, _ = _open_probe_reader(source, source.suffix.lower())
+    raw.info["description"] = _PARTIAL_DESCRIPTION
+    root = workspace / "partial"
+    root.mkdir(parents=True, exist_ok=True)
+    folder = root / ("partial-" + uuid.uuid4().hex)
+    with TemporaryDirectory(prefix=".review-", dir=root) as temporary:
+        stage = Path(temporary) / "export"
+        stage.mkdir()
+        output = stage / "partial_raw.fif"
+        raw.save(output, fmt="double", verbose=False)
+        if compute_sha256(source) != expected_sha256:
+            raise ImportValidationError(
+                "CHECKSUM_MISMATCH", "The original changed during partial export."
+            )
+        manifest = {
+            "schema_version": 1,
+            "incomplete": True,
+            "canonical": False,
+            "reviewer": reviewer,
+            "reviewed_at_utc": datetime.now(UTC).isoformat(),
+            "source_path": str(source),
+            "source_sha256": expected_sha256,
+            "source_integrity": layout,
+            "included_interval_s": [0, layout["validated_duration_s"]],
+            "missing_interval_s": layout["missing_interval_s"],
+            "excluded_trailing_bytes": layout["trailing_bytes"],
+            "sample_count": int(raw.n_times),
+            "sampling_rate_hz": raw.info["sfreq"],
+            "artifact": output.name,
+            "artifact_sha256": compute_sha256(output),
+        }
+        (stage / "review.json").write_text(
+            json.dumps(manifest, indent=2, allow_nan=False), encoding="utf-8"
+        )
+        stage.rename(folder)
+    return {**manifest, "folder": str(folder), "fif_path": str(folder / output.name)}
+
+
 def import_recording(
     source_path: Path,
     workspace_dir: Path,
@@ -385,13 +726,7 @@ def import_recording(
 ) -> dict[str, Any]:
     """Validate, copy raw read-only bytes into workspace, and write canonical SI-Volt FIF."""
     src = Path(source_path)
-    probe = probe_recording(src)
-    if not probe.get("supported"):
-        raise ImportValidationError(
-            str(probe.get("error_code", "UNSUPPORTED_FORMAT")),
-            str(probe.get("message", "Unsupported file format.")),
-            str(probe.get("remediation", "")),
-        )
+    probe = require_supported_recording(src)
 
     ext = src.suffix.lower()
     import warnings
@@ -403,6 +738,8 @@ def import_recording(
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             raw = _load_native_raw(src, ext)
+        if ext in {".edf", ".bdf"}:
+            _verify_decoded_edf(raw, probe["source_integrity"], entire=True)
         parser_warnings = sorted(set(parser_warnings) | {str(w.message) for w in caught})
 
     rec_id = recording_id or str(uuid.uuid4())

@@ -79,6 +79,16 @@ export interface ProbeResult {
   remediation?: string;
   recording_files?: Array<{ path: string; relative_entry: string; format: string }>;
   parser_warnings?: string[];
+  source_integrity?: {
+    status: 'VALID' | 'RECOVERABLE_PARTIAL' | 'CORRUPT_UNSUPPORTED';
+    declared_duration_s?: number | null;
+    available_duration_s?: number;
+    validated_duration_s?: number | null;
+    missing_interval_s?: [number, number];
+    declared_records?: number;
+    records?: number;
+    trailing_bytes?: number;
+  } | null;
 }
 
 export interface PreprocessingOutcome {

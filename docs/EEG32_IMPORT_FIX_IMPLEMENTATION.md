@@ -1,0 +1,11 @@
+# EEG32 import implementation
+
+`python/eeg_worker/importer.py` identifies EDF/BDF from magic bytes, checks fixed and per-signal header fields, calculates complete record boundaries, and validates code ranges where the declared calibration restricts the encoding. The same MNE reader checks duration and finite decoded samples. A legitimate `-1` count with only whole records can import. A definite header shortfall can expose a partial review only after the continuous uniform-rate prefix has been decoded and checked. Header errors, mismatching extensions, unsupported timing, invalid samples and unverified layouts fail closed.
+
+`save-partial-recording` runs through the existing Tauri sidecar and requires a reviewer and SHA-256 from a fresh probe. It saves double-precision FIF and a review manifest into `data/partial/`. The manifest preserves source and output checksums, available and declared-tail intervals, excluded bytes, and review time. The file carries an incomplete marker and stays outside SQLite and the canonical recording tree. The marker blocks canonical re-import and direct preprocessing. Originals are read-only from the recovery flow. An incomplete source never silently becomes a complete one.
+
+`python/eeg_worker/batch.py` applies the same admission decision to selected recordings, alternate comparisons and checkpoint reuse. Outcome rows include integrity metadata for failed slots. Canonical output and participant analysis are published only for eligible inputs. QEEG retains its strict source gate.
+
+The machine-readable verdict is `source_integrity.status`. The count-mismatch `CORRUPT_SOURCE` code is retained for clients that already use it to block standard import. A reviewed export does not modify the original header. Byte checks detect structural and declared-calibration violations. A modification that still encodes in-range samples requires a trusted reference checksum to detect.
+
+The import screen shows the detected format, original path, declared and validated durations, the absent interval, checksum and record counts. It offers retry, an alternative picker and a conditional review action. The UI uses the existing black/red desktop tokens and locks conflicting operations during probe or save. The FigCraft design and rendered reference are under `design/`.
