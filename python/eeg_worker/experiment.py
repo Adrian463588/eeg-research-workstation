@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import mne
 
 from .batch_sources import BatchSources
-from .importer import _load_native_raw
+from .importer import _load_native_raw, inspect_edf_header_summary
 from .timeline import acquisition_tokens
 from .timeline_workbook import Workbook, present
 
@@ -27,11 +27,21 @@ def overview(paths, progress=None):
             if progress:
                 progress({"stage": "overview", "completed": index, "total": max(1, total),
                           "message": f"Reading recording headers {index + 1}/{len(groups)}"})
-            item = next((a for a in group["alternatives"] if a["path"].lower().endswith(".bdf")), group["alternatives"][0])
+            alternatives = group["alternatives"]
+            def _rank(opt):
+                status = opt.get("integrity_status")
+                tier = 2 if status == "VALID" else 1 if status == "RECOVERABLE_PARTIAL" else 0
+                avail = float(opt.get("available_duration_s") or 0.0)
+                return (tier, avail, 1 if opt["path"].lower().endswith(".bdf") else 0)
+            item = max(alternatives, key=_rank)
             row = {"recording_id": group["id"], "verified": False, "format": PurePosixPath(item["path"]).suffix.lower()}
             try:
                 with TemporaryDirectory(prefix="eeg-study-header-") as tmp:
                     path = source.materialize(item["ref"], Path(tmp))
+                    summary = inspect_edf_header_summary(path) if row["format"] in {".edf", ".bdf"} else None
+                    if summary and summary["integrity_status"] == "CORRUPT_UNSUPPORTED":
+                        row["integrity_status"] = "CORRUPT_UNSUPPORTED"
+                        raise ValueError(summary.get("reason") or "Corrupt or unsupported EDF/BDF header.")
                     raw = _load_native_raw(path, row["format"], preload=False)
                     try:
                         rate = float(raw.info["sfreq"])
@@ -40,6 +50,12 @@ def overview(paths, progress=None):
                             raise ValueError("No valid EEG channel or sample grid.")
                         row.update(verified=True, sfreq_hz=rate, samples=int(raw.n_times),
                                    duration_s=raw.n_times / rate, channels=channels)
+                        if summary:
+                            row["integrity_status"] = summary["integrity_status"]
+                            row["declared_duration_s"] = summary.get("declared_duration_s")
+                            row["available_duration_s"] = summary.get("available_duration_s")
+                            if summary.get("missing_interval_s"):
+                                row["missing_interval_s"] = summary["missing_interval_s"]
                     finally:
                         raw.close()
             except (ValueError, OSError, RuntimeError, KeyError) as error:

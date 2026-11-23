@@ -17,7 +17,7 @@ from scipy.spatial import QhullError
 
 from .batch import _exclusive
 from .batch_sources import BatchSources, local_path, signature_of
-from .importer import compute_sha256, edf_layout
+from .importer import RecordCountMismatch, compute_sha256, edf_layout, probe_recording
 from .qeeg_explorer import (
     compared_original,
     describe_channels,
@@ -92,7 +92,16 @@ def catalog(request):
     )
 
 
-def verify_original(record, file):
+def _approved_partial_metadata(record, approval=None):
+    source_integrity = record.get("source_integrity") or {}
+    if source_integrity.get("approved_partial"):
+        return source_integrity
+    if isinstance(approval, dict) and approval.get("approved_partial") and approval.get("source_sha256") == record.get("source_hash"):
+        return approval
+    return None
+
+
+def verify_original(record, file, *, approval=None):
     if compute_sha256(file) != record["source_hash"]:
         raise ValueError(
             "CORRUPT_SOURCE: Original EEG SHA-256 does not match the registered recording."
@@ -100,6 +109,19 @@ def verify_original(record, file):
     if file.suffix.lower() in {".edf", ".bdf"}:
         try:
             return edf_layout(file)
+        except RecordCountMismatch as exc:
+            meta = _approved_partial_metadata(record, approval)
+            if meta is not None:
+                checked = probe_recording(file)
+                si = checked.get("source_integrity") or {}
+                if si.get("status") == "RECOVERABLE_PARTIAL":
+                    return {
+                        **si,
+                        "incomplete": True,
+                        "approved_partial": True,
+                        "reviewer": meta.get("reviewer"),
+                    }
+            raise ValueError(f"CORRUPT_SOURCE: {exc}") from exc
         except ValueError as exc:
             raise ValueError(f"CORRUPT_SOURCE: {exc}") from exc
     return {}
@@ -125,6 +147,20 @@ def original_file(record, paths):
 def input_files(record, paths, header_only=False):
     rec = record["recording_id"]
     integrity = record.get("source_integrity")
+    approval = None
+    if paths:
+        base = resolve_below(paths["batch"], record["folder"])
+        if "partial_import_review.json" in (record.get("artifacts") or {}):
+            approval = read_json(
+                ResearchWorkspace.verified(paths["batch"], record, "partial_import_review.json")
+            )
+    else:
+        epochs_path = Path(record["epochs_path"])
+        base = epochs_path.parent.resolve(strict=True)
+        for cand in (base / "partial_import_review.json", base.parent / "partial_import_review.json"):
+            if cand.is_file():
+                approval = read_json(cand)
+                break
     legacy_batch = (
         paths
         and integrity is None
@@ -132,10 +168,10 @@ def input_files(record, paths, header_only=False):
     )
     if record.get("raw_source") or (legacy_batch and not header_only):
         with original_file(record, paths) as original:
-            integrity = verify_original(record, original) if original else None
+            integrity = verify_original(record, original, approval=approval) if original else None
+    if integrity is None and isinstance(approval, dict) and approval.get("approved_partial"):
+        integrity = {**approval, "incomplete": True, "approved_partial": True}
     if paths:
-        base = resolve_below(paths["batch"], record["folder"])
-
         def verified(name):
             if not header_only:
                 return ResearchWorkspace.verified(paths["batch"], record, name)
@@ -149,8 +185,6 @@ def input_files(record, paths, header_only=False):
         )
         mode = "cleaned_continuous_fif"
     else:
-        epochs_path = Path(record["epochs_path"])
-        base = epochs_path.parent.resolve(strict=True)
         manifest_file = resolve_below(base, "preprocessing_manifest.json")
         mode = (
             "cleaned_continuous_fif"
@@ -590,6 +624,7 @@ def analyze(record, opened, timeline, selection, settings, role, *, raw=None):
             "identity": identity,
             "input_type": mode,
             "source_sha256": record["source_hash"],
+            "source_integrity": hashes.get("source_integrity"),
             "processing_run_id": record["processing_run_id"],
             "input_hashes": hashes,
             "batch_config_sha256": record.get("batch_config_sha256"),
@@ -755,6 +790,16 @@ def publish(folder, results, settings, digest, pair_review, movie=None):
             "settings": settings,
             "interpolation": INTERPOLATION,
             "inputs": [r["evidence"] for r in results],
+            "incomplete_source": any(
+                bool(
+                    (
+                        r["evidence"].get("source_integrity")
+                        or (r["evidence"].get("input_hashes") or {}).get("source_integrity")
+                        or {}
+                    ).get("incomplete")
+                )
+                for r in results
+            ),
             "software_versions": SOFTWARE,
             "normative": NORMATIVE,
             "panels": panels,

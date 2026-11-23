@@ -113,6 +113,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_imp.add_argument("--protocol-name", default="resting_or_stress")
     p_imp.add_argument("--recording-id", default=None)
     p_imp.add_argument("--mapping-json", default=None)
+    p_imp.add_argument("--allow-partial", action="store_true")
+    p_imp.add_argument("--partial-reviewer", default="")
+    p_imp.add_argument("--expected-sha256", default="")
 
     p_win = sub.add_parser("window")
     p_win.add_argument("--fif", required=True)
@@ -269,6 +272,9 @@ def main(argv: list[str] | None = None) -> int:
                 recording_id=args.recording_id,
                 consent_ref=args.consent_ref,
                 protocol_name=args.protocol_name,
+                allow_partial=bool(args.allow_partial),
+                partial_reviewer=args.partial_reviewer,
+                expected_sha256=args.expected_sha256,
             )
             _emit_progress({"event": "progress", "stage": "import", "completed": 2, "total": 2, "message": "Writing immutable canonical FIF"})
             return _emit_ok(res)

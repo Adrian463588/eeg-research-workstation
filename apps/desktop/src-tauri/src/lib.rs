@@ -970,6 +970,9 @@ async fn import_recording(
     consent_ref: Option<String>,
     protocol_name: Option<String>,
     mapping_json: Option<String>,
+    allow_partial: Option<bool>,
+    partial_reviewer: Option<String>,
+    expected_sha256: Option<String>,
 ) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let root = workspace_root();
@@ -997,6 +1000,15 @@ async fn import_recording(
             args.push("--mapping-json".into());
             args.push(m);
         }
+        if allow_partial == Some(true) {
+            args.push("--allow-partial".into());
+            if let Some(reviewer) = partial_reviewer {
+                args.push(format!("--partial-reviewer={reviewer}"));
+            }
+            if let Some(sha) = expected_sha256 {
+                args.push(format!("--expected-sha256={sha}"));
+            }
+        }
         let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
         let val = make_runner(&root)
             .run_subcommand(&arg_refs)
@@ -1022,6 +1034,9 @@ async fn create_and_import_sample() -> Result<Value, String> {
         "sub-sample-014".into(),
         Some("IRB-DEMO-2026".into()),
         Some("Synthetic Alpha Sample (Demo Mode)".into()),
+        None,
+        None,
+        None,
         None,
     )
     .await

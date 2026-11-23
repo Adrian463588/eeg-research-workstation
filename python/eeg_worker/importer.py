@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 _EDF_SIGNATURES = {b"0       ": "edf", b"\xffBIOSEMI": "bdf"}
 _PARTIAL_DESCRIPTION = "EEG_WORKSTATION_INCOMPLETE_SOURCE_REVIEW_ONLY"
+_APPROVED_PARTIAL_DESCRIPTION = "EEG_WORKSTATION_APPROVED_PARTIAL_RECORDING"
 _MAX_PARTIAL_BYTES = 256 * 1024**2
 
 
@@ -185,6 +186,51 @@ def edf_layout(path: Path) -> dict[str, Any]:
     if not _complete_layout(layout):
         raise RecordCountMismatch(_count_issue(layout))
     return layout
+
+
+def inspect_edf_header_summary(path: Path) -> dict[str, Any]:
+    """Classify EDF/BDF header and complete-record boundaries without decoding signal samples."""
+    ext = path.suffix.lower()
+    try:
+        layout, _ = _inspect_edf_layout(path)
+    except (OSError, ValueError, RuntimeError, EOFError, IndexError) as exc:
+        return {
+            "integrity_status": "CORRUPT_UNSUPPORTED",
+            "format": ext.lstrip(".") or "unknown",
+            "reason": str(exc),
+        }
+    if ext != f".{layout['format']}":
+        return {
+            **layout,
+            "integrity_status": "CORRUPT_UNSUPPORTED",
+            "reason": f"The binary signature is {layout['format'].upper()}, but its filename ends with {ext}.",
+        }
+    if not layout["continuous"]:
+        return {
+            **layout,
+            "integrity_status": "CORRUPT_UNSUPPORTED",
+            "reason": "Discontinuous EDF+D/BDF+D timing is unsupported.",
+        }
+    if _complete_layout(layout):
+        return {**layout, "integrity_status": "VALID", "reason": None}
+    reason = _count_issue(layout)
+    if (
+        0 < layout["records"] < layout["declared_records"]
+        and not layout["has_annotations"]
+        and len(layout["sample_rates_hz"]) == 1
+        and layout["header_bytes"] + layout["payload_bytes"] <= _MAX_PARTIAL_BYTES
+    ):
+        return {
+            **layout,
+            "integrity_status": "RECOVERABLE_PARTIAL",
+            "missing_interval_s": [layout["available_duration_s"], layout["declared_duration_s"]],
+            "reason": reason,
+        }
+    return {
+        **layout,
+        "integrity_status": "CORRUPT_UNSUPPORTED",
+        "reason": f"{reason} A continuous, uniform-rate complete-record prefix could not be established.",
+    }
 
 
 def _open_probe_reader(path: Path, ext: str):
@@ -642,9 +688,51 @@ def _build_raw_from_tabular(path: Path, mapping: dict[str, Any] | None) -> mne.i
     return mne.io.RawArray(data_volts, info, verbose=False)
 
 
-def require_supported_recording(source: Path) -> dict[str, Any]:
+def require_supported_recording(
+    source: Path,
+    *,
+    allow_partial: bool = False,
+    partial_reviewer: str = "",
+    expected_sha256: str = "",
+) -> dict[str, Any]:
     probe = probe_recording(source)
+    if expected_sha256 and probe.get("sha256") and probe.get("sha256") != expected_sha256:
+        raise ImportValidationError(
+            "CHECKSUM_MISMATCH",
+            "The source changed since probing. Probe the file again.",
+            "Click Retry Validation before importing.",
+            probe.get("source_integrity"),
+        )
     if not probe.get("supported"):
+        integrity = probe.get("source_integrity") or {}
+        if allow_partial and integrity.get("status") == "RECOVERABLE_PARTIAL":
+            reviewer = partial_reviewer.strip()
+            if not 1 <= len(reviewer) <= 100:
+                raise ImportValidationError(
+                    "REVIEW_REQUIRED",
+                    "Provide a researcher reviewer name (1–100 characters) to approve partial EDF/BDF import.",
+                    "Enter the reviewer name and approve partial import.",
+                    integrity,
+                )
+            enriched = {
+                **integrity,
+                "incomplete": True,
+                "approved_partial": True,
+                "reviewer": reviewer,
+            }
+            warnings = list(probe.get("parser_warnings") or [])
+            warnings.append(
+                f"Approved partial import ({reviewer}): verified {integrity.get('available_duration_s')} s "
+                f"of {integrity.get('declared_duration_s')} s declared; missing interval "
+                f"{(integrity.get('missing_interval_s') or ['?', '?'])[0]}–"
+                f"{(integrity.get('missing_interval_s') or ['?', '?'])[1]} s."
+            )
+            return {
+                **probe,
+                "supported": True,
+                "parser_warnings": warnings,
+                "source_integrity": enriched,
+            }
         raise ImportValidationError(
             str(probe.get("error_code", "UNSUPPORTED_FORMAT")),
             str(probe.get("message", "Unsupported file format.")),
@@ -723,15 +811,25 @@ def import_recording(
     recording_id: str | None = None,
     consent_ref: str = "",
     protocol_name: str = "resting_or_stress",
+    allow_partial: bool = False,
+    partial_reviewer: str = "",
+    expected_sha256: str = "",
 ) -> dict[str, Any]:
     """Validate, copy raw read-only bytes into workspace, and write canonical SI-Volt FIF."""
     src = Path(source_path)
-    probe = require_supported_recording(src)
+    probe = require_supported_recording(
+        src,
+        allow_partial=allow_partial,
+        partial_reviewer=partial_reviewer,
+        expected_sha256=expected_sha256,
+    )
 
     ext = src.suffix.lower()
     import warnings
 
     parser_warnings: list[str] = list(probe.get("parser_warnings") or [])
+    integrity = probe.get("source_integrity") or {}
+    approved_partial = bool(integrity.get("approved_partial"))
     if ext in TABULAR_EXTENSIONS:
         raw = _build_raw_from_tabular(src, csv_mapping)
     else:
@@ -739,7 +837,7 @@ def import_recording(
             warnings.simplefilter("always")
             raw = _load_native_raw(src, ext)
         if ext in {".edf", ".bdf"}:
-            _verify_decoded_edf(raw, probe["source_integrity"], entire=True)
+            _verify_decoded_edf(raw, integrity, entire=True)
         parser_warnings = sorted(set(parser_warnings) | {str(w.message) for w in caught})
 
     rec_id = recording_id or str(uuid.uuid4())
@@ -760,8 +858,32 @@ def import_recording(
     except OSError:
         pass
 
+    if approved_partial:
+        raw.info["description"] = _APPROVED_PARTIAL_DESCRIPTION
+
     canonical_raw_path = proc_dest_dir / "canonical_raw.fif"
     raw.save(canonical_raw_path, overwrite=True, verbose=False)
+
+    if approved_partial:
+        review_manifest = {
+            "schema_version": 1,
+            "incomplete": True,
+            "approved_partial": True,
+            "reviewer": integrity["reviewer"],
+            "reviewed_at_utc": datetime.now(UTC).isoformat(),
+            "source_path": str(src),
+            "source_sha256": src_sha256,
+            "source_integrity": integrity,
+            "included_interval_s": [0, integrity.get("validated_duration_s")],
+            "missing_interval_s": integrity.get("missing_interval_s"),
+            "excluded_trailing_bytes": integrity.get("trailing_bytes", 0),
+            "sample_count": int(raw.n_times),
+            "sampling_rate_hz": float(raw.info["sfreq"]),
+            "canonical_raw_sha256": compute_sha256(canonical_raw_path),
+        }
+        (proc_dest_dir / "partial_import_review.json").write_text(
+            json.dumps(review_manifest, indent=2, allow_nan=False), encoding="utf-8"
+        )
 
     ch_types = raw.get_channel_types()
     channels = [

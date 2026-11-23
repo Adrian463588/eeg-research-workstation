@@ -4,26 +4,26 @@ The acceptance and evidence matrix is maintained in [the feature verification](.
 
 | Status | Checklist item | Evidence |
 | --- | --- | --- |
-| PASS | Existing import and batch code inspected | React and Tauri probe, Python source gate, archive member materialization, historical commit `cdb9a8b` |
-| PASS | Original count failure reproduced | Real BDF and EDF each declare 743 records and contain 673 with zero trailing bytes |
-| PASS | Actual BDF header, payload and calibration inspected | Binary audit and boundary-calibration parity recorded in `old-audit.json` |
-| PASS | Available original-to-staging hashes checked | Two old EDF copies match the loose EDF; the BDF probe failed before staging. The complete fixture also retains an exact raw copy. |
-| PASS | `POST KONTROL.rar` extraction and integrity classification | 85 entries, 30 logical recordings, 60 recoverable alternatives; RAR and ZIP payload digests agree |
-| BLOCKED | Canonical import of the supplied study archive | 30 partial selected recordings and zero complete participants in the current rerun |
-| PASS | Single and batch contracts reconciled | Canonical gate shared by execution, alternate checks and batch resume |
-| PASS | Count-mismatch regression resolved | Explicit partial eligibility and successful export of 134,600 sampled values per channel for the reported BDF |
-| PASS | Truncated and corrupt data guarded | Input-approval SHA, bounded prefix verification, separate marked FIF and re-import rejection |
-| PASS | Valid EDF and BDF admitted | Canonical 32-channel fixtures at 200 Hz; both preserve raw bytes and sample counts |
-| PASS | Valid ZIP, RAR and extracted folder processed | Controlled mixed batches publish the valid input and report the partial case |
-| PASS | Calibration and sample count preserved | Independent physical-value audit, decoded FIF sample parity and explicit digital-range tests |
-| PASS | No silent source mutation | Original SHA matched before and after partial export; output FIF and its manifest have separate identities |
-| PASS | Preprocessing and QEEG regressions | 94 tests passed in the final Python run |
-| PASS | Scientific fixtures and outputs distinguished | Generated signals used for automated QA; private source audits use measured local recordings |
-| PASS | Four required Markdown reports | All four `docs/EEG32_IMPORT_*.md` reports are present |
-| PASS | Actionable import screen | The native source card displays verified durations, SHA and review controls. The disabled canonical action was tested. |
-| PASS | Native Windows Tauri end-to-end | Five final checks passed, including a real-source probe, guarded partial export, valid EDF/BDF and RAR output. |
-| PASS | Latest Windows executable verified | Local packaged executable launched with bundled Python and passed the same import checks. See the executable hash in the test evidence. |
-| NOT RUN | NSIS on a clean Windows host | The packaged portable build was executed on the available Windows host. |
+| PASS | Existing import and batch code inspected | React (`ImportOverviewScreens.tsx`, `BatchStepPanels.tsx`, `BatchScreen.tsx`), Rust Tauri IPC (`lib.rs`), Python (`importer.py`, `batch_sources.py`, `experiment.py`, `batch.py`, `qeeg.py`), and `cdb9a8b`/`0ec63a4` |
+| PASS | Original count failure reproduced | Real BDF and EDF declare 743 records and contain 673 complete records with zero trailing bytes |
+| PASS | Actual BDF header, payload and calibration inspected | 288 EDF/BDF files across 4 local folders audited (`287 RECOVERABLE_PARTIAL`, `1 CORRUPT_UNSUPPORTED` 256-byte header-only `.edf`, plus two severe truncations at 29.2% and 18.8%) |
+| PASS | Available original-to-staging hashes checked | `POST KONTROL.rar` and extracted loose copies share 60/60 exact EEG payload SHA-256 digests |
+| PASS | `POST KONTROL.rar` extraction and integrity classification | 30 logical recordings / 60 recoverable partial alternatives; verified subset processes cleanly with explicit researcher approval |
+| PASS | Approved partial ingestion of supplied study folders and RAR | Default strict gate rejects unapproved partials; Single approved partial BDF (`673 s`) and approved Batch subsets (`POST EKSPERIMEN_RUANG A`, `POST KONTROL`, `POST KONTROL.rar`) succeed with `incomplete_source: true` while isolating `CORRUPT_UNSUPPORTED` |
+| PASS | Single and batch contracts reconciled | Both Single (`allow_partial` + reviewer + SHA-256) and Batch (`partial_review`) enforce complete-record prefixes, `partial_import_review.json`, and QEEG verified-interval bounds |
+| PASS | Count-mismatch regression resolved | Explicit researcher approval unlocks end-to-end Single & Batch QEEG processing (`134,600` samples/ch for `673 s` BDF) without auto-admitting unreviewed files |
+| PASS | Truncated and corrupt data guarded | `CORRUPT_UNSUPPORTED` (256-byte header-only, bad signature/calibration) rejected even when `allow_partial=True`; QEEG intervals reaching unrecorded tail rejected |
+| PASS | Valid EDF and BDF admitted | Canonical 32-channel fixtures at 200 Hz preserve exact raw bytes and sample counts across Single and Batch |
+| PASS | Valid ZIP, RAR and extracted folder processed | Controlled and real multi-container batches handle mixed valid, approved-partial, skipped, and corrupt items with fault isolation |
+| PASS | Calibration and sample count preserved | Independent calibration parity, MNE decoded sample parity, and raw-copy immutability confirmed across unit and native checks |
+| PASS | No silent source mutation | Original source SHA-256 unchanged across Single, Batch, and QEEG runs |
+| PASS | Preprocessing and QEEG regressions | `ruff` clean and `99/99` pytest tests passed (`test_eeg32_import_integrity.py` `13/13`) |
+| PASS | Scientific fixtures and outputs distinguished | Generated signals used for CI/automated QA; real study corpus audited locally in gitignored `data/qa-eeg32-import/` without committing PII/EEG |
+| PASS | Four required Markdown reports | All four `docs/EEG32_IMPORT_*.md` reports updated with verified evidence |
+| PASS | Actionable import and batch screens | Single UI offers **`Import Verified Partial Prefix`** + **`Save Partial Recording`**; Batch Step 3/5 displays partial durations/`CORRUPT` badges, skips corrupt items in bulk resolve, and enforces Partial Review sign-off |
+| PASS | Native Windows Tauri end-to-end | All 7 native Tauri/WebView2 checks passed (`native-zqNYrq/native-proof.json`), including Single approved partial preprocessing and RAR approved partial batch |
+| PASS | Latest Windows executable verified | Rebuilt `v0.8.0` portable exe (`1c8b3a5c97bb1103822bf1530da2c57ef251d806fe7956cda309bacefd94b339`) and NSIS/ZIP verified & archived under `target/22_20261123_v0.8.0_eeg32-partial-workflow/release/bundle/` |
+| NOT RUN | NSIS on a clean Windows host | Executed the packaged portable `v0.8.0` runtime natively; separate clean-VM NSIS GUI install was not run |
 
 Partial recovery is bounded to continuous, uniform-rate sources without annotation tracks and up to 256 MiB. The recorded count discrepancy cannot establish why the acquisition or export omitted the declared tail. Calibration and record checks can detect measurable inconsistencies. Detecting changed bytes that still encode valid in-range samples requires a trusted reference digest.
 

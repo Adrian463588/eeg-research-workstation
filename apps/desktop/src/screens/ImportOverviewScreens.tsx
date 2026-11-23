@@ -300,6 +300,36 @@ export function ImportScreen(props: {
     }
   }
 
+  async function handleImportPartial() {
+    if (!recoverable || !probe?.sha256 || !partialApproved || !partialReviewer.trim() || busy || inFlightRef.current) return;
+    inFlightRef.current = true;
+    setImportError('');
+    setImporting(true);
+    try {
+      const payload = await importRecording({
+        sourcePath: sourcePath.trim(),
+        participantId: csvDraft.participantId.trim() || 'sub-001',
+        consentRef: csvDraft.consentRef.trim(),
+        allowPartial: true,
+        partialReviewer: partialReviewer.trim(),
+        expectedSha256: probe.sha256,
+      });
+      const imported = buildSessionFromBackendPayload(payload, readOnlyCopy);
+      pushToast({
+        tone: 'info',
+        title: 'Approved partial prefix imported (incomplete source)',
+        detail: `${imported.fileName} · ${integrity?.validated_duration_s ?? imported.durationS} s verified of ${integrity?.declared_duration_s ?? '?'} s declared`,
+      });
+      props.onImportComplete(imported);
+      props.onNavigate('overview');
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setImporting(false);
+      inFlightRef.current = false;
+    }
+  }
+
   async function handleValidateAndImport() {
     if (isBlocked || inFlightRef.current) return;
     inFlightRef.current = true;
@@ -433,10 +463,11 @@ export function ImportScreen(props: {
           {recoverable && !partialReview && <ActionButton disabled={busy} onClick={() => setPartialReview(true)}>Review Partial Import</ActionButton>}
         </div>}
         {partialReview && recoverable && <div className="mt-3 grid gap-2 border-t border-[#30333C] pt-3 text-sm">
-          <p>The verified samples will be saved as a separate incomplete FIF and review manifest. Standard analysis requires a complete recording.</p>
-          <label className="grid max-w-sm gap-1">Researcher name<input className="min-h-11 rounded-lg border border-[#434754] bg-[#202229] px-3 focus-visible:outline-[#F25F63]" maxLength={100} value={partialReviewer} disabled={partialSaving} onChange={(event) => setPartialReviewer(event.target.value)} /></label>
-          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={partialApproved} disabled={partialSaving} onChange={(event) => setPartialApproved(event.target.checked)} /> I approve saving only the verified available samples.</label>
+          <p>Approve importing only the verified complete prefix ({integrity.validated_duration_s ?? '?'} s of {integrity.declared_duration_s ?? '?'} s declared) into the research workspace, or save a separate standalone FIF.</p>
+          <label className="grid max-w-sm gap-1">Researcher name<input className="min-h-11 rounded-lg border border-[#434754] bg-[#202229] px-3 focus-visible:outline-[#F25F63]" maxLength={100} value={partialReviewer} disabled={partialSaving || importing} onChange={(event) => setPartialReviewer(event.target.value)} /></label>
+          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={partialApproved} disabled={partialSaving || importing} onChange={(event) => setPartialApproved(event.target.checked)} /> I approve saving only the verified available samples.</label>
           <div className="flex flex-wrap gap-2">
+            <ActionButton variant="primary" disabled={busy || !partialApproved || !partialReviewer.trim()} loading={importing} loadingLabel="Importing verified prefix…" onClick={() => void handleImportPartial()}>Import Verified Partial Prefix</ActionButton>
             <ActionButton disabled={busy || !partialApproved || !partialReviewer.trim()} onClick={() => void handleSavePartial()}>{partialSaving ? 'Verifying and saving…' : 'Save Partial Recording'}</ActionButton>
             <ActionButton disabled={busy} onClick={() => { setPartialReview(false); setPartialApproved(false); }}>Cancel review</ActionButton>
           </div>

@@ -23,8 +23,10 @@ import {
 import { PanelCard } from '../WorkstationPrimitives';
 import {
   folderKey,
+  formatAlternativeLabel,
   getRowStatus,
   isIncompleteGroupVisit,
+  isPartialSelectionRow,
   isValidPseudonym,
   type BatchBlocker,
   type BatchRecordSummary,
@@ -754,11 +756,14 @@ export function BatchMappingTableStep({
                   const status = getRowStatus(row, sRec);
                   const badId = !row.excluded && !isValidPseudonym(row.participant);
                   const badPair = isIncompleteGroupVisit(row);
+                  const isPartialRow = isPartialSelectionRow(row, sRec);
                   const isChecked = selectedIds.has(row.id);
 
                   const badgeCls =
                     status.kind === 'ready'
-                      ? 'border-[#45B692]/40 bg-[#182B26] text-[#45B692]'
+                      ? isPartialRow
+                        ? 'border-[#E0AF5A]/45 bg-[#2E2618] text-[#E0AF5A]'
+                        : 'border-[#45B692]/40 bg-[#182B26] text-[#45B692]'
                       : status.kind === 'unresolved'
                         ? 'border-[#E0AF5A]/45 bg-[#2E2618] text-[#E0AF5A]'
                         : status.kind === 'invalid'
@@ -819,7 +824,7 @@ export function BatchMappingTableStep({
                             <option value="">Choose one source</option>
                             {row.alternatives.map((entry) => (
                               <option key={entry.ref} value={entry.ref}>
-                                {entry.path}
+                                {formatAlternativeLabel(entry)}
                               </option>
                             ))}
                           </select>
@@ -1250,6 +1255,10 @@ export function BatchReviewStartStep({
   overlap,
   labels,
   approved,
+  partialCount,
+  isArchiveSource,
+  partialApproved,
+  partialReviewer,
   busy,
   working,
   measuringStudy,
@@ -1257,6 +1266,8 @@ export function BatchReviewStartStep({
   blockers,
   preApprovalBlockers,
   onToggleApproved,
+  onTogglePartialApproved,
+  onChangePartialReviewer,
   onResolveBlocker,
   onBack,
   onStart,
@@ -1270,6 +1281,10 @@ export function BatchReviewStartStep({
   overlap: string;
   labels: string;
   approved: boolean;
+  partialCount: number;
+  isArchiveSource: boolean;
+  partialApproved: boolean;
+  partialReviewer: string;
   busy: boolean;
   working: boolean;
   measuringStudy: boolean;
@@ -1277,6 +1292,8 @@ export function BatchReviewStartStep({
   blockers: BatchBlocker[];
   preApprovalBlockers: BatchBlocker[];
   onToggleApproved: (val: boolean) => void;
+  onTogglePartialApproved: (val: boolean) => void;
+  onChangePartialReviewer: (val: string) => void;
   onResolveBlocker: (b: BatchBlocker) => void;
   onBack: () => void;
   onStart: () => void;
@@ -1344,6 +1361,48 @@ export function BatchReviewStartStep({
                 </li>
               ))}
             </ul>
+          </div>
+        )}
+
+        {(partialCount > 0 || isArchiveSource) && (
+          <div className="space-y-2.5 rounded-lg border border-[#E0AF5A]/50 bg-[#2E2618]/45 p-3.5 text-xs">
+            <p className="font-semibold text-[#E0AF5A]">
+              {partialCount > 0
+                ? `Partial EDF/BDF Source Review Required (${partialCount} selected recording(s))`
+                : 'Archive Partial Prefix Option'}
+            </p>
+            <p className="text-[#F5F5F6]">
+              {partialCount > 0
+                ? 'Selected headers declare more data records than present in payload. Approving processes only verified complete records, leaves original files unmodified, and marks outputs as incomplete sources.'
+                : 'If this ZIP/RAR archive contains incomplete Contec EDF/BDF recordings with clean record boundaries, approve verified partial prefixes below.'}
+            </p>
+            <label
+              htmlFor="batch-partial-approval-checkbox"
+              className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-[#30333C] bg-[#111216] px-3 py-2 text-sm text-[#F5F5F6]"
+            >
+              <input
+                id="batch-partial-approval-checkbox"
+                type="checkbox"
+                checked={partialApproved}
+                disabled={busy}
+                onChange={(e) => onTogglePartialApproved(e.target.checked)}
+              />
+              <span>Approve verified partial prefixes for incomplete EDF/BDF sources</span>
+            </label>
+            {(partialCount > 0 || partialApproved) && (
+              <label className="grid max-w-sm gap-1 text-sm text-[#F5F5F6]">
+                <span>Partial review researcher name</span>
+                <input
+                  id="batch-partial-reviewer"
+                  maxLength={100}
+                  disabled={busy}
+                  placeholder="Enter researcher name"
+                  value={partialReviewer}
+                  onChange={(e) => onChangePartialReviewer(e.target.value)}
+                  className={field}
+                />
+              </label>
+            )}
           </div>
         )}
 

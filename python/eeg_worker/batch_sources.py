@@ -17,7 +17,7 @@ from zipfile import ZipFile, ZipInfo
 
 import rarfile
 
-from .importer import compute_sha256
+from .importer import compute_sha256, inspect_edf_header_summary
 
 _ARCHIVES = {".zip", ".rar"}
 _RECORDINGS = {".edf", ".bdf", ".fif"}
@@ -169,10 +169,22 @@ class BatchSources:
         reviewed = []
         for index, ((source_index, folder, stem), options) in enumerate(sorted(groups.items()), 1):
             participant = mapping.setdefault((source_index, folder), f"sub-{len(mapping) + 1:04d}")
+            annotated = []
+            for entry in options:
+                item = dict(entry)
+                member = self.members[entry["ref"]][1]
+                if isinstance(member, Path) and member.suffix.lower() in {".edf", ".bdf"}:
+                    summary = inspect_edf_header_summary(member)
+                    item["integrity_status"] = summary["integrity_status"]
+                    item["declared_duration_s"] = summary.get("declared_duration_s")
+                    item["available_duration_s"] = summary.get("available_duration_s")
+                    if summary.get("reason"):
+                        item["integrity_reason"] = summary["reason"]
+                annotated.append(item)
             reviewed.append({"id": f"rec-{index:04d}", "folder": folder, "stem": stem,
                              "source_name": self.paths[source_index].name if len(self.paths) > 1 and not individuals else None,
-                             "participant": participant, "alternatives": options,
-                             "selected": options[0]["ref"] if len(options) == 1 else None})
+                             "participant": participant, "alternatives": annotated,
+                             "selected": annotated[0]["ref"] if len(annotated) == 1 else None})
         return {"sources": list(map(str, self.paths)), "signature": self.signature, "groups": reviewed,
                 "member_count": len(self.inventory), "expanded_bytes": self.total_bytes,
                 "ignored": dict(Counter(item["kind"] for item in self.inventory if item["kind"] != "recording"))}

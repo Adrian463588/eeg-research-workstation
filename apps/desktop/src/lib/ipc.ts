@@ -71,6 +71,9 @@ export async function importRecording(params: {
   consentRef?: string;
   protocolName?: string;
   mappingJson?: string;
+  allowPartial?: boolean;
+  partialReviewer?: string;
+  expectedSha256?: string;
 }): Promise<Record<string, unknown>> {
   return invokeBackend<Record<string, unknown>>('import_recording', params);
 }

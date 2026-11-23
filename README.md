@@ -367,7 +367,7 @@ cargo test --workspace
 powershell -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1 -BundlePython
 ```
 
-> Hasil build mencakup `*-win64-setup.exe`, `*-win64-offline-portable.zip`, dan `SHA256SUMS.txt` di `target\release\bundle\`. Lihat [panduan WebView2 offline](docs/setup/packaging-offline.md).
+> Hasil build mencakup `*-win64-setup.exe`, `*-win64-offline-portable.zip`, dan `SHA256SUMS.txt` di `target\release\bundle\`. Lihat [panduan WebView2 offline](docs/setup/packaging-offline.md) serta laporan integritas EDF/BDF (`VALID`, `RECOVERABLE_PARTIAL` berpersetujuan peneliti, dan blokir keras `CORRUPT_UNSUPPORTED`) pada [`docs/EEG32_IMPORT_FINAL_VERIFICATION.md`](docs/EEG32_IMPORT_FINAL_VERIFICATION.md).
 
 ---
 

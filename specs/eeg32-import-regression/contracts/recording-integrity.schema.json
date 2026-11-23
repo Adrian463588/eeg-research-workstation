@@ -20,7 +20,11 @@
     "validated_duration_s": { "type": ["number", "null"], "minimum": 0 },
     "missing_interval_s": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 2, "maxItems": 2 },
     "continuous": { "type": "boolean" },
-    "has_annotations": { "type": "boolean" }
+    "has_annotations": { "type": "boolean" },
+    "incomplete": { "type": "boolean" },
+    "approved_partial": { "type": "boolean" },
+    "reviewer": { "type": ["string", "null"] },
+    "reason": { "type": ["string", "null"] }
   },
   "allOf": [
     {

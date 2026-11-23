@@ -2,6 +2,10 @@ export interface ReviewAlternative {
   ref: string;
   path: string;
   bytes: number;
+  integrity_status?: 'VALID' | 'RECOVERABLE_PARTIAL' | 'CORRUPT_UNSUPPORTED';
+  declared_duration_s?: number | null;
+  available_duration_s?: number | null;
+  integrity_reason?: string;
 }
 
 export interface ReviewRow {
@@ -35,6 +39,10 @@ export interface StudyOverviewRecording {
   sfreq_hz?: number;
   channels?: string[];
   reason?: string;
+  integrity_status?: 'VALID' | 'RECOVERABLE_PARTIAL' | 'CORRUPT_UNSUPPORTED';
+  declared_duration_s?: number | null;
+  available_duration_s?: number | null;
+  missing_interval_s?: [number, number];
 }
 
 export interface StudyOverviewWorkbook {
@@ -106,6 +114,37 @@ export const isIncompleteGroupVisit = (row: ReviewRow): boolean =>
   Boolean(row.study_group || row.visit) &&
   !(PSEUDONYM_RE.test((row.study_group ?? '').trim()) && Boolean(row.visit));
 
+export function formatAlternativeLabel(entry: ReviewAlternative): string {
+  if (entry.integrity_status === 'RECOVERABLE_PARTIAL') {
+    const avail = entry.available_duration_s ?? '?';
+    const decl = entry.declared_duration_s ?? '?';
+    return `${entry.path} · ${avail}/${decl}s Partial`;
+  }
+  if (entry.integrity_status === 'CORRUPT_UNSUPPORTED') {
+    return `${entry.path} · CORRUPT`;
+  }
+  return entry.path;
+}
+
+export function isPartialSelectionRow(
+  row: ReviewRow,
+  studyRec?: StudyOverviewRecording,
+): boolean {
+  if (row.excluded || !row.selected) return false;
+  const alt = row.alternatives.find((entry) => entry.ref === row.selected);
+  if (alt?.integrity_status) return alt.integrity_status === 'RECOVERABLE_PARTIAL';
+  return studyRec?.integrity_status === 'RECOVERABLE_PARTIAL';
+}
+
+export function countPartialSelections(
+  review: BatchReview | null,
+  study: StudyOverview | null,
+): number {
+  if (!review) return 0;
+  const studyMap = new Map(study?.recordings.map((r) => [r.recording_id, r]) ?? []);
+  return review.groups.filter((row) => isPartialSelectionRow(row, studyMap.get(row.id))).length;
+}
+
 export function getRowStatus(
   row: ReviewRow,
   studyRec?: StudyOverviewRecording,
@@ -123,7 +162,15 @@ export function getRowStatus(
       reason: 'Provide both a valid Study group and Pre/Post visit, or clear both.',
     };
   }
-  if (studyRec && !studyRec.verified) {
+  const alt = row.alternatives.find((entry) => entry.ref === row.selected);
+  if (alt?.integrity_status === 'CORRUPT_UNSUPPORTED') {
+    return {
+      kind: 'invalid',
+      label: 'Corrupt File',
+      reason: alt.integrity_reason || 'Corrupt or unreadable EDF/BDF header.',
+    };
+  }
+  if (studyRec && !studyRec.verified && !alt?.integrity_status) {
     return {
       kind: 'invalid',
       label: 'Invalid File',
@@ -135,6 +182,13 @@ export function getRowStatus(
       kind: 'unresolved',
       label: 'Review Pair',
       reason: 'Select either BDF or EDF before processing.',
+    };
+  }
+  if (isPartialSelectionRow(row, studyRec)) {
+    return {
+      kind: 'ready',
+      label: 'Partial Ready',
+      reason: alt?.integrity_reason || 'Header declares missing tail; requires Step 5 partial review approval.',
     };
   }
   return { kind: 'ready', label: 'Ready' };
@@ -151,7 +205,11 @@ export function applyBulkFormat(
 
   const nextGroups = groups.map((row) => {
     if (row.excluded) return row;
-    const matching = row.alternatives.filter((entry) => entry.path.toUpperCase().endsWith(suffix));
+    const matching = row.alternatives.filter(
+      (entry) =>
+        entry.path.toUpperCase().endsWith(suffix) &&
+        entry.integrity_status !== 'CORRUPT_UNSUPPORTED',
+    );
     if (matching.length !== 1) return row;
 
     if (row.customSource && !overwriteCustom) {
@@ -213,6 +271,9 @@ export function computeBatchBlockers(params: {
   design: string;
   reference: string;
   approved: boolean;
+  partialCount?: number;
+  partialApproved?: boolean;
+  partialReviewer?: string;
 }): {
   blockers: BatchBlocker[];
   preApprovalBlockers: BatchBlocker[];
@@ -223,11 +284,26 @@ export function computeBatchBlockers(params: {
   boundsValid: boolean;
   refValid: boolean;
 } {
-  const { review, output, seconds, overlap, design, reference, approved } = params;
+  const {
+    review,
+    output,
+    seconds,
+    overlap,
+    design,
+    reference,
+    approved,
+    partialCount = 0,
+    partialApproved = false,
+    partialReviewer = '',
+  } = params;
   const groups = review?.groups ?? [];
   const unresolvedCount = groups.filter((row) => !row.excluded && !row.selected).length;
   const invalidParticipantCount = groups.filter((row) => !row.excluded && !isValidPseudonym(row.participant)).length;
   const invalidGroupPairCount = groups.filter((row) => isIncompleteGroupVisit(row)).length;
+  const invalidSourceCount = groups.filter((row) => {
+    if (row.excluded || !row.selected) return false;
+    return row.alternatives.find((entry) => entry.ref === row.selected)?.integrity_status === 'CORRUPT_UNSUPPORTED';
+  }).length;
   const includedCount = groups.filter((row) => !row.excluded).length;
 
   const secondsNum = Number(seconds);
@@ -252,6 +328,15 @@ export function computeBatchBlockers(params: {
       step: 3,
       actionLabel: `Resolve ${unresolvedCount} pair(s)`,
       filter: 'unresolved',
+    });
+  }
+  if (invalidSourceCount > 0) {
+    preApprovalBlockers.push({
+      id: 'invalid-sources',
+      label: `${invalidSourceCount} corrupt selected source file(s)`,
+      step: 3,
+      actionLabel: 'Review corrupt sources',
+      filter: 'issues',
     });
   }
   if (invalidParticipantCount > 0) {
@@ -303,6 +388,17 @@ export function computeBatchBlockers(params: {
   }
 
   const blockers = [...preApprovalBlockers];
+  if ((partialCount > 0 && (!partialApproved || !partialReviewer.trim())) || (partialApproved && !partialReviewer.trim())) {
+    blockers.push({
+      id: 'missing-partial-review',
+      label: partialCount > 0
+        ? `Approve verified partial prefixes for ${partialCount} incomplete source(s) and enter reviewer name`
+        : 'Enter reviewer name for partial EDF/BDF approval',
+      step: 5,
+      actionLabel: 'Complete partial review',
+      focusId: 'batch-partial-reviewer',
+    });
+  }
   if (!approved) {
     blockers.push({
       id: 'missing-approval',

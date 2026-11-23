@@ -465,4 +465,128 @@ describe('Batch EEG Import UI/UX Redesign (5-step guided flow)', () => {
     expect(await screen.findByText(/2 succeeded · 0 failed · 0 skipped/i)).toBeInTheDocument();
     expect(batchStartCalls).toBe(2);
   });
+
+  it('displays Partial/CORRUPT indicators in Step 3, skips corrupt EDF in bulk resolve, and requires partial review in Step 5', async () => {
+    const user = userEvent.setup();
+    let capturedRequest: Record<string, unknown> | undefined;
+
+    installMockTauri(async (cmd, args) => {
+      if (cmd === 'scan_batch_sources') {
+        return {
+          sources: ['D:/Study/RuangA'],
+          signature: 'sig-partial-batch',
+          member_count: 2,
+          expanded_bytes: 20_000_000,
+          ignored: {},
+          groups: [
+            {
+              id: 'rec-0001',
+              folder: 'B6',
+              stem: '0000361',
+              participant: 'sub-0001',
+              selected: null,
+              alternatives: [
+                {
+                  ref: '0:B6/0000361.BDF',
+                  path: 'B6/0000361.BDF',
+                  bytes: 12930048,
+                  integrity_status: 'RECOVERABLE_PARTIAL',
+                  declared_duration_s: 743,
+                  available_duration_s: 673,
+                  integrity_reason: 'Header declares 743 data records; payload contains 673 complete records.',
+                },
+                {
+                  ref: '0:B6/0000361.EDF',
+                  path: 'B6/0000361.EDF',
+                  bytes: 256,
+                  integrity_status: 'CORRUPT_UNSUPPORTED',
+                  integrity_reason: 'The file contains only a fixed header and no signal data.',
+                },
+              ],
+            },
+          ],
+        };
+      }
+      if (cmd === 'pick_batch_paths') return ['D:/BatchOut'];
+      if (cmd === 'start_research_job') return { job_id: 'job-ov-part', run_id: 'ov-part' };
+      if (cmd === 'start_batch_job') {
+        capturedRequest = (args?.request ?? {}) as Record<string, unknown>;
+        return { job_id: 'job-run-part', run_id: 'run-part' };
+      }
+      if (cmd === 'get_job_status') {
+        if (args?.jobId === 'job-ov-part') {
+          return {
+            job_id: 'job-ov-part',
+            kind: 'research',
+            status: 'completed',
+            outcome: {
+              status: 'completed',
+              result: {
+                signature: 'sig-partial-batch',
+                validated_recordings: 1,
+                duration_s: 673,
+                channels: ['Fp1-A1'],
+                source_folders: { B6: 1 },
+                recordings: [{ recording_id: 'rec-0001', verified: true, integrity_status: 'RECOVERABLE_PARTIAL', duration_s: 673 }],
+                workbooks: [],
+              },
+            },
+          };
+        }
+        return {
+          job_id: args?.jobId,
+          kind: 'batch',
+          status: 'completed',
+          outcome: {
+            status: 'completed',
+            result: {
+              path: 'D:/BatchOut/batch-part',
+              state: 'COMPLETED',
+              elapsed_s: 1.5,
+              succeeded: 1,
+              failed: 0,
+              skipped: 0,
+              reused: 0,
+              records: [{ recording_id: 'rec-0001', participant_id: 'sub-0001', session_id: 'ses-01', status: 'SUCCEEDED' }],
+            },
+          },
+        };
+      }
+      if (cmd === 'find_linked_research_workspaces') return null;
+      return [];
+    });
+
+    renderBatch();
+    await user.type(screen.getByLabelText(/local source path/i), 'D:/Study/RuangA');
+    await user.click(screen.getByRole('button', { name: /scan recordings/i }));
+    await user.click(await screen.findByRole('button', { name: /review recordings/i }));
+
+    expect(screen.getByText(/673\/743s Partial/i)).toBeInTheDocument();
+    expect(screen.getByText(/CORRUPT/)).toBeInTheDocument();
+
+    // Corrupt EDF is skipped when attempting Choose EDF
+    await user.click(screen.getByRole('button', { name: /choose edf for unresolved pairs/i }));
+    expect(screen.getByLabelText(/source format for rec-0001/i)).toHaveValue('');
+
+    // BDF is valid partial
+    await user.click(screen.getByRole('button', { name: /choose bdf for unresolved pairs/i }));
+    expect(screen.getByText('Partial Ready')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /continue to configuration/i }));
+    await user.click(screen.getByRole('button', { name: /choose output folder/i }));
+    await user.click(screen.getByRole('button', { name: /^review & start$/i }));
+
+    expect(screen.getByText(/partial edf\/bdf source review required/i)).toBeInTheDocument();
+    const startBtn = screen.getByRole('button', { name: /start batch processing/i });
+    await user.click(screen.getByLabelText(/approve participant mappings, sources and processing settings/i));
+    expect(startBtn).toBeDisabled();
+
+    await user.click(screen.getByLabelText(/approve verified partial prefixes/i));
+    await user.type(screen.getByLabelText(/partial review researcher name/i), 'Dr. QA');
+    expect(startBtn).toBeEnabled();
+
+    await user.click(startBtn);
+    expect(await screen.findByText(/1 succeeded · 0 failed/i)).toBeInTheDocument();
+    expect(capturedRequest?.partial_review).toEqual({ approved: true, reviewer: 'Dr. QA' });
+  });
 });

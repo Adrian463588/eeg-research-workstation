@@ -111,6 +111,34 @@ try {
   assert.match(JSON.stringify(guarded), /incomplete-source review export/);
   proof.checks.push({ case: 'Native blocked import, retry, explicit partial review and immutable source', status: 'PASS' });
 
+  await button('Review Partial Import').click();
+  await page.getByLabel('Researcher name').fill('Native QA reviewer');
+  await page.getByLabel(/I approve saving only/).check();
+  await button('Import Verified Partial Prefix').click();
+  await button('Open Signal Explorer').waitFor();
+  await button('Open Signal Explorer').click();
+  await page.getByRole('img', { name: /Multichannel EEG trace amplitude/ }).waitFor();
+  await button('Open Preprocessing').click();
+  await button('Run Auto-Cleaning').waitFor();
+  await button('Run Auto-Cleaning').click();
+  await page.getByRole('status').getByText('MNE Auto-Cleaning Completed', { exact: true }).waitFor();
+  await page.screenshot({ path: path.join(workspace, 'approved-partial-preprocessed.png'), fullPage: true });
+  assert.equal(digest(await readFile(files.short)), digest(cut));
+  const processedRoot = path.join(workspace, 'data', 'processed');
+  const processedDirs = await readdir(processedRoot);
+  const partialReviews = (await Promise.all(processedDirs.map(async (dir) => {
+    try {
+      return JSON.parse(await readFile(path.join(processedRoot, dir, 'partial_import_review.json'), 'utf8'));
+    } catch {
+      return null;
+    }
+  }))).filter(Boolean);
+  assert.equal(partialReviews.length, 1);
+  assert.equal(partialReviews[0].approved_partial, true);
+  assert.equal(partialReviews[0].incomplete, true);
+  proof.checks.push({ case: 'Native approved partial prefix imports, renders Signal Explorer, completes MNE Auto-Cleaning, and preserves immutable source', status: 'PASS' });
+  await button('01 Import').click();
+
   for (const extension of ['edf', 'bdf']) {
     await probe(files[extension], 'VALID');
     await button('Validate & Import').click();
@@ -144,6 +172,22 @@ try {
   const manifest = JSON.parse(await readFile(path.join(finished.result.path, 'batch_manifest.json'), 'utf8'));
   assert.equal(manifest.records.find((record) => record.status === 'FAILED').source_integrity.status, 'RECOVERABLE_PARTIAL');
   proof.checks.push({ case: 'Native RAR extracts and publishes valid BDF, preserving partial failure', status: 'PASS', output: finished.result.path });
+
+  const startApproved = await invoke('start_batch_job', { request: {
+    sources: scan.sources, signature: scan.signature, output: path.join(workspace, 'research-approved'),
+    partial_review: { approved: true, reviewer: 'Native QA reviewer' },
+    selections: scan.groups.map((group) => ({ id: group.id, participant: group.participant,
+      selected: group.alternatives.find((item) => item.path.toLowerCase().endsWith('.bdf')).ref })),
+  } });
+  const finishedApproved = await until(async () => (await invoke('get_job_status', { jobId: startApproved.job_id }))?.outcome, 'Approved RAR result');
+  assert.equal(finishedApproved.status, 'completed', finishedApproved.diagnostics);
+  assert.equal(finishedApproved.result.succeeded, 2);
+  assert.equal(finishedApproved.result.failed, 0);
+  const approvedManifest = JSON.parse(await readFile(path.join(finishedApproved.result.path, 'batch_manifest.json'), 'utf8'));
+  assert.equal(approvedManifest.partial_recordings_count, 1);
+  assert.equal(approvedManifest.records.filter((record) => record.incomplete_source === true).length, 1);
+  assert.equal(approvedManifest.records.filter((record) => record.incomplete_source === false).length, 1);
+  proof.checks.push({ case: 'Native RAR with researcher partial approval publishes valid + partial BDF and preserves incomplete provenance', status: 'PASS', output: finishedApproved.result.path });
 } catch (error) {
   proof.checks.push({ case: 'Native verification', status: 'FAIL', detail: String(error) });
   await page?.screenshot({ path: path.join(workspace, 'failure.png'), fullPage: true }).catch(() => undefined);

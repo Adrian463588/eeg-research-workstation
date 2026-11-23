@@ -88,6 +88,9 @@ export interface ProbeResult {
     declared_records?: number;
     records?: number;
     trailing_bytes?: number;
+    incomplete?: boolean;
+    approved_partial?: boolean;
+    reviewer?: string;
   } | null;
 }
 

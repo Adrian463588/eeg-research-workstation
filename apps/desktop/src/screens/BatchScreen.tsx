@@ -12,6 +12,7 @@ import {
   applyBulkFormat,
   applyBulkGroupVisit,
   computeBatchBlockers,
+  countPartialSelections,
   getRowStatus,
   type BatchBlocker,
   type BatchResult,
@@ -77,6 +78,8 @@ export function BatchScreen({
   const [reference, setReference] = useState('');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [approved, setApproved] = useState(false);
+  const [partialApproved, setPartialApproved] = useState(false);
+  const [partialReviewer, setPartialReviewer] = useState('');
   const [working, setWorking] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [measuringStudy, setMeasuringStudy] = useState(false);
@@ -122,6 +125,7 @@ export function BatchScreen({
     setReview(null);
     setStudy(null);
     setApproved(false);
+    setPartialApproved(false);
     setResult(null);
     setLinkedLookup(null);
     setPage(0);
@@ -540,6 +544,12 @@ export function BatchScreen({
     }
   }
 
+  const partialCount = useMemo(() => countPartialSelections(review, study), [review, study]);
+  const isArchiveSource = useMemo(
+    () => (review?.sources ?? []).some((item) => /\.(zip|rar)$/i.test(item.trim())),
+    [review],
+  );
+
   const blockerState = useMemo(
     () =>
       computeBatchBlockers({
@@ -550,8 +560,11 @@ export function BatchScreen({
         design,
         reference,
         approved,
+        partialCount,
+        partialApproved,
+        partialReviewer,
       }),
-    [review, output, seconds, overlap, design, reference, approved],
+    [review, output, seconds, overlap, design, reference, approved, partialCount, partialApproved, partialReviewer],
   );
 
   const {
@@ -610,6 +623,9 @@ export function BatchScreen({
       })),
       epoch_duration_s: secondsNum,
       epoch_overlap: overlapNum / 100,
+      ...(partialApproved
+        ? { partial_review: { approved: true, reviewer: partialReviewer.trim() } }
+        : {}),
       statistics: { design, feature, reference_mean: Number(reference) },
     });
   };
@@ -1003,6 +1019,10 @@ export function BatchScreen({
           overlap={overlap}
           labels={labels}
           approved={approved}
+          partialCount={partialCount}
+          isArchiveSource={isArchiveSource}
+          partialApproved={partialApproved}
+          partialReviewer={partialReviewer}
           busy={busy}
           working={working}
           measuringStudy={measuringStudy}
@@ -1010,6 +1030,8 @@ export function BatchScreen({
           blockers={blockers}
           preApprovalBlockers={preApprovalBlockers}
           onToggleApproved={setApproved}
+          onTogglePartialApproved={setPartialApproved}
+          onChangePartialReviewer={setPartialReviewer}
           onResolveBlocker={handleResolveBlocker}
           onBack={() => setActiveStep(4)}
           onStart={start}
