@@ -28,22 +28,23 @@ Aplikasi desktop riset EEG **offline-first** untuk Windows 11 x64 yang mencakup 
 
 ## Install & Rilis Terbaru (1-Klik — Windows 11 x64)
 
-> **Rilis Terbaru — [`v0.6.0` (`EEG Research Workstation v0.6.0 — Guided Research & Offline Manual`)](https://github.com/Adrian463588/eeg-research-workstation/releases/tag/v0.6.0)** · [*Catatan Rilis (`CHANGELOG.md`)*](CHANGELOG.md) · [*Panduan PDF Offline (`docs/manual/`)*](docs/manual/USER_MANUAL.md)
-> - **Pembaruan v0.6.0 (Sprint 10):** Kontinuitas **Batch -> Research Workbench** otomatis via verifikasi SHA-256 (`find_linked_research_workspaces`: auto-reopen workspace valid 1-klik, pemilih multi-workspace, recovery `MISSING/STALE/CORRUPT`, dan pre-fill destinasi), inspeksi cepat peserta `SKIPPED/FAILED`, onboarding kontekstual non-modal (*Welcome Goal Selector*, *Dockable Task Checklist* berbasis artifak nyata, *Anchored Spotlight* <= 3 langkah, tag `Required / Optional / Review Required`), serta **Offline Help Center (`F1`)** + [**Manual PDF 15 halaman (`EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf`)**](docs/manual/EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf) yang dibundel langsung di dalam installer & paket portable Windows.
+> **Target Rilis Terbaru — [`v0.8.0` (`EEG Research Workstation v0.8.0 — Interactive QEEG Explorer, Brain Movie & 5-Step Batch Workflow`)](https://github.com/Adrian463588/eeg-research-workstation/releases/tag/v0.8.0)** · [*Catatan Rilis (`CHANGELOG.md`)*](CHANGELOG.md) · [*Panduan PDF Offline (`docs/manual/`)*](docs/manual/USER_MANUAL.md) · *(Publikasi GitHub Release `v0.8.0` menunggu merge ke `main`; rilis publik terbaru saat ini di Releases dapat dilihat di halaman Releases.)*
+> - **Pembaruan v0.8.0 (Sprint 11–12 & Batch Redesign):** Perbaikan validasi record biner EDF/BDF (`CORRUPT_SOURCE`), pemetaan lokasi sensor tervalidasi (`standard_1020`, `MONTAGE_REVIEW_REQUIRED` -> 1-klik proposal 10–20, isolasi `Add_lead`), **EEG32 sub-band preset** (`Delta`, `Theta`, `Alpha1/2`, `Beta1/2`), **Interactive QEEG Explorer** (seleksi interval waveform -> recompute Welch PSD, topomap & tabel daya, overlay *Raw vs Cleaned* berpenjaga, mode *Butterfly*, kursor ganda + spektrogram STFT, dan *Brain Movie* skala tetap), serta **Batch EEG 5-Step Guided Workflow** (`Step 1` Scan -> `Step 5` Review & Start).
+> - **Pembaruan v0.6.0 (Sprint 10):** Kontinuitas **Batch -> Research Workbench** otomatis via verifikasi SHA-256 (`find_linked_research_workspaces`), inspeksi cepat peserta `SKIPPED/FAILED`, onboarding kontekstual non-modal, serta **Offline Help Center (`F1`)** + [**Manual PDF 15 halaman (`EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf`)**](docs/manual/EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf).
 
-Unduhan tersedia di [**GitHub Releases**](https://github.com/Adrian463588/eeg-research-workstation/releases/latest) untuk akun yang memiliki akses ke repositori privat.
+Unduhan rilis tersedia di [**GitHub Releases**](https://github.com/Adrian463588/eeg-research-workstation/releases) setelah tag `v0.8.0` dipublikasikan dari `main`.
 
 ### Opsi 1 — Download Langsung Portable App (Paling Mudah, Tanpa Rust / Node.js)
 
-1. Unduh portable Windows x64:
-   - [**Download `EEG-Research-Workstation-v0.6.0-win64-offline-portable.zip`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.6.0/EEG-Research-Workstation-v0.6.0-win64-offline-portable.zip)
-   - [*Checksums (`SHA256SUMS.txt`)*](https://github.com/Adrian463588/eeg-research-workstation/releases/latest/download/SHA256SUMS.txt) · [*Semua Release*](https://github.com/Adrian463588/eeg-research-workstation/releases)
+1. Unduh portable Windows x64 (`v0.8.0`):
+   - [**Download `EEG-Research-Workstation-v0.8.0-win64-offline-portable.zip`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.8.0/EEG-Research-Workstation-v0.8.0-win64-offline-portable.zip)
+   - [*Checksums (`SHA256SUMS.txt`)*](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.8.0/SHA256SUMS.txt) · [*Semua Release*](https://github.com/Adrian463588/eeg-research-workstation/releases)
 2. Ekstrak folder ZIP ke lokasi kerja Anda (misalnya `Desktop` atau `Documents`).
 3. Klik ganda **`Run-EEG-Workstation.bat`**. Paket menyertakan Python 3.12, dependensi ilmiah yang dikunci, serta **`resources/docs/EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf`**. Windows perlu WebView2 x64 agar aplikasi dapat dibuka.
 
 ### Opsi 2 — Windows Installer (`.exe` Setup)
 
-1. [**Download `EEG-Research-Workstation-v0.6.0-win64-setup.exe`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.6.0/EEG-Research-Workstation-v0.6.0-win64-setup.exe)
+1. [**Download `EEG-Research-Workstation-v0.8.0-win64-setup.exe`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.8.0/EEG-Research-Workstation-v0.8.0-win64-setup.exe)
 2. Klik ganda installer `.exe` dan ikuti wizard (`Next -> Install`). Bundel source sidecar Python ikut terpasang di folder aplikasi (`resources/python/eeg_worker/`).
 3. Jalankan `run-workstation.ps1` dari folder instalasi untuk menyiapkan dependensi Python. Jika dependensi belum tersedia di cache lokal, tahap ini membutuhkan jaringan.
 
@@ -85,7 +86,7 @@ flowchart TD
     EmptyOrSession -->|"Terisi / Sesi Aktif"| S3["02 Overview<br/>Pipeline Stepper · Recommended Next Step<br/>Saved Recording Switcher & Clear Session"]
 
     Goal -->|"Process a Single EEG Recording"| S1["01 Import<br/>Drag-and-Drop / Browse EDF, BDF, VHDR, SET, FIF, CSV, XLSX, RAR / Sampel"]
-    Goal -->|"Process Multiple Participants"| B1["Batch EEG<br/>Drag-and-Drop / Browse Folder, ZIP / RAR · Tag Required / Optional"]
+    Goal -->|"Process Multiple Participants"| B1["Batch EEG 5-Step Wizard<br/>Step 1 Scan · Step 2 Overview · Step 3 Participants<br/>Step 4 Configure & Output · Step 5 Review & Start"]
     Goal -->|"Continue Previous Research / Recent"| RW["Research Workbench<br/>Active Research Workspace · Readiness Checklist<br/>Overview · Timeline · Metadata · QC Review · Features · Statistics · Report"]
 
     S1 -->|"> 1 File / Folder"| B1
@@ -103,6 +104,7 @@ flowchart TD
     S4 --> S5["04 Preprocessing<br/>Stack 7-Step MNE Reversibel<br/>JobProgress Cancel / Retry · Before vs After"]
     S5 -->|"Opsional QC Pass"| ExpClean["Export Clean EEG Package<br/>FIF, NPY Epoch & ZIP + Open Folder"]
     S5 -->|"Clean EDF/BDF"| QEEG["QEEG Brain Mapping<br/>Montage review · Welch band power · Paired maps<br/>PNG / SVG / PDF / CSV / Parquet"]
+    QEEG --> Linked["Interactive QEEG Explorer<br/>Pilih kanal dan interval EEG · PSD dan peta terhubung<br/>Raw/cleaned · Brain movie · Ekspor interval"]
     S5 --> S6["05 Feature Explorer<br/>Welch PSD Ter-Cache · Time-Domain Stats<br/>Parquet/CSV Schema & Export + Open Folder"]
     S6 --> S7["06 Statistics & EDA<br/>EDA Ter-Cache · Heatmap 32x32 · Uji Guarded NOT_ESTIMABLE<br/>Export CSV / XLSX / PDF / HTML + Open Folder"]
     S6 --> S8["07 Datasets & Labels<br/>Skor PSS & Tahap / 6-Subjek Demo<br/>Audit Split LOSO / GroupKFold 0 Shared Subjects"]
@@ -162,6 +164,14 @@ flowchart TD
 
 ## Cara Menggunakan Aplikasi (End-to-End)
 
+### Interactive QEEG Explorer (Sprint 12)
+
+Setelah cleaning EDF/BDF atau membuka hasil batch, buka **QEEG Brain Mapping** dan klik **Inspect electrodes**. Untuk label seperti `Fp1-A1`, periksa usulan lokasi dan referensi di **Review channel positions and reference labels**. Jika sesuai dengan pemasangan, pilih montage standar, isi peninjau, lalu aktifkan penggunaan usulan dan pengecualian posisi yang tidak terverifikasi. Lead yang belum punya posisi tetap dapat diperiksa secara numerik.
+
+Klik **Open linked signal explorer**. Pilih kanal, seret pada waveform atau isi waktu awal/akhir, lalu tunggu status **UPDATING** selesai. Peta, PSD, dan tabel memakai sampel pada interval yang sama. Mode **Both** tersedia bila sampel, kanal, unit, dan referensi raw/cleaned sejajar. **Waveform tools** membuka spektrogram, kursor pengukuran, filter band, dan penanda QC. **Brain movie** menghitung maksimal 24 jendela yang diukur dengan skala warna tetap.
+
+File EDF/BDF dengan jumlah record yang tidak sesuai akan dilaporkan sebagai `CORRUPT_SOURCE`. Gunakan ekspor sumber yang terverifikasi. Ekspor interval melalui **Open interval exports**.
+
 ### QEEG Brain Mapping (Sprint 11)
 
 Setelah membersihkan EDF/BDF, pilih **Map band power** di Preprocessing, lalu **Use current cleaned recording**. Untuk beberapa peserta, buka batch yang sudah selesai atau lanjutkan dari **Research Workbench**. Peta kondisi memerlukan interval yang sudah disetujui di **Timeline**.
@@ -170,9 +180,9 @@ Periksa elektroda, konfigurasi Welch, dan rentang referensi sebelum menjalankan 
 
 Pilih **View results**, lalu **Open export folder** untuk PNG, SVG, PDF, CSV, Parquet, dan manifest reproduksibilitas. **Resume latest job** memeriksa ulang masukan serta menggunakan kembali keluaran lengkap dengan checksum yang cocok. Skor-Z normatif memerlukan referensi yang tervalidasi.
 
-### Batch EEG (Sprint 06)
+### Batch EEG (5-Step Guided Workflow)
 
-Buka **Batch EEG**, pindai satu folder/ZIP/RAR atau beberapa file EDF/BDF/FIF, lalu tinjau pseudonim serta pilihan format untuk tiap rekaman. Pilih direktori hasil yang terpisah dari folder sumber. **Run approved batch** membuat folder per peserta/sesi. **Resume saved batch** memverifikasi dan menggunakan kembali keluaran yang sudah selesai pada folder `batch-*`.
+Buka **Batch EEG**, ikuti 5 langkah terpandu: **Step 1 (Import / Scan)** memindai folder, `.zip`, `.rar`, atau beberapa file `.edf`/`.bdf`/`.fif`; **Step 2 (Research Overview)** menampilkan ringkasan channel dan durasi; **Step 3 (Review Participants)** menyediakan tabel padat 30+ baris yang dapat disaring serta disambiguasi EDF/BDF & penandaan grup/visit massal atau per baris; **Step 4 (Configure & Output)** menentukan direktori hasil terpisah dan prasyarat opsional; **Step 5 (Review & Start)** menampilkan *blocker jump* sebelum mengeksekusi **Start batch processing**. **Resume saved batch** memverifikasi dan menggunakan kembali keluaran yang sudah selesai pada folder `batch-*`.
 
 RAR menggunakan UnRAR lokal atau `tar.exe` Windows apabila format arsipnya didukung. Arsip bersarang dan file vendor dicatat di inventaris tanpa dibuka otomatis. Hasil EEG, QC, Parquet, CSV dan HTML tersimpan di komputer pengguna.
 
@@ -192,8 +202,15 @@ Folder `cohort/` menyimpan statistik deskriptif berdasarkan rerata peserta, kore
 
 > Catatan: Tangkapan layar di bawah berasal dari arsitektur desain antarmuka [FigCraft](design/EEG-Research-Workstation.figcraft) pada [`design/exports/`](design/exports/). Urutan sidebar pada aplikasi rilis menempatkan **`06 Statistics & EDA`** setelah `05 Feature Explorer`, diikuti `07 Datasets & Labels` hingga `10 Settings`.
 
-### Batch · Multi-Participant Batch Pipeline (`Batch EEG`)
-Pemindaian aman folder lokal, `.zip`, `.rar`, maupun multi-file `.edf`/`.bdf`/`.fif` (`batch_sources.py`), perlindungan traversal/bom kompresi, disambiguasi eksplisit pasangan EDF/BDF agar partisipan tidak terhitung ganda, eksekusi terisolasi dengan checkpoint SQLite (`Resume saved batch`), serta agregasi `cohort/` (EDA peserta, korelasi antar-kanal, uji beda berpenjaga `fdr_bh`, dan status `BLOCKED` jujur tanpa label terverifikasi). *(Antarmuka diimplementasikan pada [`BatchScreen.tsx`](apps/desktop/src/screens/BatchScreen.tsx) serta spesifikasi [`specs/004-batch-eeg/`](specs/004-batch-eeg/spec.md)).*
+### Batch · Multi-Participant Batch Pipeline 5-Step (`Batch EEG`)
+Wizard 5 langkah (*Scan Sources -> Research Overview -> Review Participants -> Configure & Output -> Review & Start*) dengan pemindaian aman folder lokal, `.zip`, `.rar`, maupun multi-file `.edf`/`.bdf`/`.fif` (`batch_sources.py`), perlindungan traversal/bom kompresi, tabel peserta terkompaksi dengan paginasi, pencarian, Undo metadata, disambiguasi eksplisit pasangan EDF/BDF, tombol lompat ke *blocker* dari Step 5, checkpoint SQLite (`Resume saved batch`), serta agregasi `cohort/`. *(Antarmuka pada [`BatchScreen.tsx`](apps/desktop/src/screens/BatchScreen.tsx) & [`components/batch/`](apps/desktop/src/components/batch/); spesifikasi [`specs/batch-eeg-uiux-redesign/`](specs/batch-eeg-uiux-redesign/).)*
+
+![Batch EEG 5-Step Review](design/exports/after-batch-step3.png)
+
+### QEEG Brain Mapping & Interactive Signal Explorer (`QEEG Brain Mapping`)
+Perbaikan pemeriksaan jumlah record biner EDF/BDF (`CORRUPT_SOURCE`), pemisahan peninjauan posisi scalp dari referensi elektrik (`Review channel positions and reference labels`), preset pita **EEG32 sub-band** (`Delta`, `Theta`, `Alpha1`, `Alpha2`, `Beta1`, `Beta2`) di samping pita standar 5-band, panel **Channels and QC** terfilter region dengan lencana `GOOD/REVIEW/BAD/UNKNOWN` dan tombol `Select valid EEG`, serta **Interactive QEEG Explorer** yang menghubungkan drag/input rentang waktu waveform dengan Welch PSD (`Linear` / `Log₁₀`), peta topografi *GridSpec* tanpa tumpang tindih label skala, perbandingan *Raw vs Cleaned* berpenjaga, mode *Butterfly*, kursor ganda (`~Hz`), spektrogram STFT, dan pemutaran *Brain Movie* skala tetap (`<= 24` jendela). *(Spesifikasi [`specs/sprint-12-qeeg-interactive/`](specs/sprint-12-qeeg-interactive/).)*
+
+![Interactive QEEG Explorer](design/exports/s12-native-overlay-spectrogram.png)
 
 ### 01 · Multi-Format Ingestion & SHA-256 Lock (`01 Import`)
 Validasi file native & tabular (`.edf`, `.bdf`, `.vhdr`, `.set`, `.fif`, `.csv`, `.xlsx`, arsip `.rar` & pemindaian folder rekursif), deteksi tanda tangan container, preview 50 baris awal CSV, serta penyalinan read-only berhash SHA-256.
@@ -257,13 +274,13 @@ EEGPROJECT/
 │   └── release.yml                 # Build & publish Windows x64 NSIS + Portable ZIP pada tag v*
 ├── apps/desktop/
 │   ├── src/
-│   │   ├── components/             # Komponen SVG waveform, modal & primitif UI
-│   │   ├── data/                   # Konfigurasi navigasi 12 layar & preset pipeline
-│   │   ├── lib/                    # Wrapper Tauri IPC, cache sesi & job progress tracker
-│   │   ├── screens/                # 12 halaman aplikasi (01 Import, Batch EEG, 02..06, Research Workbench, 07..10)
+│   │   ├── components/             # Komponen SVG waveform, modal, primitif UI & wizard Batch (`batch/`)
+│   │   ├── data/                   # Konfigurasi navigasi layar & preset pipeline
+│   │   ├── lib/                    # Wrapper Tauri IPC, onboarding, cache sesi & job progress tracker
+│   │   ├── screens/                # Halaman workstation (01 Import, BatchScreen, 02..06, Research Workbench, QeegScreen & InteractiveQeeg, 07..10)
 │   │   ├── types/                  # Kontrak tipe TypeScript EEG/Jobs/Stats/Models
 │   │   └── __tests__/              # Unit & integration test Vitest (React Testing Library)
-│   └── src-tauri/                  # Host Tauri v2, konfigurasi bundle & command IPC Rust
+│   └── src-tauri/                  # Host Tauri v2, konfigurasi bundle & command IPC Rust (`lib.rs`, `qeeg.rs`)
 ├── crates/core/
 │   ├── migrations/                 # Skema SQLite (001_init.sql & 002_statistics_eda.sql)
 │   ├── src/                        # Modul Rust: storage, sidecar, jobs, inference, acquisition
@@ -273,6 +290,7 @@ EEGPROJECT/
 │   ├── batch_sources.py, batch.py, batch_analysis.py
 │   ├── importer.py & clean_export.py
 │   ├── viewer.py, spectral.py & preprocess.py
+│   ├── qeeg.py, qeeg_spectral.py, qeeg_figures.py & qeeg_explorer.py
 │   ├── features.py & eda_corr.py
 │   ├── statistics.py & reports_stats.py
 │   ├── dataset.py, trainer.py, onnx_export.py, infer.py, reports.py

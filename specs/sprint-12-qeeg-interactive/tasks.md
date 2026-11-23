@@ -1,0 +1,9 @@
+# Tasks — Sprint 12 QEEG & Interactive Signal Explorer
+
+- [x] Inspect actual checkout, PRDs, labels, source container and supplied CSV (`specs/sprint-12-qeeg-interactive/montage-audit.md`, `data/qa-sprint12/source-audit.json`).
+- [x] Validate source EDF/BDF binary record-count integrity and implement reviewed sensor subset + 1-click standard 10–20 proposal review without implicit re-referencing (`python/eeg_worker/importer.py`, `python/eeg_worker/qeeg_spectral.py`, `apps/desktop/src/screens/QeegScreen.tsx`).
+- [x] Add EEG32 6-band sub-band preset (`Delta`, `Theta`, `Alpha1`, `Alpha2`, `Beta1`, `Beta2`), fix Rust `serde_json` (`BTreeMap`) alphabetized band key canonicalization in `qeeg.py::settings_for`, and repair GridSpec colorbar formatting (`python/eeg_worker/qeeg_figures.py`).
+- [x] Bind waveform drag/range selection, Recording Overview bar, channel/QC filters (`Select valid EEG`), Welch PSD (`Linear`/`Log₁₀`), and scalp maps to the same sample selection with `UPDATING` cancellation/retry state (`apps/desktop/src/screens/InteractiveQeeg.tsx`, `python/eeg_worker/qeeg_explorer.py`).
+- [x] Implement reference-aligned Raw vs Cleaned overlays, butterfly mode, dual measurement cursors, Butterworth band-isolated traces, STFT spectrogram, keyboard-focusable scrollable trace strip, and fixed-scale Brain Movie playback (`<= 24` frames).
+- [x] Verify Python (`ruff`, `pytest` 86/86), Rust (`cargo test --workspace --locked`), frontend (`typecheck`, Vitest 31/31, build), Playwright E2E + axe-core WCAG 2.2 AA (19/19), and packaged native Windows WebView2 app (`scripts/verify-sprint12-native.mjs` 6/6 PASS).
+- [x] Build and SHA-256 checksum `v0.8.0` Windows NSIS installer and offline portable ZIP (`scripts/package-windows.ps1 -BundlePython`), update README/CHANGELOG/specs, and push clean git commits to `origin/codex/sprint-12-qeeg-interactive`.

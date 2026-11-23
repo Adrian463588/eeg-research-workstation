@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import os
 import shutil
 import uuid
@@ -28,6 +29,10 @@ class ImportValidationError(ValueError):
         self.remediation = remediation
 
 
+class RecordCountMismatch(ValueError):
+    """The declared EDF/BDF sampling records disagree with the binary payload."""
+
+
 def compute_sha256(path: Path) -> str:
     """Compute SHA-256 digest of a local file without altering it."""
     h = hashlib.sha256()
@@ -35,6 +40,48 @@ def compute_sha256(path: Path) -> str:
         for chunk in iter(lambda: fh.read(65536), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def edf_layout(path: Path) -> dict[str, Any]:
+    """Validate fixed-width headers and whole binary record counts before MNE."""
+    is_bdf = path.suffix.lower() == ".bdf"
+    width = 3 if is_bdf else 2
+    with path.open("rb") as stream:
+        fixed = stream.read(256)
+        if os.fstat(stream.fileno()).st_size <= 256:
+            raise ValueError("The file is incomplete and contains no signal data.")
+        if len(fixed) != 256 or fixed[:8] != (b"\xffBIOSEMI" if is_bdf else b"0       "):
+            raise ValueError("Invalid EDF/BDF signature or incomplete fixed header.")
+        count = int(fixed[252:256])
+        header_bytes = int(fixed[184:192])
+        declared = int(fixed[236:244])
+        seconds = float(fixed[244:252])
+        if not (1 <= count <= 4096 and header_bytes == 256 * (1 + count)
+                and math.isfinite(seconds) and seconds > 0 and declared >= -1):
+            raise ValueError("Invalid EDF/BDF channel count, header size, duration or record count.")
+        columns = stream.read(256 * count)
+        if len(columns) != 256 * count:
+            raise ValueError("Incomplete EDF/BDF signal headers.")
+        def field(offset, index, parse):
+            start = offset * count + index * 8
+            return parse(columns[start:start + 8])
+        samples = [field(216, index, int) for index in range(count)]
+        if min(samples) <= 0:
+            raise ValueError("Every EDF/BDF signal must declare positive samples per record.")
+        for index in range(count):
+            low, high = (field(offset, index, float) for offset in (104, 112))
+            lo_code, hi_code = (field(offset, index, int) for offset in (120, 128))
+            if (not math.isfinite(low) or not math.isfinite(high) or low == high
+                    or not -(1 << (width * 8 - 1)) <= lo_code < hi_code < (1 << (width * 8 - 1))):
+                raise ValueError("Invalid EDF/BDF channel calibration.")
+        payload = os.fstat(stream.fileno()).st_size - header_bytes
+    stride = sum(samples) * width
+    records, remainder = divmod(payload, stride)
+    if remainder or records < 1 or (declared != -1 and records != declared):
+        raise RecordCountMismatch(f"Header declares {declared} data records; payload contains {records} complete records "
+                                  f"and {remainder} trailing bytes. Obtain a verified export before analysis.")
+    return {"declared_records": declared, "records": records, "payload_bytes": payload,
+            "record_duration_s": seconds, "sample_rates_hz": sorted({n / seconds for n in samples})}
 
 
 def _probe_native_header(path: Path, ext: str) -> dict[str, Any]:
@@ -112,7 +159,12 @@ def probe_recording(source_path: Path) -> dict[str, Any]:
                 "remediation": "Keep .vhdr, .eeg, and .vmrk files in the same directory.",
             }
         try:
+            integrity = edf_layout(path) if ext in {".edf", ".bdf"} else {}
             header_meta = _probe_native_header(path, ext)
+        except RecordCountMismatch as exc:
+            return {"supported": False, "format": ext[1:], "requires_mapping": False,
+                    "error_code": "CORRUPT_SOURCE", "message": str(exc),
+                    "remediation": "Obtain a verified recording export. The original bytes were preserved."}
         except (OSError, ValueError, RuntimeError, EOFError) as exc:
             return {
                 "supported": False,
@@ -129,6 +181,7 @@ def probe_recording(source_path: Path) -> dict[str, Any]:
             "missing_companions": companions,
             "size_bytes": path.stat().st_size,
             "sha256": compute_sha256(path),
+            "source_integrity": integrity,
             **header_meta,
         }
 
@@ -408,6 +461,7 @@ def import_recording(
         "display_unit": "uV",
         "read_only_verified": True,
         "warnings": parser_warnings,
+        "source_integrity": probe.get("source_integrity", {}),
         "channels": channels,
         "events": events,
     }

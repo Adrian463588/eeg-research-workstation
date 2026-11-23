@@ -7,6 +7,7 @@ import re
 import mne
 import numpy as np
 from mne.io.constants import FIFF
+from scipy.spatial import ConvexHull
 from scipy.spatial.distance import pdist
 
 from .spectral import spectrum_interval
@@ -17,6 +18,14 @@ BANDS = {
     "Alpha": (8.0, 13.0),
     "Beta": (13.0, 30.0),
     "Gamma": (30.0, 45.0),
+}
+EEG32_BANDS = {
+    "Delta": (0.8, 3.8),
+    "Theta": (4.0, 7.8),
+    "Alpha1": (8.0, 9.8),
+    "Alpha2": (10.0, 12.8),
+    "Beta1": (13.0, 19.8),
+    "Beta2": (20.0, 30.0),
 }
 MONTAGES = {"standard_1020": "colin27_1020", "standard_1005": "colin27_1005"}
 SPHERE = (0.0, 0.0, 0.0, 0.095)
@@ -43,11 +52,41 @@ def sensors(inst, manifest):
     return usable, excluded
 
 
+def sensor_proposal(name):
+    label = re.sub(r"^EEG[ -]+", "", name.strip(), flags=re.IGNORECASE)
+    match = re.fullmatch(
+        r"([A-Za-z]+(?:\d+|z))\s*-\s*(A[12]|M[12]|LE|RE|REF)", label, re.IGNORECASE
+    )
+    site, reference = match.groups() if match else (label, None)
+    aliases = {"t3": "T7", "t4": "T8", "t5": "P7", "t6": "P8"}
+    return aliases.get(site.casefold(), site), reference.upper() if reference else None
+
+
 def reviewed_montage(inst, channels, request):
-    """An unresolved sensor blocks the figure while preserving its numeric power."""
+    """Approve spatial metadata independently of the stored EEG voltage reference."""
     info = mne.pick_info(inst.info, [inst.ch_names.index(name) for name in channels])
     digitized = info.get_montage()
-    review = {"source": "unavailable", "mapping": {}, "positions_m": {}, "issue": None}
+    canonical_layout = mne.channels.make_standard_montage(MONTAGES["standard_1020"])
+    known = {name.casefold(): name for name in canonical_layout.ch_names}
+    labels = []
+    for name in channels:
+        site, reference = sensor_proposal(name)
+        labels.append(
+            {
+                "original": name,
+                "proposed": known.get(site.casefold()),
+                "reference": reference,
+            }
+        )
+    review = {
+        "source": "unavailable",
+        "mapping": {},
+        "positions_m": {},
+        "issue": None,
+        "code": "MONTAGE_REVIEW_REQUIRED",
+        "labels": labels,
+        "spatial_exclusions": {},
+    }
     issue = "No complete digitized head-frame montage. Review a standard montage against the recording."
     candidates = []
     if digitized is not None and digitized.get_positions()["coord_frame"] == "head":
@@ -67,12 +106,30 @@ def reviewed_montage(inst, channels, request):
             not isinstance(v, str) for v in aliases.values()
         ):
             return None, {**review, "issue": "Invalid electrode alias mapping."}
-        standard_layout = mne.channels.make_standard_montage(MONTAGES[standard])
+        standard_layout = (
+            canonical_layout
+            if standard == "standard_1020"
+            else mne.channels.make_standard_montage(MONTAGES[standard])
+        )
         canonical = {label.casefold(): label for label in standard_layout.ch_names}
         mapping = {
-            name: canonical.get(aliases.get(name, name).casefold()) for name in channels
+            name: canonical.get(
+                aliases.get(
+                    name,
+                    sensor_proposal(name)[0]
+                    if request.get("use_proposals") is True
+                    else name,
+                ).casefold()
+            )
+            for name in channels
         }
-        if all(mapping.values()) and len(set(mapping.values())) == len(channels):
+        if request.get("allow_subset") is True:
+            mapping = {name: site for name, site in mapping.items() if site is not None}
+        if (
+            mapping
+            and all(mapping.values())
+            and len(set(mapping.values())) == len(mapping)
+        ):
             template = mne.create_info(list(mapping.values()), info["sfreq"], "eeg")
             template.set_montage(standard_layout)
             mne.rename_channels(
@@ -90,13 +147,14 @@ def reviewed_montage(inst, channels, request):
 
     for candidate, source, mapping in candidates:
         positions = candidate.get_montage().get_positions()
-        if len(channels) < 4:
+        selected = candidate.ch_names
+        if len(selected) < 4:
             issue = (
                 "At least four independently positioned EEG electrodes are required."
             )
             continue
         xyz = np.array(
-            [positions["ch_pos"].get(name, [np.nan] * 3) for name in channels]
+            [positions["ch_pos"].get(name, [np.nan] * 3) for name in selected]
         )
         length = np.linalg.norm(xyz, axis=1)
         fiducials = [positions[key] for key in ("nasion", "lpa", "rpa")]
@@ -128,12 +186,27 @@ def reviewed_montage(inst, channels, request):
             ):
                 issue = "Duplicate or degenerate projected electrode positions."
                 continue
+            coverage = float(ConvexHull(xy).volume / (np.pi * SPHERE[3] ** 2))
+            if (
+                coverage < 0.10
+                or np.any(xy.min(0) >= -0.005)
+                or np.any(xy.max(0) <= 0.005)
+            ):
+                issue = "Verified sensors do not cover both sides and front/back of the scalp."
+                continue
+            spatial_exclusions = {
+                name: "unverified_position" for name in channels if name not in mapping
+            }
             return candidate, {
+                **review,
                 "source": source,
                 "issue": None,
+                "code": None,
                 "mapping": mapping,
+                "coverage_fraction_of_nominal_head": coverage,
+                "spatial_exclusions": spatial_exclusions,
                 "reviewer": reviewer if source == standard else None,
-                "positions_m": dict(zip(channels, xyz.tolist(), strict=True)),
+                "positions_m": dict(zip(selected, xyz.tolist(), strict=True)),
                 "fiducials_m": dict(
                     zip(
                         ("nasion", "lpa", "rpa"),
@@ -145,7 +218,19 @@ def reviewed_montage(inst, channels, request):
     return None, {**review, "issue": issue}
 
 
-def estimate(spans, read, n_channels, rate, window, overlap, n_fft, flat_uv, clip_uv):
+def estimate(
+    spans,
+    read,
+    n_channels,
+    rate,
+    window,
+    overlap,
+    n_fft,
+    flat_uv,
+    clip_uv,
+    *,
+    paired=False,
+):
     """Average accepted complete windows per channel, without crossing disjoint spans."""
     hop = window - overlap
     bins = np.fft.rfftfreq(n_fft, 1 / rate)
@@ -164,6 +249,9 @@ def estimate(spans, read, n_channels, rate, window, overlap, n_fft, flat_uv, cli
                 & (np.ptp(windows, axis=-1) > flat_uv)
                 & (np.max(np.abs(windows), axis=-1) <= clip_uv)
             )
+            if paired:
+                both = accepted[: n_channels // 2] & accepted[n_channels // 2 :]
+                accepted = np.concatenate((both, both))
             if accepted.any():
                 psd, _ = mne.time_frequency.psd_array_welch(
                     windows[accepted],

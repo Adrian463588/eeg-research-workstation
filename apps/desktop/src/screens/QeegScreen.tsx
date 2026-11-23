@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { cancelJob, invokeBackend, isTauriRuntime, openLocalFolder, trackJobProgress } from '../lib/ipc';
+import { InteractiveQeeg, type ChannelReview } from './InteractiveQeeg';
 
 export type QeegSeed = { source: 'batch' | 'workspace'; path: string; nonce: number };
 type Source = { source: 'single'; single_id: string } | Omit<QeegSeed, 'nonce'>;
@@ -11,19 +12,29 @@ type Catalog = { records: RecordRow[]; unavailable: RecordRow[]; normative: stri
 type Selection = { recording_id: string; selection?: { condition: string; review_id: number } };
 type Inspection = {
   channels: string[]; excluded: Record<string, string>; passband_hz: number[]; reference: string;
-  montage: { source: string; issue: string | null; mapping: Record<string, string> };
+  duration_s: number | null; channel_details: ChannelReview[];
+  montage: { source: string; issue: string | null; code?: string; mapping: Record<string, string>;
+    spatial_exclusions?: Record<string, string> };
 };
 type Result = { items: { item: number; label: string; status: string; issue: string | null }[]; normative: string };
 type Power = {
   role: string; channel: string; band: string; absolute_uv2: number | null;
-  relative_percent: number | null; status: string;
+  relative_percent: number | null; log_power_db?: number | null; status: string;
 };
 type Preview = {
-  png: string | null; rows: Power[]; folder: string; status: string; issue: string | null;
+  png: string | null; rows: Power[]; folder: string; status: string; issue: string | null; code?: string;
   excluded: Record<string, string>[]; manifest_sha256: string;
 };
 
-const defaults = { Delta: [1, 4], Theta: [4, 8], Alpha: [8, 13], Beta: [13, 30], Gamma: [30, 45] };
+const defaults: Record<string, number[]> = { Delta: [1, 4], Theta: [4, 8], Alpha: [8, 13], Beta: [13, 30], Gamma: [30, 45] };
+const EEG32_PRESET: Record<string, number[]> = {
+  Delta: [0.8, 3.8],
+  Theta: [4.0, 7.8],
+  Alpha1: [8.0, 9.8],
+  Alpha2: [10.0, 12.8],
+  Beta1: [13.0, 19.8],
+  Beta2: [20.0, 30.0],
+};
 const savedRun = 'eeg:last-qeeg-run';
 const action = 'min-h-11 rounded-lg border border-[#434754] bg-[#202229] px-3 py-2 text-sm hover:bg-[#272A34] active:bg-[#30333C] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F25F63] disabled:opacity-50 disabled:cursor-not-allowed';
 const primary = `${action} !border-[#C63338] !bg-[#C63338] text-white hover:!bg-[#D63E43] active:!bg-[#A8292E]`;
@@ -48,11 +59,16 @@ export function QeegScreen({ recordingId, seed }: { recordingId?: string; seed?:
   const [standard, setStandard] = useState('');
   const [reviewer, setReviewer] = useState('');
   const [aliases, setAliases] = useState('');
+  const [useProposals, setUseProposals] = useState(false);
+  const [allowSubset, setAllowSubset] = useState(false);
+  const [showLog, setShowLog] = useState(false);
+  const [interactive, setInteractive] = useState(false);
   const [windowS, setWindowS] = useState(2);
   const [overlap, setOverlap] = useState(50);
   const [fft, setFft] = useState(1);
   const [reference, setReference] = useState([1, 45]);
-  const [bands, setBands] = useState(defaults);
+  const [preset, setPreset] = useState<'research' | 'eeg32'>('research');
+  const [bands, setBands] = useState<Record<string, number[]>>(defaults);
   const [labels, setLabels] = useState(false);
   const [contours, setContours] = useState(6);
   const [inspection, setInspection] = useState<Inspection>();
@@ -84,7 +100,13 @@ export function QeegScreen({ recordingId, seed }: { recordingId?: string; seed?:
       }
       mapping[original] = mapped;
     }
-    return { standard, reviewer: reviewer.trim(), aliases: mapping };
+    return { standard, reviewer: reviewer.trim(), aliases: mapping,
+      use_proposals: useProposals, allow_subset: allowSubset };
+  }
+
+  function settings() {
+    return { window_s: windowS, overlap: overlap / 100, fft_multiplier: fft, reference_hz: reference,
+      bands, montage: montage(), labels, contours, log_power: showLog };
   }
 
   async function perform<T>(title: string, work: () => Promise<T>, done: (value: T) => void) {
@@ -104,6 +126,7 @@ export function QeegScreen({ recordingId, seed }: { recordingId?: string; seed?:
       setPairReviewer('');
       setCondition('');
       setInspection(undefined);
+      setInteractive(false);
       setRecord(value.records[0]?.recording_id ?? '');
     });
   }
@@ -137,8 +160,7 @@ export function QeegScreen({ recordingId, seed }: { recordingId?: string; seed?:
     void perform('Analyzing cleaned EEG', async () => {
       const request = resume ? {} : {
         ...source, selections: toAnalyze, pair_reviewer: pair ? pairReviewer.trim() : null,
-        settings: { window_s: windowS, overlap: overlap / 100, fft_multiplier: fft, reference_hz: reference,
-          bands, montage: montage(), labels, contours },
+        settings: settings(),
       };
       const job = await invokeBackend<{ job_id: string; run_id: string }>('start_qeeg_job', { request, resume });
       setJobId(job.job_id);
@@ -171,7 +193,10 @@ export function QeegScreen({ recordingId, seed }: { recordingId?: string; seed?:
       <p className="text-sm text-[#A5A8B1]">Estimate band power from cleaned EEG. Review sensor locations and export the figures with their measurement tables.</p>
       {!desktop && <p role="status">Open the Windows desktop app to process cleaned recordings.</p>}
       {notice && <p role="alert" className="rounded-lg border border-[#9D4A50] bg-[#351B1E] p-3 text-[#F5F5F6]">{notice}</p>}
-      <div className="grid gap-4 xl:grid-cols-[minmax(310px,1fr)_minmax(0,2fr)]">
+      {interactive && <button type="button" className={action + ' justify-self-start'} onClick={() => setInteractive(false)}>
+        Back to mapping setup
+      </button>}
+      <div className={interactive ? 'hidden' : 'grid gap-4 xl:grid-cols-[minmax(310px,1fr)_minmax(0,2fr)]'}>
         <fieldset disabled={!!busy || !desktop} className={`${surface} grid content-start gap-3`}>
           <legend className="px-1 font-semibold">Analysis setup</legend>
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-1">
@@ -269,20 +294,93 @@ export function QeegScreen({ recordingId, seed }: { recordingId?: string; seed?:
                           aria-describedby="qeeg-alias-help" />
                         <span id="qeeg-alias-help" className="text-[#A5A8B1]">Enter one reviewed mapping per line, for example EEG Fp1=Fp1.</span>
                       </label>
+                      <label className="flex min-h-11 items-center gap-2 text-sm">
+                        <input type="checkbox" checked={useProposals} onChange={(event) => { setUseProposals(event.target.checked); setInspection(undefined); }} />
+                        Use reviewed scalp-site proposals from recorded labels
+                      </label>
+                      <label className="flex min-h-11 items-center gap-2 text-sm">
+                        <input type="checkbox" checked={allowSubset} onChange={(event) => { setAllowSubset(event.target.checked); setInspection(undefined); }} />
+                        Omit unmapped channels from the scalp interpolation
+                      </label>
                     </>
                   )}
                   <button type="button" className={action} onClick={inspect}>Inspect electrodes</button>
                   {inspection && (
                     <div className="grid gap-1 break-words text-sm">
-                      <strong>{inspection.montage.issue ?? `Verified geometry · ${inspection.montage.source}`}</strong>
+                      <strong>{inspection.montage.issue ? [inspection.montage.code, inspection.montage.issue].filter(Boolean).join(' · ') : `Verified geometry · ${inspection.montage.source}`}</strong>
                       <span>{inspection.channels.length} EEG channels · {inspection.passband_hz.join('–')} Hz · {inspection.reference} reference</span>
                       <span>{inspection.channels.join(', ')}</span>
                       {Object.keys(inspection.excluded).length > 0 && <span>Excluded · {Object.keys(inspection.excluded).join(', ')}</span>}
+                      {Object.keys(inspection.montage.spatial_exclusions ?? {}).length > 0 &&
+                        <span>Unverified spatial positions · {Object.keys(inspection.montage.spatial_exclusions ?? {}).join(', ')}</span>}
+                      {inspection.montage.code === 'MONTAGE_REVIEW_REQUIRED' && inspection.channel_details.some((r) => r.site) && (
+                        <button
+                          type="button"
+                          className={action}
+                          onClick={() => {
+                            setStandard('standard_1020');
+                            setUseProposals(true);
+                            setAllowSubset(true);
+                            setInspection(undefined);
+                          }}
+                        >
+                          Load reviewed standard 10–20 proposals
+                        </button>
+                      )}
+                      <details className="text-sm">
+                        <summary className="min-h-11 cursor-pointer py-2">Review channel positions and reference labels</summary>
+                        <div className="max-h-64 overflow-auto rounded-lg border border-[#30333C] bg-[#111216]">
+                          <table className="w-full text-left text-xs">
+                            <thead className="sticky top-0 bg-[#202229] text-[#A5A8B1]">
+                              <tr>
+                                {['Original', 'Proposed Site', 'Ref', 'Type', 'Region', 'QC', 'Coordinate (m)'].map((col) => (
+                                  <th key={col} scope="col" className="px-2 py-1.5 font-semibold">{col}</th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#30333C]">
+                              {inspection.channel_details.map((row) => (
+                                <tr key={row.channel}>
+                                  <th scope="row" className="px-2 py-1.5 font-mono text-[#F5F5F6]">{row.channel}</th>
+                                  <td className="px-2 py-1.5">{inspection.montage.mapping[row.channel] ?? row.site ?? 'unmapped'}</td>
+                                  <td className="px-2 py-1.5 text-[#A5A8B1]">{row.reference ?? '—'}</td>
+                                  <td className="px-2 py-1.5 text-[#A5A8B1]">{row.type}</td>
+                                  <td className="px-2 py-1.5 text-[#A5A8B1]">{row.region}</td>
+                                  <td className="px-2 py-1.5">{row.qc}</td>
+                                  <td className="px-2 py-1.5 font-mono text-[#A5A8B1]">
+                                    {row.coordinate_m ? row.coordinate_m.map((v) => v.toFixed(3)).join(', ') : 'Not verified'}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </details>
+                      <button type="button" className={action} disabled={!inspection.duration_s}
+                        onClick={() => setInteractive(true)}>Open linked signal explorer</button>
+                      {!inspection.duration_s && <p>Run cleaning to create a continuous FIF for linked viewing.</p>}
                     </div>
                   )}
                   <details className="text-sm">
                     <summary className="cursor-pointer py-3">Welch and figure settings</summary>
                     <div className="grid grid-cols-2 gap-2">
+                      <label className="col-span-2">Band preset
+                        <select
+                          className={control}
+                          value={preset}
+                          onChange={(event) => {
+                            const next = event.target.value === 'eeg32' ? 'eeg32' : 'research';
+                            setPreset(next);
+                            const nextBands = next === 'eeg32' ? EEG32_PRESET : defaults;
+                            setBands(nextBands);
+                            setReference(next === 'eeg32' ? [0.8, 30] : [1, 45]);
+                            setBand(next === 'eeg32' ? 'Alpha1' : 'Alpha');
+                          }}
+                        >
+                          <option value="research">Research 5-band (Delta–Gamma)</option>
+                          <option value="eeg32">EEG32 6-band (Delta, Theta, Alpha1/2, Beta1/2)</option>
+                        </select>
+                      </label>
                       <label>Window (s)<input className={control} type="number" min="1" max="16" step=".5" value={windowS} onChange={(event) => setWindowS(event.target.valueAsNumber)} /></label>
                       <label>Overlap (%)<input className={control} type="number" min="0" max="75" value={overlap} onChange={(event) => setOverlap(event.target.valueAsNumber)} /></label>
                       <label>FFT length<select className={control} value={fft} onChange={(event) => setFft(Number(event.target.value))}>
@@ -303,6 +401,9 @@ export function QeegScreen({ recordingId, seed }: { recordingId?: string; seed?:
                       )))}
                       <label className="col-span-2 flex min-h-11 items-center gap-2">
                         <input type="checkbox" checked={labels} onChange={(event) => setLabels(event.target.checked)} /> Label electrodes
+                      </label>
+                      <label className="col-span-2 flex min-h-11 items-center gap-2">
+                        <input type="checkbox" checked={showLog} onChange={(event) => setShowLog(event.target.checked)} /> Include log power (dB re 1 µV²)
                       </label>
                     </div>
                   </details>
@@ -341,40 +442,57 @@ export function QeegScreen({ recordingId, seed }: { recordingId?: string; seed?:
               {item.status !== 'FAILED' && <button type="button" disabled={!!busy} className={action} onClick={() => openPreview(item.item)}>View results</button>}
             </div>
           ))}
-          {preview && (
-            <>
-              {preview.png && <img className="h-auto w-full rounded-lg bg-white" src={`data:image/png;base64,${preview.png}`}
-                alt="Welch band-power scalp maps with electrodes, with corresponding values in the channel table below." />}
-              {preview.issue && <p className="text-sm text-[#E0AF5A]">{preview.issue}</p>}
-              {preview.excluded.flatMap((row, i) => Object.entries(row).map(([channel, reason]) => (
-                <p className="text-sm text-[#A5A8B1]" key={`${i}-${channel}`}>{channel} excluded · {reason.replaceAll('_', ' ')}</p>
-              )))}
-              <button type="button" className={action} onClick={() => void openLocalFolder(preview.folder).catch((error) => setNotice(message(error)))}>Open export folder</button>
-              <p className="break-all text-xs text-[#A5A8B1]">Manifest SHA-256 {preview.manifest_sha256}</p>
-              <label className="grid max-w-52 gap-1 text-sm">Table band
-                <select className={control} value={band} onChange={(event) => setBand(event.target.value)}>
-                  {Object.keys(defaults).map((name) => <option key={name}>{name}</option>)}
-                </select>
-              </label>
-              <div className="max-h-80 overflow-auto focus-visible:outline-2 focus-visible:outline-[#F25F63]" tabIndex={0} role="region" aria-label="Scrollable channel power">
-                <table className="w-full text-left text-sm">
-                  <caption className="sr-only">{band} channel power</caption>
-                  <thead className="sticky top-0 bg-[#202229]"><tr>
-                    {['Selection', 'Channel', 'Absolute (µV²)', 'Relative (%)'].map((name) => <th key={name} scope="col" className="p-2">{name}</th>)}
-                  </tr></thead>
-                  <tbody>{preview.rows.filter((row) => row.band === band).map((row) => (
-                    <tr key={`${row.role}-${row.channel}`} className="border-t border-[#30333C]">
-                      <td className="p-2">{row.role}</td><th scope="row" className="p-2">{row.channel}</th>
-                      <td className="p-2">{format(row.absolute_uv2)}</td><td className="p-2">{format(row.relative_percent)}</td>
-                    </tr>
-                  ))}</tbody>
-                </table>
-              </div>
-            </>
-          )}
+          {preview && (() => {
+            const previewBands = [...new Set(preview.rows.map((row) => row.band))];
+            const bandList = previewBands.length ? previewBands : Object.keys(bands);
+            const activeBand = bandList.includes(band) ? band : bandList[0];
+            const hasLog = preview.rows.some((row) => row.log_power_db != null);
+            const hasDiff = preview.rows.some((row) => row.role === 'After − Before');
+            return (
+              <>
+                {preview.png && <img className="h-auto w-full rounded-lg bg-white" src={`data:image/png;base64,${preview.png}`}
+                  alt="Welch band-power scalp maps with electrodes, with corresponding values in the channel table below." />}
+                <p className="text-xs text-[#A5A8B1]">
+                  {hasDiff
+                    ? 'Shared Before/After color limits per band; zero-centered diverging scale for After − Before.'
+                    : 'Independent per-band color scales — magnitudes are not directly comparable across different bands.'}
+                </p>
+                {preview.issue && <p className="text-sm text-[#E0AF5A]">{[preview.code, preview.issue].filter(Boolean).join(' · ')}</p>}
+                {preview.excluded.flatMap((row, i) => Object.entries(row).map(([channel, reason]) => (
+                  <p className="text-sm text-[#A5A8B1]" key={`${i}-${channel}`}>{channel} excluded · {reason.replaceAll('_', ' ')}</p>
+                )))}
+                <button type="button" className={action} onClick={() => void openLocalFolder(preview.folder).catch((error) => setNotice(message(error)))}>Open export folder</button>
+                <p className="break-all text-xs text-[#A5A8B1]">Manifest SHA-256 {preview.manifest_sha256}</p>
+                <label className="grid max-w-52 gap-1 text-sm">Table band
+                  <select className={control} value={activeBand} onChange={(event) => setBand(event.target.value)}>
+                    {bandList.map((name) => <option key={name}>{name}</option>)}
+                  </select>
+                </label>
+                <div className="max-h-80 overflow-auto focus-visible:outline-2 focus-visible:outline-[#F25F63]" tabIndex={0} role="region" aria-label="Scrollable channel power">
+                  <table className="w-full text-left text-sm">
+                    <caption className="sr-only">{activeBand} channel power</caption>
+                    <thead className="sticky top-0 bg-[#202229]"><tr>
+                      {['Selection', 'Channel', 'Absolute (µV²)', 'Relative (%)', ...(hasLog ? ['Log (dB re 1 µV²)'] : [])].map((name) => <th key={name} scope="col" className="p-2">{name}</th>)}
+                    </tr></thead>
+                    <tbody>{preview.rows.filter((row) => row.band === activeBand).map((row) => (
+                      <tr key={`${row.role}-${row.channel}`} className="border-t border-[#30333C]">
+                        <td className="p-2">{row.role}</td><th scope="row" className="p-2">{row.channel}</th>
+                        <td className="p-2">{format(row.absolute_uv2)}</td><td className="p-2">{format(row.relative_percent)}</td>
+                        {hasLog && <td className="p-2">{format(row.log_power_db ?? null)}</td>}
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              </>
+            );
+          })()}
           <p className="text-xs text-[#A5A8B1]">{catalog?.normative ?? 'BLOCKED — VALIDATED REFERENCE REQUIRED'} · Normative Z-scores</p>
         </section>
       </div>
+      {interactive && inspection?.duration_s && source && (
+        <InteractiveQeeg key={record} source={source} recording={record} duration={inspection.duration_s}
+          channelDetails={inspection.channel_details} condition={selected?.selection} settings={settings()} />
+      )}
     </section>
   );
 }

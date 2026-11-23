@@ -169,6 +169,7 @@ def test_single_import_clean_qeeg_and_export(tmp_path, extension, save_cleaned):
         "band_power.csv",
         "band_power.parquet",
         "methods.json",
+        "psd.parquet",
     }
     for name, digest in manifest["artifacts"].items():
         assert compute_sha256(folder / name) == digest

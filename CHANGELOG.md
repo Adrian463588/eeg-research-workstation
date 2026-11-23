@@ -2,6 +2,20 @@
 
 All notable changes to the offline **EEG Research Workstation** Windows desktop application are documented here.
 
+## [0.8.0] - 2026-11-22
+
+### Sprint 12 — QEEG Montage Repair, Interactive Signal Explorer & Brain Movie
+
+- Validate binary EDF/BDF declared data-record counts before import and QEEG (`CORRUPT_SOURCE`). Separate scalp location review (`Review channel positions and reference labels`) from the stored EEG reference and support 1-click `Load reviewed standard 10–20 proposals` with verified sensor subsets (isolating unmapped `Add_lead` channels).
+- Add **EEG32 sub-band preset** (`Delta`, `Theta`, `Alpha1`, `Alpha2`, `Beta1`, `Beta2`) alongside standard 5-band QEEG, canonicalize `settings.bands` by ascending frequency across Rust `serde_json` (`BTreeMap`) IPC boundaries in `python/eeg_worker/qeeg.py::settings_for`, and enforce disjointness + `>= 2/window` Hz frequency-bin bounds.
+- Add waveform-driven interval selection, visual Recording Overview bar, `Channels and QC` (`GOOD/REVIEW/BAD/UNKNOWN` pills with metric tooltips + `Select valid EEG`), time-linked Welch PSD (`Linear` / `Log₁₀` axis toggle), per-band GridSpec topomap formatting without colliding scientific multipliers, optional log power, and reference-checked Raw/Cleaned overlays.
+- Add bounded scalp-power Brain Movie playback (`<= 24` measured windows, fixed color scale) and frame export, butterfly display, single/dual measurement cursors (`~Hz` period estimate), artifact shading, Butterworth band-isolated display traces, STFT spectrogram, keyboard-focusable scrollable trace strip (`tabIndex={0}`), and SciPy Welch/STFT numerical parity tests (`tests/test_sprint12_qeeg.py`) + native WebView2 verification (`scripts/verify-sprint12-native.mjs`).
+
+### Batch EEG Import 5-Step Guided Workflow Redesign & Accessibility
+
+- Refactored `BatchScreen.tsx` into modular `apps/desktop/src/components/batch/` wizard (`Step 1` Scan -> `Step 2` Research Overview -> `Step 3` Review Participants compact paginated table with search/filters/bulk folder assignment/Undo -> `Step 4` Configure & Output with progressive disclosure -> `Step 5` Review & Start with blocker jump buttons).
+- Hardened spotlight popover & onboarding contrast for WCAG 2.2 AA compliance (`OnboardingPrimitives.tsx`, `onboarding.ts`) and added `batch-redesign.test.tsx` + `batch-redesign.spec.ts` E2E verification across 30-row flows.
+
 ## [0.7.0] - 2026-11-22
 
 - Added QEEG Brain Mapping for cleaned EDF/BDF, completed batches, and Research Workspaces with verified timelines.

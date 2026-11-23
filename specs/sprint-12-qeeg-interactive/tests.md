@@ -1,0 +1,21 @@
+# Tests — Sprint 12 Traceability Matrix
+
+- **T12-001–007 (Container Integrity, Reviewed 10–20 Positions, Units & Analytic Sinusoid / SciPy Parity):**
+  - `tests/test_sprint12_qeeg.py::test_declared_records_mismatch_rejected_before_import[edf|bdf]`
+  - `tests/test_sprint12_qeeg.py::test_ear_referenced_sensors_are_reviewed_without_rereferencing`
+  - `tests/test_sprint12_qeeg.py::test_scipy_welch_and_stft_numerical_parity`
+  - `tests/test_sprint12_qeeg.py::test_gamma_unavailable_when_lowpass_excludes_band`
+  - `tests/test_sprint12_qeeg.py::test_eeg32_subband_preset_end_to_end`
+  - `tests/test_sprint12_qeeg.py::test_settings_for_canonicalizes_alphabetized_json_bands_and_rejects_overlaps`
+  - `tests/test_sprint11_qeeg.py::test_mne_density_and_power_match_independent_reference`, `test_invalid_windows_zero_denominator_and_gamma`, `test_reviewed_template_blocks_unmapped_and_duplicate_positions`
+- **T12-008–014 (Sample-Aligned Intervals, Channel Subsets, Cancellation/Retry, Truthful Brain Movie & Aligned Overlays):**
+  - `tests/test_sprint12_qeeg.py::test_linked_interval_overlay_and_measured_movie`
+  - `apps/desktop/src/__tests__/sprint12-qeeg.test.tsx`:
+    - `guides MONTAGE_REVIEW_REQUIRED -> 1-click proposal loading -> EEG32 preset & log-power export table`
+    - `supports channel QC, UPDATING + cancel/retry, overlay checks, dual cursors, spectrogram, movie, keyboard shortcuts, and WCAG`
+- **T12-015–021 (QC States, Butterfly, Dual Cursors, Band Isolation, STFT Spectrogram, Overview Bar & Keyboard Access):**
+  - `apps/desktop/src/__tests__/sprint12-qeeg.test.tsx` (QC badges, overview slider, cursors, spectrogram canvas, movie controls, `tabIndex={0}` scrollable trace container)
+  - `apps/desktop/e2e/sprint12-qeeg.spec.ts` (Real Chromium E2E across `1280x720`, `1440x900`, `1920x1080` at 100%, 125%, 150% DPI + `axe-core` WCAG 2.2 AA audit)
+- **T12-022–026 (Single & Batch Flows, Native Packaged Windows WebView2 App, Offline Restart & Regression):**
+  - `scripts/verify-sprint12-native.mjs` against `target/release/bundle/portable/EEG-Research-Workstation-v0.8.0-win64-offline/eeg-research-workstation.exe` (6/6 PASS: binary EDF gate, synthetic drag `[6, 10]` PSD/map, Both overlay + Butterfly + STFT spectrogram, 5-frame Brain Movie playback, `axe-core` WCAG in WebView2, ZIP Batch paired comparison exports).
+  - Full regression suites: `pytest tests/ -v --tb=short` (86/86), `cargo test --workspace --locked` (15/15), `vitest run` (5/5 files, 31/31 tests), `playwright test` (19/19).

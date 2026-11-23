@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import base64
+import re
 from bisect import bisect_right
+from contextlib import ExitStack, contextmanager
 from functools import lru_cache
 from importlib.metadata import version
 from pathlib import Path
@@ -14,8 +16,15 @@ import numpy as np
 from scipy.spatial import QhullError
 
 from .batch import _exclusive
-from .batch_sources import local_path, signature_of
-from .importer import compute_sha256
+from .batch_sources import BatchSources, local_path, signature_of
+from .importer import compute_sha256, edf_layout
+from .qeeg_explorer import (
+    compared_original,
+    describe_channels,
+    spectrum_artifact,
+    spectrum_preview,
+    waveform_request,
+)
 from .qeeg_figures import INTERPOLATION, export_figures
 from .qeeg_spectral import BANDS, band_table, estimate, reviewed_montage, sensors
 from .research_store import (
@@ -73,6 +82,7 @@ def catalog(request):
         "batch": workspace.batch_dir if workspace else root,
         "reviews": reviews,
         "config_sha256": batch["config_sha256"],
+        "sources": batch.get("request", {}).get("sources", []),
     }
     return (
         [r for r in records if reviews.get(r["recording_id"]) != "exclude"],
@@ -82,8 +92,47 @@ def catalog(request):
     )
 
 
+def verify_original(record, file):
+    if compute_sha256(file) != record["source_hash"]:
+        raise ValueError(
+            "CORRUPT_SOURCE: Original EEG SHA-256 does not match the registered recording."
+        )
+    if file.suffix.lower() in {".edf", ".bdf"}:
+        try:
+            return edf_layout(file)
+        except ValueError as exc:
+            raise ValueError(f"CORRUPT_SOURCE: {exc}") from exc
+    return {}
+
+
+@contextmanager
+def original_file(record, paths):
+    if record.get("raw_source"):
+        yield Path(record["raw_source"])
+        return
+    sources = paths.get("sources", [])
+    if not sources or not all(Path(source).exists() for source in sources):
+        yield None
+        return
+    with ExitStack() as stack:
+        inventory = BatchSources([Path(source) for source in sources], stack)
+        destination = Path(
+            stack.enter_context(TemporaryDirectory(prefix="qeeg-original-"))
+        )
+        yield inventory.materialize(record["source"], destination)
+
+
 def input_files(record, paths, header_only=False):
     rec = record["recording_id"]
+    integrity = record.get("source_integrity")
+    legacy_batch = (
+        paths
+        and integrity is None
+        and str(record.get("source", "")).lower().endswith((".edf", ".bdf"))
+    )
+    if record.get("raw_source") or (legacy_batch and not header_only):
+        with original_file(record, paths) as original:
+            integrity = verify_original(record, original) if original else None
     if paths:
         base = resolve_below(paths["batch"], record["folder"])
 
@@ -162,7 +211,11 @@ def input_files(record, paths, header_only=False):
         inst,
         manifest,
         mode,
-        {"fif": hashes, "processing_manifest_sha256": compute_sha256(manifest_file)},
+        {
+            "fif": hashes,
+            "processing_manifest_sha256": compute_sha256(manifest_file),
+            "source_integrity": integrity,
+        },
     )
 
 
@@ -182,16 +235,30 @@ def settings_for(request):
         raise ValueError(
             "Use 1–16 s Welch windows, 0–75% overlap, FFT multiplier 1/2/4, and an ordered reference range."
         )
-    bands = {
-        name: list(map(float, settings.get("bands", BANDS).get(name, bounds)))
-        for name, bounds in BANDS.items()
-    }
-    end = 0
-    for left, right in bands.values():
+    raw_bands = settings.get("bands", BANDS)
+    if not isinstance(raw_bands, dict) or not 1 <= len(raw_bands) <= 8:
+        raise ValueError("Choose 1–8 ordered frequency bands.")
+    parsed = []
+    for name, bounds in raw_bands.items():
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,23}", name):
+            raise ValueError("Band labels must be 1–24 letters, digits, spaces, _ or -.")
+        if not isinstance(bounds, (list, tuple)) or len(bounds) != 2:
+            raise ValueError(f"Band {name} requires two numeric boundary frequencies.")
+        left, right = float(bounds[0]), float(bounds[1])
+        if not (np.isfinite(left) and np.isfinite(right) and 0 <= left < right <= 250):
+            raise ValueError(
+                "Band ranges must be ordered, disjoint and at least two native frequency bins wide."
+            )
+        parsed.append((left, right, name))
+    parsed.sort(key=lambda item: (item[0], item[1]))
+    bands = {}
+    end = 0.0
+    for left, right, name in parsed:
         if not end <= left < right <= 250 or right - left < 2 / window:
             raise ValueError(
                 "Band ranges must be ordered, disjoint and at least two native frequency bins wide."
             )
+        bands[name] = [left, right]
         end = right
     contours = settings.get("contours", 6)
     if type(contours) is not int or not 0 <= contours <= 8:
@@ -205,6 +272,7 @@ def settings_for(request):
         "labels": bool(settings.get("labels", False)),
         "contours": contours,
         "montage": settings.get("montage", {}),
+        "log_power": settings.get("log_power") is True,
     }
 
 
@@ -274,9 +342,38 @@ def verified_condition(record, timeline, selection, rate, size):
     }
 
 
-def analyze(record, opened, timeline, selection, settings, role):
+def time_samples(interval, rate, size, minimum=1):
+    if not isinstance(interval, (list, tuple)) or len(interval) != 2:
+        raise ValueError("Enter a start and end time in seconds.")
+    start, end = map(float, interval)
+    if not 0 <= start < end <= size / rate + 1e-8:
+        raise ValueError("Select an ordered time range inside the cleaned recording.")
+    left, right = round(start * rate), min(size, round(end * rate))
+    if right - left < minimum:
+        raise ValueError(f"Select at least {minimum / rate:g} s for this analysis.")
+    return left, right
+
+
+def analyze(record, opened, timeline, selection, settings, role, *, raw=None):
     inst, manifest, mode, hashes = opened
     channels, excluded = sensors(inst, manifest)
+    selection = selection or {}
+    selected = selection.get("channels")
+    if selected is not None:
+        if (
+            not isinstance(selected, list)
+            or not selected
+            or any(name not in inst.ch_names for name in selected)
+        ):
+            raise ValueError("Choose one or more known recording channels.")
+        excluded.update(
+            {
+                name: "outside_channel_selection"
+                for name in channels
+                if name not in selected
+            }
+        )
+        channels = [name for name in channels if name in selected]
     if not 1 <= len(channels) <= 256:
         raise ValueError("QEEG supports 1–256 eligible EEG channels.")
     rate = float(inst.info["sfreq"])
@@ -347,15 +444,74 @@ def analyze(record, opened, timeline, selection, settings, role):
 
     if any(not 0 <= a < b <= size for a, b in retained):
         raise ValueError("Retained intervals leave the cleaned recording.")
-    requested, review = verified_condition(record, timeline, selection, rate, size)
+    requested, review = verified_condition(
+        record, timeline, selection if "condition" in selection else None, rate, size
+    )
+    interval = selection.get("time_range_s")
+    exact = time_samples(interval, rate, size, window) if interval is not None else None
+    if exact:
+        requested = selected_spans(requested, [exact], [])
     spans = selected_spans(retained, requested, rejected)
     cfg = manifest["config"]
     flat_uv, clip_uv = float(cfg["flatline_uv"]), float(cfg["clip_uv"])
+    raw_spectrum = None
+    if raw is not None:
+        original = read
+
+        def read(left, right):
+            return np.concatenate(
+                (
+                    original(left, right),
+                    raw.get_data(
+                        picks=channels,
+                        start=left,
+                        stop=right,
+                        reject_by_annotation="NaN",
+                        units="uV",
+                    ),
+                )
+            )
+
     density, frequency, counts = estimate(
-        spans, read, len(channels), rate, window, overlap, n_fft, flat_uv, clip_uv
+        spans,
+        read,
+        len(channels) * (2 if raw is not None else 1),
+        rate,
+        window,
+        overlap,
+        n_fft,
+        flat_uv,
+        clip_uv,
+        paired=raw is not None,
     )
+    if raw is not None:
+        raw_spectrum = density[len(channels) :]
+        density, counts = density[: len(channels)], counts[: len(channels)]
+    if exact and not np.any(counts):
+        raise ValueError(
+            "This interval has no complete artifact-free Welch windows. Select a longer retained interval."
+        )
     rows = band_table(
         channels, density, frequency, limits, reference, counts, settings["bands"]
+    )
+    if settings["log_power"]:
+        for row in rows:
+            power = row["absolute_uv2"]
+            row["log_power_db"] = (
+                float(10 * np.log10(power)) if power is not None and power > 0 else None
+            )
+    raw_rows = (
+        band_table(
+            channels,
+            raw_spectrum,
+            frequency,
+            limits,
+            reference,
+            counts,
+            settings["bands"],
+        )
+        if raw is not None
+        else []
     )
     mapped = [ch for ch, count in zip(channels, counts, strict=True) if count]
     excluded.update(
@@ -376,7 +532,11 @@ def analyze(record, opened, timeline, selection, settings, role):
             },
         )
     )
-    rows = [row for row in rows if row["channel"] in mapped] if mapped else rows
+    rows = (
+        [row for row in rows if row["channel"] in mapped]
+        if mapped and not exact
+        else rows
+    )
     identity = {
         **{key: record[key] for key in KEYS},
         "condition": selection.get("condition") if selection else None,
@@ -403,6 +563,7 @@ def analyze(record, opened, timeline, selection, settings, role):
         "units": {"density": "µV²/Hz", "absolute": "µV²", "relative": "%"},
         "measured_range_hz": limits,
         "effective_reference_hz": reference,
+        "log_power_reference_uv2": 1 if settings["log_power"] else None,
         "applied_reference": manifest["reference_applied"],
         "average_reference_channels": reference_channels,
         "auxiliary_reference_contributors": [
@@ -415,6 +576,16 @@ def analyze(record, opened, timeline, selection, settings, role):
         "identity": identity,
         "positions": montage,
         "rows": [dict(row, **identity, role=role) for row in rows],
+        "raw_rows": [
+            dict(row, **identity, role="Raw (matched windows)") for row in raw_rows
+        ],
+        "density": {
+            "frequency_hz": frequency,
+            "channels": channels,
+            "cleaned": density,
+            "raw": raw_spectrum,
+            "accepted_windows": counts,
+        },
         "evidence": {
             "identity": identity,
             "input_type": mode,
@@ -424,6 +595,9 @@ def analyze(record, opened, timeline, selection, settings, role):
             "batch_config_sha256": record.get("batch_config_sha256"),
             "qc_review": record.get("qc_review"),
             "timeline_review": review,
+            "time_range_samples": exact,
+            "time_range_s": [sample / rate for sample in exact] if exact else None,
+            "requested_channels": selected,
             "montage": evidence,
             "spectral": spectral,
             "processing": manifest,
@@ -467,6 +641,75 @@ def check_pair(before, after):
         )
 
 
+def movie_for(record, opened, timeline, selection, settings, analysis, config):
+    start_end = analysis["evidence"]["time_range_samples"]
+    positions = analysis["positions"]
+    if not start_end or positions is None:
+        raise ValueError(
+            "A brain movie needs a selected time range and a verified scalp montage."
+        )
+    band, metric = config.get("band"), config.get("metric")
+    if band not in settings["bands"] or metric not in {
+        "absolute_uv2",
+        "relative_percent",
+        "log_power_db",
+    }:
+        raise ValueError("Choose a supported movie band and power metric.")
+    if metric == "log_power_db" and not settings["log_power"]:
+        raise ValueError("Enable log power before generating a log-power movie.")
+    rate = analysis["evidence"]["spectral"]["rate_hz"]
+    duration, interval = float(config["window_s"]), float(config["step_s"])
+    if not settings["window_s"] <= duration <= 30 or not 0.25 <= interval <= 30:
+        raise ValueError(
+            "Use a movie window at least as long as Welch and a step from .25 to 30 s."
+        )
+    window, step = round(duration * rate), max(1, round(interval * rate))
+    start, end = start_end
+    offsets = range(start, end - window + 1, step)
+    if not 1 <= len(offsets) <= 24:
+        raise ValueError(
+            "Select a range, window and step that produce 1–24 movie frames."
+        )
+    frames = []
+    for left in offsets:
+        bounds = [left / rate, (left + window) / rate]
+        frame = {
+            "time_range_s": bounds,
+            "values": None,
+            "reason": "Insufficient verified power in this frame.",
+        }
+        try:
+            measured = analyze(
+                record,
+                opened,
+                timeline,
+                {**selection, "time_range_s": bounds},
+                settings,
+                "Recording",
+            )
+        except ValueError as error:
+            frame["reason"] = str(error)
+        else:
+            values = {
+                row["channel"]: row.get(metric)
+                for row in measured["rows"]
+                if row["band"] == band
+            }
+            ordered = [values.get(name) for name in positions.ch_names]
+            if all(value is not None and np.isfinite(value) for value in ordered):
+                frame.update(values=ordered, reason=None)
+        frames.append(frame)
+    return {
+        "band": band,
+        "metric": metric,
+        "frames": frames,
+        "channels": positions.ch_names,
+        "window_samples": window,
+        "step_samples": step,
+        "rate_hz": rate,
+    }
+
+
 def checkpoint(folder, digest):
     path = resolve_below(folder, "figure_manifest.json")
     manifest = read_json(path)
@@ -478,7 +721,7 @@ def checkpoint(folder, digest):
     return manifest
 
 
-def publish(folder, results, settings, digest, pair_review):
+def publish(folder, results, settings, digest, pair_review, movie=None):
     if len(results) == 2:
         check_pair(*results)
     with TemporaryDirectory(prefix=".qeeg-", dir=folder.parent) as temp:
@@ -499,8 +742,14 @@ def publish(folder, results, settings, digest, pair_review):
                 [],
                 "Electrode geometry could not be interpolated. Channel power is available.",
             )
+        spectrum_artifact(stage, results)
+        frames = None
+        if movie:
+            from .qeeg_figures import export_movie
+
+            frames = export_movie(stage, movie, results[0]["positions"])
         evidence = {
-            "schema": 1,
+            "schema": 2,
             "fingerprint": digest,
             "pair_review": pair_review,
             "settings": settings,
@@ -509,6 +758,15 @@ def publish(folder, results, settings, digest, pair_review):
             "software_versions": SOFTWARE,
             "normative": NORMATIVE,
             "panels": panels,
+            "movie": frames,
+            "code": next(
+                (
+                    r["evidence"]["montage"].get("code")
+                    for r in results
+                    if r["evidence"]["montage"].get("code")
+                ),
+                None,
+            ),
             "status": "MAPPED" if panels else "NUMERIC_ONLY",
             "issue": issue
             or (None if panels else "No bands have usable scalp values."),
@@ -589,12 +847,46 @@ def _execute(request, progress):
         rows = (
             pd.read_parquet(numeric).replace({np.nan: None}).to_dict(orient="records")
         )
+
+        def verified_preview_file(name):
+            file = resolve_below(folder, name)
+            if compute_sha256(file) != manifest["artifacts"][name]:
+                raise ValueError(f"The saved {name} artifact checksum changed.")
+            return file
+
+        spectra = (
+            spectrum_preview(verified_preview_file("psd.parquet"))
+            if "psd.parquet" in manifest["artifacts"]
+            else []
+        )
+        raw_rows = []
+        if "raw_band_power.parquet" in manifest["artifacts"]:
+            raw_rows = (
+                pd.read_parquet(verified_preview_file("raw_band_power.parquet"))
+                .replace({np.nan: None})
+                .to_dict(orient="records")
+            )
+        movie = manifest.get("movie")
+        if movie:
+            total_bytes = 0
+            for frame in movie["frames"]:
+                if frame["filename"]:
+                    data = verified_preview_file(frame["filename"]).read_bytes()
+                    total_bytes += len(data)
+                    if total_bytes > 3_500_000:
+                        raise ValueError("Saved movie previews exceed the IPC budget.")
+                    frame["png"] = base64.b64encode(data).decode("ascii")
         return {
             "png": preview,
             "rows": rows,
             "folder": str(folder),
             "status": manifest["status"],
+            "code": manifest.get("code"),
             "issue": manifest["issue"],
+            "time_range_s": manifest["inputs"][0].get("time_range_s"),
+            "spectra": spectra,
+            "raw_rows": raw_rows,
+            "movie": movie,
             "excluded": [row["excluded_channels"] for row in manifest["inputs"]],
             "manifest_sha256": compute_sha256(manifest_path),
         }
@@ -624,13 +916,16 @@ def _execute(request, progress):
             ],
             "normative": NORMATIVE,
         }
-    if action == "inspect":
+    if action in {"inspect", "waveform"}:
         record = next(
             (r for r in records if r["recording_id"] == request["recording_id"]), None
         )
         if record is None:
             raise ValueError("Choose an eligible cleaned recording.")
-        inst, manifest, mode, _ = input_files(record, paths, header_only=True)
+        opened = input_files(record, paths, header_only=action == "inspect")
+        if action == "waveform":
+            return waveform_request(request, record, paths, opened)
+        inst, manifest, mode, _ = opened
         channels, excluded = sensors(inst, manifest)
         _, montage = (
             reviewed_montage(inst, channels, request.get("montage", {}))
@@ -644,6 +939,10 @@ def _execute(request, progress):
             "input_type": mode,
             "passband_hz": manifest["effective_passband_hz"],
             "reference": manifest["reference_applied"],
+            "duration_s": float(inst.n_times / inst.info["sfreq"])
+            if mode == "cleaned_continuous_fif"
+            else None,
+            "channel_details": describe_channels(inst, manifest, montage),
         }
     if action != "run":
         raise ValueError("Unknown QEEG action.")
@@ -676,7 +975,7 @@ def _execute(request, progress):
 
         labels = [
             f"{r['participant_id']} / {r['session_id']}"
-            + (f" / {s['condition']}" if s else "")
+            + (f" / {s['condition']}" if s and "condition" in s else "")
             for r, s in group
         ]
         item = {"item": index, "label": " → ".join(labels)}
@@ -686,7 +985,7 @@ def _execute(request, progress):
             opened = [input_files(record, paths) for record, _ in group]
             digest = signature_of(
                 [
-                    1,
+                    2,
                     stored,
                     index,
                     SOFTWARE,
@@ -706,31 +1005,66 @@ def _execute(request, progress):
                     f"Estimating channel spectra for {index + 1} of {len(groups)}",
                 )
                 roles = ("Before", "After") if pair else ("Recording",)
-                results = [
-                    analyze(
-                        dict(
-                            record,
-                            batch_config_sha256=paths.get("config_sha256"),
-                            qc_review=paths.get("reviews", {}).get(
-                                record["recording_id"]
-                            ),
-                        ),
+                results = []
+                for (record, selection), opened_record, role in zip(
+                    group, opened, roles, strict=True
+                ):
+                    record = dict(
+                        record,
+                        batch_config_sha256=paths.get("config_sha256"),
+                        qc_review=paths.get("reviews", {}).get(record["recording_id"]),
+                    )
+                    timeline = timelines.get(record["recording_id"])
+                    if (selection or {}).get("compare_raw") is True:
+                        with compared_original(record, paths, opened_record) as (
+                            raw,
+                            reason,
+                        ):
+                            if reason:
+                                raise ValueError(reason)
+                            results.append(
+                                analyze(
+                                    record,
+                                    opened_record,
+                                    timeline,
+                                    selection,
+                                    settings,
+                                    role,
+                                    raw=raw,
+                                )
+                            )
+                    else:
+                        results.append(
+                            analyze(
+                                record,
+                                opened_record,
+                                timeline,
+                                selection,
+                                settings,
+                                role,
+                            )
+                        )
+                movie = None
+                if request.get("movie"):
+                    if pair or len(groups) != 1:
+                        raise ValueError(
+                            "A brain movie requires exactly one recording selection."
+                        )
+                    movie = movie_for(
+                        record,
                         opened_record,
-                        timelines.get(record["recording_id"]),
-                        selection,
+                        timeline,
+                        selection or {},
                         settings,
-                        role,
+                        results[0],
+                        request["movie"],
                     )
-                    for (record, selection), opened_record, role in zip(
-                        group, opened, roles, strict=True
-                    )
-                ]
                 emit(
                     2,
                     "export",
                     f"Saving scientific outputs for {index + 1} of {len(groups)}",
                 )
-                evidence = publish(folder, results, settings, digest, pair)
+                evidence = publish(folder, results, settings, digest, pair, movie)
             item.update(status=evidence["status"], issue=evidence["issue"])
         except (OSError, ValueError, RuntimeError, KeyError, TypeError) as error:
             item.update(status="FAILED", issue=str(error))

@@ -54,10 +54,24 @@ fn prepare(root: &Path, request: &mut Value) -> Result<(), String> {
                     "The registered preprocessing artifact is outside its processing run.".into(),
                 );
             }
+            let raw = root
+                .join(&bundle.summary.raw_rel_path)
+                .canonicalize()
+                .map_err(|_| "Registered original EEG file is unavailable.")?;
+            let raw_folder = root
+                .join("data")
+                .join("raw")
+                .canonicalize()
+                .map_err(|error| error.to_string())?
+                .join(id);
+            if raw.parent() != Some(raw_folder.as_path()) {
+                return Err("The original EEG is outside its recording folder.".into());
+            }
             request["single"] = json!({
                 "recording_id": bundle.summary.recording_id, "participant_id": bundle.summary.participant_id,
                 "session_id": bundle.summary.session_id, "source_hash": bundle.summary.sha256,
-                "processing_run_id": run.id, "epochs_path": display_local_path(&epochs)
+                "processing_run_id": run.id, "epochs_path": display_local_path(&epochs),
+                "raw_source": display_local_path(&raw)
             });
         }
         Some("batch" | "workspace") => {
@@ -121,7 +135,7 @@ pub async fn qeeg_command(mut request: Value) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let root = workspace_root();
         match request["action"].as_str() {
-            Some("catalog" | "inspect") => prepare(&root, &mut request)?,
+            Some("catalog" | "inspect" | "waveform") => prepare(&root, &mut request)?,
             Some("state" | "preview") => {
                 let id = request["run_id"].as_str().ok_or("Select a saved QEEG job.")?;
                 let folder = run_folder(&root, id)?;
@@ -174,6 +188,11 @@ pub async fn start_qeeg_job(
         let folder = run_folder(&root, &run_id)?;
         if resume.is_some() {
             request = read_job_file(&folder, "request.json")?;
+            if request["source"] == "single" && request["single"]["raw_source"].is_null() {
+                return Err(
+                    "Start a new job to validate the original recording for Sprint 12.".into(),
+                );
+            }
         } else {
             prepare(&root, &mut request)?;
             request["action"] = json!("run");

@@ -161,6 +161,7 @@ export function SignalExplorerScreen(props: {
         secondaryActions={[
           { label: 'Add Annotation', onClick: () => setAnnModalOpen(true) },
           { label: 'Spectral Peek', onClick: () => props.onNavigate('features') },
+          ...(props.session.processingRunId ? [{ label: 'Interactive QEEG', onClick: () => props.onNavigate('qeeg') }] : []),
         ]}
         primaryAction={{ label: 'Open Preprocessing', onClick: () => props.onNavigate('preprocess') }}
       />

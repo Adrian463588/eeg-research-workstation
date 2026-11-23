@@ -202,7 +202,8 @@ def _process(source, row, selected, source_hash, stage, workspace, config, batch
             "source": row["selected"], "source_folder_note": row["folder"],
             "alternate_exports": _compare_exports(source, row, selected, workspace), "sfreq_hz": manifest["sfreq_hz"],
             "duration_s": imported["duration_s"], "source_channels": imported["channels"],
-            "warnings": imported["warnings"], "retained_epochs": manifest["n_retained_epochs"],
+            "warnings": imported["warnings"], "source_integrity": imported["source_integrity"],
+            "retained_epochs": manifest["n_retained_epochs"],
             "rejected_epochs": manifest["n_total_epochs"] - manifest["n_retained_epochs"],
             "feature_rows": len(frame), "feature_channels": channels, "feature_columns": features["feature_columns"]}
     (stage / "report.html").write_text(report_html("Recording descriptives", desc,
