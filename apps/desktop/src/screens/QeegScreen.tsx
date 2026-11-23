@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cancelJob, invokeBackend, isTauriRuntime, openLocalFolder, trackJobProgress } from '../lib/ipc';
 import { InteractiveQeeg, type ChannelReview } from './InteractiveQeeg';
 
@@ -88,6 +88,30 @@ export function QeegScreen({ recordingId, seed }: { recordingId?: string; seed?:
     ...(condition && current.review_id ? { selection: { condition, review_id: current.review_id } } : {}),
   } : undefined;
   const desktop = isTauriRuntime();
+  const reviewerInputRef = useRef<HTMLInputElement>(null);
+  const missingReviewer = Boolean(standard && !reviewer.trim());
+  const needsMontageReview = preview?.code === 'MONTAGE_REVIEW_REQUIRED' ||
+    Boolean(result?.items.some((it) => it.status === 'NUMERIC_ONLY' && /montage/i.test(it.issue ?? '')));
+
+  function focusReviewer() {
+    reviewerInputRef.current?.focus();
+    reviewerInputRef.current?.scrollIntoView?.({ block: 'center' });
+  }
+
+  function applyStandard1020Proposals() {
+    setStandard('standard_1020');
+    setUseProposals(true);
+    setAllowSubset(true);
+    setInspection(undefined);
+    setInteractive(false);
+    setNotice('');
+    if (!current && recordingId) {
+      load({ source: 'single', single_id: recordingId });
+    }
+    if (!reviewer.trim()) {
+      setTimeout(() => focusReviewer(), 0);
+    }
+  }
 
   function montage() {
     if (!standard) return {};
@@ -145,14 +169,32 @@ export function QeegScreen({ recordingId, seed }: { recordingId?: string; seed?:
   }
 
   function inspect() {
+    let nextMontage: Record<string, unknown>;
+    try {
+      nextMontage = montage();
+    } catch (error) {
+      setNotice(message(error));
+      if (missingReviewer) focusReviewer();
+      return;
+    }
     void perform('Inspecting channel types and coordinates', () => command<Inspection>({
-      ...source, action: 'inspect', recording_id: record, montage: montage(),
+      ...source, action: 'inspect', recording_id: record, montage: nextMontage,
     }), setInspection);
   }
 
   const toAnalyze = selections.length ? selections : selected ? [selected] : [];
   const canRun = Boolean(source && toAnalyze.length && (!pair || (selections.length === 2 && pairReviewer.trim())));
   function run(resume?: string) {
+    let nextSettings: Record<string, unknown> | undefined;
+    if (!resume) {
+      try {
+        nextSettings = settings();
+      } catch (error) {
+        setNotice(message(error));
+        if (missingReviewer) focusReviewer();
+        return;
+      }
+    }
     setPreview(undefined);
     setResult(undefined);
     setProgress(null);
@@ -160,7 +202,7 @@ export function QeegScreen({ recordingId, seed }: { recordingId?: string; seed?:
     void perform('Analyzing cleaned EEG', async () => {
       const request = resume ? {} : {
         ...source, selections: toAnalyze, pair_reviewer: pair ? pairReviewer.trim() : null,
-        settings: settings(),
+        settings: nextSettings,
       };
       const job = await invokeBackend<{ job_id: string; run_id: string }>('start_qeeg_job', { request, resume });
       setJobId(job.job_id);
@@ -168,17 +210,44 @@ export function QeegScreen({ recordingId, seed }: { recordingId?: string; seed?:
       localStorage.setItem(savedRun, job.run_id);
       try {
         const tracked = trackJobProgress(job.job_id, (pct, text) => { setProgress(pct); setStage(text); });
-        return (await tracked.promise).result as Result;
+        const finalResult = (await tracked.promise).result as Result;
+        let autoPreview: Preview | undefined;
+        if (finalResult.items.length === 1 && finalResult.items[0].status !== 'FAILED') {
+          try {
+            autoPreview = await command<Preview>({ action: 'preview', run_id: job.run_id, item: finalResult.items[0].item });
+          } catch {
+            autoPreview = undefined;
+          }
+        }
+        return { finalResult, autoPreview };
       } finally {
         setJobId('');
       }
-    }, setResult);
+    }, ({ finalResult, autoPreview }) => {
+      setResult(finalResult);
+      if (autoPreview) setPreview(autoPreview);
+    });
   }
 
   function reopen() {
-    void perform('Checking saved QEEG job', () => command<Result | null>({ action: 'state', run_id: runId }), (saved) => {
-      if (saved) setResult(saved);
-      else setNotice('This run was interrupted. Resume to verify and reuse completed outputs.');
+    void perform('Checking saved QEEG job', async () => {
+      const saved = await command<Result | null>({ action: 'state', run_id: runId });
+      let autoPreview: Preview | undefined;
+      if (saved && saved.items.length === 1 && saved.items[0].status !== 'FAILED') {
+        try {
+          autoPreview = await command<Preview>({ action: 'preview', run_id: runId, item: saved.items[0].item });
+        } catch {
+          autoPreview = undefined;
+        }
+      }
+      return { saved, autoPreview };
+    }, ({ saved, autoPreview }) => {
+      if (saved) {
+        setResult(saved);
+        if (autoPreview) setPreview(autoPreview);
+      } else {
+        setNotice('This run was interrupted. Resume to verify and reuse completed outputs.');
+      }
     });
   }
 
@@ -277,7 +346,12 @@ export function QeegScreen({ recordingId, seed }: { recordingId?: string; seed?:
                 <>
                   <label className="grid gap-1 text-sm">Electrode positions
                     <select className={control} value={standard} onChange={(event) => {
-                      setStandard(event.target.value); setInspection(undefined);
+                      const nextStandard = event.target.value;
+                      setStandard(nextStandard);
+                      setInspection(undefined);
+                      if (nextStandard && !reviewer.trim()) {
+                        setTimeout(() => focusReviewer(), 0);
+                      }
                     }}>
                       <option value="">Digitized head coordinates</option>
                       <option value="standard_1020">Reviewed standard 10–20</option>
@@ -286,9 +360,28 @@ export function QeegScreen({ recordingId, seed }: { recordingId?: string; seed?:
                   </label>
                   {standard && (
                     <>
-                      <label className="grid gap-1 text-sm">Montage reviewer
-                        <input className={control} value={reviewer} maxLength={80} onChange={(event) => { setReviewer(event.target.value); setInspection(undefined); }} />
-                      </label>
+                      <div className="grid gap-1 text-sm">
+                        <label htmlFor="qeeg-montage-reviewer" className="font-medium">
+                          Montage reviewer <span className="text-xs font-normal text-[#FCA5A5]">(required for standard montage)</span>
+                        </label>
+                        <input
+                          id="qeeg-montage-reviewer"
+                          ref={reviewerInputRef}
+                          className={missingReviewer ? `${control} !border-[#E5484D]` : control}
+                          value={reviewer}
+                          maxLength={80}
+                          required
+                          placeholder="e.g. Dr. Researcher"
+                          aria-invalid={missingReviewer || undefined}
+                          aria-describedby="qeeg-reviewer-help"
+                          onChange={(event) => { setReviewer(event.target.value); setInspection(undefined); setNotice(''); }}
+                        />
+                        <span id="qeeg-reviewer-help" className={missingReviewer ? 'text-xs text-[#E0AF5A]' : 'text-xs text-[#A5A8B1]'}>
+                          {missingReviewer
+                            ? "Enter the reviewing researcher's name before inspecting electrodes or generating scalp maps."
+                            : 'Recorded in methods.json for montage provenance.'}
+                        </span>
+                      </div>
                       <label className="grid gap-1 text-sm">Electrode aliases (optional)
                         <textarea className={control} value={aliases} onChange={(event) => { setAliases(event.target.value); setInspection(undefined); }}
                           aria-describedby="qeeg-alias-help" />
@@ -314,16 +407,7 @@ export function QeegScreen({ recordingId, seed }: { recordingId?: string; seed?:
                       {Object.keys(inspection.montage.spatial_exclusions ?? {}).length > 0 &&
                         <span>Unverified spatial positions · {Object.keys(inspection.montage.spatial_exclusions ?? {}).join(', ')}</span>}
                       {inspection.montage.code === 'MONTAGE_REVIEW_REQUIRED' && inspection.channel_details.some((r) => r.site) && (
-                        <button
-                          type="button"
-                          className={action}
-                          onClick={() => {
-                            setStandard('standard_1020');
-                            setUseProposals(true);
-                            setAllowSubset(true);
-                            setInspection(undefined);
-                          }}
-                        >
+                        <button type="button" className={action} onClick={applyStandard1020Proposals}>
                           Load reviewed standard 10–20 proposals
                         </button>
                       )}
@@ -360,6 +444,12 @@ export function QeegScreen({ recordingId, seed }: { recordingId?: string; seed?:
                         onClick={() => setInteractive(true)}>Open linked signal explorer</button>
                       {!inspection.duration_s && <p>Run cleaning to create a continuous FIF for linked viewing.</p>}
                     </div>
+                  )}
+                  <button type="button" className={primary} disabled={!canRun} onClick={() => run()}>
+                    {pair ? 'Generate comparison' : 'Generate QEEG'}
+                  </button>
+                  {missingReviewer && (
+                    <p className="text-xs text-[#E0AF5A]">Enter Montage reviewer above before clicking {pair ? 'Generate comparison' : 'Generate QEEG'}.</p>
                   )}
                   <details className="text-sm">
                     <summary className="cursor-pointer py-3">Welch and figure settings</summary>
@@ -407,9 +497,6 @@ export function QeegScreen({ recordingId, seed }: { recordingId?: string; seed?:
                       </label>
                     </div>
                   </details>
-                  <button type="button" className={primary} disabled={!canRun} onClick={() => run()}>
-                    {pair ? 'Generate comparison' : 'Generate QEEG'}
-                  </button>
                 </>
               )}
             </>
@@ -442,6 +529,29 @@ export function QeegScreen({ recordingId, seed }: { recordingId?: string; seed?:
               {item.status !== 'FAILED' && <button type="button" disabled={!!busy} className={action} onClick={() => openPreview(item.item)}>View results</button>}
             </div>
           ))}
+          {needsMontageReview && !preview?.png && (
+            <div className="grid gap-2 rounded-lg border border-[#9A7432] bg-[#241D14] p-3 text-sm text-[#F5F5F6]">
+              <strong className="text-[#E0AF5A]">Scalp map requires reviewed Standard 10–20 montage</strong>
+              <p className="text-[#F5F5F6]">
+                EDF/BDF recordings do not embed 3D digitized head coordinates. Apply reviewed Standard 10–20 mapping (parses 10–20 scalp labels and omits unmapped channels like Add_lead), enter Montage reviewer, then click Generate QEEG.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {(!standard || !useProposals || !allowSubset) ? (
+                  <button type="button" className={primary} onClick={applyStandard1020Proposals}>
+                    Setup Standard 10–20 for EEG32
+                  </button>
+                ) : missingReviewer ? (
+                  <button type="button" className={primary} onClick={focusReviewer}>
+                    Focus Montage reviewer
+                  </button>
+                ) : (
+                  <button type="button" className={primary} disabled={!canRun || !!busy} onClick={() => run()}>
+                    Re-run QEEG with Standard 10–20
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           {preview && (() => {
             const previewBands = [...new Set(preview.rows.map((row) => row.band))];
             const bandList = previewBands.length ? previewBands : Object.keys(bands);

@@ -290,4 +290,113 @@ describe('Sprint 12 QEEG Montage Repair & Interactive Signal Explorer', () => {
     const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect(results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')).toEqual([]);
   });
+
+  it('guides NUMERIC_ONLY MONTAGE_REVIEW_REQUIRED recovery, validates Montage reviewer inline, and auto-previews MAPPED scalp maps', async () => {
+    const user = userEvent.setup();
+    let lastMontage: Record<string, unknown> = {};
+
+    installMockTauri(async (cmd, args) => {
+      if (cmd === 'qeeg_command') {
+        const req = (args?.request ?? {}) as Record<string, unknown>;
+        if (req.action === 'catalog') {
+          return {
+            records: [{ recording_id: 'rec-s12-815', participant_id: 'sub-001', session_id: 'ses-rec-815', conditions: [], review_id: null }],
+            unavailable: [],
+            normative: 'BLOCKED — VALIDATED REFERENCE REQUIRED',
+          };
+        }
+        if (req.action === 'preview') {
+          const mapped = lastMontage.standard === 'standard_1020' && Boolean(lastMontage.use_proposals) && Boolean(lastMontage.reviewer);
+          return mapped
+            ? {
+                png: PNG_1PX,
+                folder: 'D:/Research/qeeg-815/item-0',
+                status: 'MAPPED',
+                issue: null,
+                excluded: [{ Add_lead1: 'unverified_position' }],
+                manifest_sha256: 'mapped-sha256',
+                rows: [
+                  { role: 'Recording', channel: 'Fp1-A1', band: 'Alpha', absolute_uv2: 18.4, relative_percent: 31.2, status: 'ok' },
+                ],
+              }
+            : {
+                png: null,
+                folder: 'D:/Research/qeeg-815/item-0',
+                status: 'NUMERIC_ONLY',
+                code: 'MONTAGE_REVIEW_REQUIRED',
+                issue: 'No complete digitized head-frame montage. Review a standard montage against the recording.',
+                excluded: [],
+                manifest_sha256: 'numeric-sha256',
+                rows: [
+                  { role: 'Recording', channel: 'Add_lead9', band: 'Delta', absolute_uv2: 111.69, relative_percent: 39.595, status: 'ok' },
+                ],
+              };
+        }
+      }
+      if (cmd === 'start_qeeg_job') {
+        const req = (args?.request ?? {}) as Record<string, unknown>;
+        const st = (req.settings ?? {}) as Record<string, unknown>;
+        lastMontage = (st.montage ?? {}) as Record<string, unknown>;
+        return { job_id: 'job-qeeg-815', run_id: 'qeeg-815-run' };
+      }
+      if (cmd === 'get_job_status') {
+        const mapped = lastMontage.standard === 'standard_1020' && Boolean(lastMontage.use_proposals) && Boolean(lastMontage.reviewer);
+        return {
+          job_id: 'job-qeeg-815',
+          kind: 'qeeg',
+          status: 'completed',
+          outcome: {
+            status: 'completed',
+            result: {
+              items: [
+                mapped
+                  ? { item: 0, label: 'sub-001 / ses-rec-815', status: 'MAPPED', issue: null }
+                  : {
+                      item: 0,
+                      label: 'sub-001 / ses-rec-815',
+                      status: 'NUMERIC_ONLY',
+                      issue: 'No complete digitized head-frame montage. Review a standard montage against the recording.',
+                    },
+              ],
+              normative: 'BLOCKED — VALIDATED REFERENCE REQUIRED',
+            },
+          },
+        };
+      }
+      return {};
+    });
+
+    const { container } = render(<QeegScreen recordingId="rec-s12-815" />);
+    await user.click(screen.getByRole('button', { name: /use current cleaned recording/i }));
+    await user.click(await screen.findByRole('button', { name: /generate qeeg/i }));
+
+    const setupBtn = await screen.findByRole('button', { name: /setup standard 10–20 for eeg32/i });
+    expect(setupBtn).toBeInTheDocument();
+    await user.click(setupBtn);
+
+    expect(screen.getByLabelText(/electrode positions/i)).toHaveValue('standard_1020');
+    expect(screen.getByLabelText(/use reviewed scalp-site proposals/i)).toBeChecked();
+    expect(screen.getByLabelText(/omit unmapped channels/i)).toBeChecked();
+
+    const reviewerInput = screen.getByLabelText(/montage reviewer/i);
+    await waitFor(() => expect(reviewerInput).toHaveFocus());
+    expect(reviewerInput).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText(/enter the reviewing researcher's name/i)).toBeInTheDocument();
+
+    // Attempting Generate QEEG while Montage reviewer is blank shows alert WITHOUT wiping existing result
+    await user.click(screen.getByRole('button', { name: /generate qeeg/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/enter the researcher who reviewed this montage/i);
+    expect(screen.getByText(/scalp map requires reviewed standard 10–20 montage/i)).toBeInTheDocument();
+
+    // Entering Montage reviewer and generating QEEG auto-renders the scalp topomap without needing to click View results
+    await user.type(reviewerInput, 'Dr. QA');
+    await user.click(screen.getByRole('button', { name: /generate qeeg/i }));
+
+    expect(await screen.findByRole('img', { name: /welch band-power scalp maps/i })).toBeInTheDocument();
+    expect(screen.getByText(/figure and tables ready/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /view results/i })).toBeInTheDocument();
+
+    const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
+    expect(results.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')).toEqual([]);
+  });
 });
