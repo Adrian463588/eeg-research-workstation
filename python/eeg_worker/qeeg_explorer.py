@@ -187,6 +187,31 @@ def spectrum_preview(file):
     return output
 
 
+def channel_spectra_preview(file, max_points=200):
+    psd = pd.read_parquet(file)
+    valid = psd[(psd.accepted_windows > 0) & (psd.signal == "cleaned")]
+    if valid.empty:
+        return None
+    primary_role = valid.iloc[0].role
+    group = valid[valid.role == primary_role]
+    freq = np.asarray(group.iloc[0].frequency_hz, dtype=float)
+    step = max(1, int(np.ceil(len(freq) / max_points)))
+    channels = {}
+    stacked = []
+    for row in group.itertuples(index=False):
+        density = np.asarray(row.density_uv2_hz, dtype=float)
+        if density.shape == freq.shape and np.isfinite(density).all():
+            channels[row.channel] = density[::step].tolist()
+            stacked.append(density[::step])
+    if not channels:
+        return None
+    return {
+        "frequency_hz": freq[::step].tolist(),
+        "channels": channels,
+        "mean_uv2_hz": np.mean(np.stack(stacked), axis=0).tolist(),
+    }
+
+
 def waveform_request(request, record, paths, opened):
     from .qeeg import time_samples
 

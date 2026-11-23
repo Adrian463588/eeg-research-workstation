@@ -670,8 +670,11 @@ export default function App() {
             {qeegOpened && (
               <div hidden={activeRoute !== 'qeeg'}>
                 <Suspense fallback={<p role="status">Opening QEEG Brain Mapping</p>}>
-                  <QeegScreen recordingId={session?.processingRunId && ['edf', 'bdf'].includes(session.format)
-                    ? session.recordingId : undefined} seed={qeegSeed} />
+                  <QeegScreen
+                    recordingId={session?.processingRunId && ['edf', 'bdf'].includes(session.format) ? session.recordingId : undefined}
+                    seed={qeegSeed}
+                    reportJobState={reportJobState}
+                  />
                 </Suspense>
               </div>
             )}

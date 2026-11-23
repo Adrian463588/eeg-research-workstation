@@ -19,6 +19,8 @@ INTERPOLATION = {
     "sphere": SPHERE,
     "outlines": "head",
 }
+PANEL_XLIM = (-0.12, 0.12)
+PANEL_YLIM = (-0.115, 0.125)
 METRICS = {
     "absolute_uv2": ("Absolute power", "µV²"),
     "relative_percent": ("Relative power", "%"),
@@ -55,7 +57,35 @@ def _colorbar(figure, image, axis, limits):
     labels[-1].set_ha("right")
 
 
-def _scalp_image(values, positions, axis, limits, cmap, contours, names=None):
+def _scalp_image(
+    values,
+    positions,
+    axis,
+    limits,
+    cmap,
+    contours,
+    names=None,
+    *,
+    show_markers=True,
+    image_interp=None,
+):
+    options = {**INTERPOLATION}
+    if image_interp in {"linear", "cubic", "nearest"}:
+        options["image_interp"] = image_interp
+    extra = (
+        {
+            "sensors": True,
+            "mask": np.ones(len(values), dtype=bool),
+            "mask_params": {
+                "markerfacecolor": "white",
+                "markeredgecolor": "#16202a",
+                "markersize": 3.1,
+                "markeredgewidth": 0.65,
+            },
+        }
+        if show_markers
+        else {"sensors": False, "mask": None}
+    )
     image, lines = mne.viz.plot_topomap(
         values,
         positions,
@@ -65,20 +95,69 @@ def _scalp_image(values, positions, axis, limits, cmap, contours, names=None):
         cmap=cmap,
         vlim=limits,
         contours=contours,
-        mask=np.ones(len(values), dtype=bool),
-        mask_params={
-            "markerfacecolor": "white",
-            "markeredgecolor": "#16202a",
-            "markersize": 3.1,
-            "markeredgewidth": 0.65,
-        },
-        **INTERPOLATION,
+        **extra,
+        **options,
     )
     outline = Circle(SPHERE[:2], SPHERE[3], transform=axis.transData)
     image.set_clip_path(outline)
     if lines is not None:
         lines.set_clip_path(outline)
     return image
+
+
+def projected_electrodes(positions):
+    """Return normalized SVG [0..1] scalp positions matching interactive panel PNGs."""
+    names = list(positions.ch_names)
+    if not names:
+        return []
+    fig = Figure(figsize=(2.2, 2.2), facecolor="white")
+    FigureCanvasAgg(fig)
+    axis = fig.add_axes((0.0, 0.0, 1.0, 1.0))
+    mne.viz.plot_topomap(
+        np.ones(len(names)),
+        positions,
+        axes=axis,
+        show=False,
+        sensors=True,
+        **INTERPOLATION,
+    )
+    axis.set_xlim(*PANEL_XLIM)
+    axis.set_ylim(*PANEL_YLIM)
+    fig.canvas.draw()
+    if not axis.collections:
+        return []
+    points = np.asarray(axis.collections[-1].get_offsets(), dtype=float)
+    if len(points) != len(names):
+        return []
+    norm = axis.transAxes.inverted().transform(axis.transData.transform(points))
+    return [
+        {
+            "channel": name,
+            "x_norm": float(np.clip(u, 0.0, 1.0)),
+            "y_norm": float(np.clip(1.0 - v, 0.0, 1.0)),
+        }
+        for name, (u, v) in zip(names, norm, strict=True)
+    ]
+
+
+def _export_panel_png(path, values, positions, limits, cmap, contours, image_interp):
+    fig = Figure(figsize=(2.2, 2.2), facecolor="white")
+    FigureCanvasAgg(fig)
+    axis = fig.add_axes((0.0, 0.0, 1.0, 1.0))
+    axis.set_axis_off()
+    _scalp_image(
+        values,
+        positions,
+        axis,
+        limits,
+        cmap,
+        contours,
+        show_markers=False,
+        image_interp=image_interp,
+    )
+    axis.set_xlim(*PANEL_XLIM)
+    axis.set_ylim(*PANEL_YLIM)
+    fig.savefig(path, dpi=100)
 
 
 def export_movie(folder, movie, positions):
@@ -196,18 +275,41 @@ def export_figures(folder, analyses, bands, settings):
         fontsize=16,
         y=1.0 - 0.10 / height,
     )
-    panels = []
-    for column, (band, bounds) in enumerate(bands.items()):
-        for metric_index, (metric, (_, unit)) in enumerate(metrics.items()):
-            names = first["positions"].ch_names
-            band_rows = table[(table.band == band) & table.channel.isin(names)]
-            physical = (
-                pd.to_numeric(band_rows[band_rows.role != "After − Before"][metric])
+    color_scale = settings.get("color_scale", "independent")
+    image_interp = settings.get("interpolation", "linear")
+    show_markers = settings.get("show_markers", True) is not False
+    names = first["positions"].ch_names
+    shared_ranges = {}
+    if color_scale == "shared":
+        for metric in metrics:
+            shared_phys = (
+                pd.to_numeric(
+                    table[(table.role != "After − Before") & (table.channel.isin(names))][
+                        metric
+                    ]
+                )
                 .dropna()
                 .to_numpy()
             )
-            lower = float(physical.min()) if physical.size else 0.0
-            limit = float(physical.max()) if physical.size else 0.0
+            shared_ranges[metric] = (
+                (float(shared_phys.min()), float(shared_phys.max()))
+                if shared_phys.size
+                else (0.0, 0.0)
+            )
+    panels = []
+    for column, (band, bounds) in enumerate(bands.items()):
+        for metric_index, (metric, (_, unit)) in enumerate(metrics.items()):
+            band_rows = table[(table.band == band) & table.channel.isin(names)]
+            if color_scale == "shared":
+                lower, limit = shared_ranges[metric]
+            else:
+                physical = (
+                    pd.to_numeric(band_rows[band_rows.role != "After − Before"][metric])
+                    .dropna()
+                    .to_numpy()
+                )
+                lower = float(physical.min()) if physical.size else 0.0
+                limit = float(physical.max()) if physical.size else 0.0
             for row, role in enumerate(roles):
                 grid_row = row * len(metrics) + metric_index
                 cell = grid[grid_row, column + 1].get_position(figure)
@@ -258,6 +360,8 @@ def export_figures(folder, analyses, bands, settings):
                     cmap,
                     contours,
                     names=names if settings["labels"] else None,
+                    show_markers=show_markers,
+                    image_interp=image_interp,
                 )
                 color_axis = figure.add_axes(
                     (
@@ -268,19 +372,32 @@ def export_figures(folder, analyses, bands, settings):
                     )
                 )
                 _colorbar(figure, image, color_axis, vlim)
+                panel_file = f"panel-{len(panels):03d}.png"
+                _export_panel_png(
+                    folder / panel_file,
+                    values,
+                    first["positions"],
+                    vlim,
+                    cmap,
+                    contours,
+                    image_interp,
+                )
                 panels.append(
                     {
                         "role": role,
                         "band": band,
+                        "bounds_hz": [float(bounds[0]), float(bounds[1])],
                         "metric": metric,
                         "unit": DIFFERENCE_UNITS.get(unit, unit)
                         if difference
                         else unit,
                         "limits": list(vlim),
                         "colormap": cmap,
+                        "color_scale": color_scale,
                         "contours": contours,
                         "channels": first["positions"].ch_names,
                         "values": values.tolist(),
+                        "panel_file": panel_file,
                     }
                 )
     if not panels:

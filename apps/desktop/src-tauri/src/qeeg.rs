@@ -235,3 +235,135 @@ pub async fn start_qeeg_job(
     .await
     .map_err(|e| e.to_string())?
 }
+
+const ALLOWED_QEEG_EXPORTS: [&str; 8] = [
+    "scalp.png",
+    "scalp.svg",
+    "scalp.pdf",
+    "band_power.csv",
+    "band_power.parquet",
+    "psd.parquet",
+    "methods.json",
+    "figure_manifest.json",
+];
+
+fn verify_qeeg_export_source(
+    root: &Path,
+    run_id: &str,
+    item: u64,
+    file_name: &str,
+) -> Result<(PathBuf, String), String> {
+    if item >= 128 || !ALLOWED_QEEG_EXPORTS.contains(&file_name) {
+        return Err("Unsupported QEEG export artifact.".into());
+    }
+    let folder = run_folder(root, run_id)?;
+    let item_dir = folder
+        .join(format!("item-{item}"))
+        .canonicalize()
+        .map_err(|_| "QEEG result folder is unavailable.".to_string())?;
+    let canonical_run = folder
+        .canonicalize()
+        .map_err(|_| "QEEG run folder is unavailable.".to_string())?;
+    if !item_dir.starts_with(&canonical_run) {
+        return Err("QEEG item directory escapes the workspace.".into());
+    }
+    let src_path = item_dir
+        .join(file_name)
+        .canonicalize()
+        .map_err(|_| format!("QEEG artifact {file_name} was not generated."))?;
+    if src_path.parent() != Some(item_dir.as_path()) || !src_path.is_file() {
+        return Err("QEEG artifact path is invalid.".into());
+    }
+    let actual_sha = sha256_file(&src_path).map_err(|e| e.to_string())?;
+    if file_name != "figure_manifest.json" {
+        let manifest_path = item_dir
+            .join("figure_manifest.json")
+            .canonicalize()
+            .map_err(|_| "QEEG figure_manifest.json is missing.".to_string())?;
+        if manifest_path.parent() != Some(item_dir.as_path()) {
+            return Err("QEEG manifest path is invalid.".into());
+        }
+        let meta = fs::metadata(&manifest_path).map_err(|e| e.to_string())?;
+        if meta.len() > 16 * 1024 * 1024 {
+            return Err("QEEG manifest exceeds size budget.".into());
+        }
+        let manifest: Value =
+            serde_json::from_slice(&fs::read(&manifest_path).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+        let expected_sha = manifest["artifacts"][file_name]
+            .as_str()
+            .ok_or_else(|| format!("Manifest has no checksum for {file_name}."))?;
+        if actual_sha != expected_sha {
+            return Err(format!("Checksum mismatch on {file_name}; regenerate QEEG."));
+        }
+    }
+    Ok((src_path, actual_sha))
+}
+
+#[tauri::command]
+pub async fn export_qeeg_artifact(
+    run_id: String,
+    item: u64,
+    file_name: String,
+) -> Result<Value, String> {
+    let (src_path, sha256) = tauri::async_runtime::spawn_blocking(move || {
+        let root = workspace_root();
+        verify_qeeg_export_source(&root, &run_id, item, &file_name)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let export_name = src_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("Invalid export file name.")?
+        .to_string();
+    let Some(handle) = rfd::AsyncFileDialog::new()
+        .set_file_name(&export_name)
+        .save_file()
+        .await
+    else {
+        return Ok(json!({ "canceled": true, "file_name": export_name }));
+    };
+    let dest = handle.path().to_path_buf();
+    let dest_display = display_local_path(&dest);
+    tauri::async_runtime::spawn_blocking(move || {
+        fs::copy(&src_path, &dest).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(json!({
+        "canceled": false,
+        "file_name": export_name,
+        "saved_path": dest_display,
+        "sha256": sha256,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verify_qeeg_export_rejects_traversal_and_unknown_files() {
+        let tmp = std::env::temp_dir().join(format!("qeeg-export-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let item_dir = tmp.join("data").join("qeeg").join("qeeg-1-1-0").join("item-0");
+        fs::create_dir_all(&item_dir).expect("create temp qeeg dir");
+        assert!(verify_qeeg_export_source(&tmp, "../secret", 0, "scalp.png").is_err());
+        assert!(verify_qeeg_export_source(&tmp, "qeeg-1-1-0", 0, "../request.json").is_err());
+        assert!(verify_qeeg_export_source(&tmp, "qeeg-1-1-0", 0, "Arbitrary.exe").is_err());
+        let png = item_dir.join("scalp.png");
+        fs::write(&png, b"fake-png").expect("write png");
+        let sha = sha256_file(&png).expect("hash png");
+        fs::write(
+            item_dir.join("figure_manifest.json"),
+            serde_json::to_vec(&json!({ "artifacts": { "scalp.png": sha } })).expect("json"),
+        )
+        .expect("write manifest");
+        let (verified, got_sha) =
+            verify_qeeg_export_source(&tmp, "qeeg-1-1-0", 0, "scalp.png").expect("valid export");
+        assert_eq!(got_sha, sha);
+        assert!(verified.ends_with("scalp.png"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}

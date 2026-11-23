@@ -19,13 +19,14 @@ from .batch import _exclusive
 from .batch_sources import BatchSources, local_path, signature_of
 from .importer import RecordCountMismatch, compute_sha256, edf_layout, probe_recording
 from .qeeg_explorer import (
+    channel_spectra_preview,
     compared_original,
     describe_channels,
     spectrum_artifact,
     spectrum_preview,
     waveform_request,
 )
-from .qeeg_figures import INTERPOLATION, export_figures
+from .qeeg_figures import INTERPOLATION, export_figures, projected_electrodes
 from .qeeg_spectral import BANDS, band_table, estimate, reviewed_montage, sensors
 from .research_store import (
     KEYS,
@@ -302,6 +303,12 @@ def settings_for(request):
     contours = settings.get("contours", 0)
     if type(contours) is not int or not 0 <= contours <= 8:
         raise ValueError("Choose 0–8 contour levels.")
+    color_scale = settings.get("color_scale", "independent")
+    if color_scale not in {"independent", "shared"}:
+        raise ValueError("Choose 'independent' or 'shared' color scaling.")
+    interpolation = settings.get("interpolation", "linear")
+    if interpolation not in {"linear", "cubic", "nearest"}:
+        raise ValueError("Choose 'linear', 'cubic', or 'nearest' topomap interpolation.")
     return {
         "window_s": window,
         "overlap": overlap,
@@ -310,6 +317,9 @@ def settings_for(request):
         "bands": bands,
         "labels": bool(settings.get("labels", False)),
         "contours": contours,
+        "color_scale": color_scale,
+        "interpolation": interpolation,
+        "show_markers": settings.get("show_markers", True) is not False,
         "montage": settings.get("montage", {}),
         "log_power": settings.get("log_power") is True,
     }
@@ -755,9 +765,10 @@ def checkpoint(folder, digest):
     manifest = read_json(path)
     if manifest["fingerprint"] != digest:
         raise ValueError("Analysis inputs changed. Start a new QEEG job.")
-    for name, expected in manifest["artifacts"].items():
-        if compute_sha256(resolve_below(folder, name)) != expected:
-            raise ValueError("QEEG export checksum changed. Start a new job.")
+    for table in (manifest["artifacts"], manifest.get("panel_artifacts") or {}):
+        for name, expected in table.items():
+            if compute_sha256(resolve_below(folder, name)) != expected:
+                raise ValueError("QEEG export checksum changed. Start a new job.")
     return manifest
 
 
@@ -788,12 +799,17 @@ def publish(folder, results, settings, digest, pair_review, movie=None):
             from .qeeg_figures import export_movie
 
             frames = export_movie(stage, movie, results[0]["positions"])
+        electrodes = (
+            projected_electrodes(results[0]["positions"])
+            if panels and results[0]["positions"] is not None
+            else []
+        )
         evidence = {
             "schema": 2,
             "fingerprint": digest,
             "pair_review": pair_review,
             "settings": settings,
-            "interpolation": INTERPOLATION,
+            "interpolation": {**INTERPOLATION, "image_interp": settings["interpolation"]},
             "inputs": [r["evidence"] for r in results],
             "incomplete_source": any(
                 bool(
@@ -807,6 +823,7 @@ def publish(folder, results, settings, digest, pair_review, movie=None):
             ),
             "software_versions": SOFTWARE,
             "normative": NORMATIVE,
+            "electrodes": electrodes,
             "panels": panels,
             "movie": frames,
             "code": next(
@@ -826,9 +843,21 @@ def publish(folder, results, settings, digest, pair_review, movie=None):
         write_json(
             stage / "methods.json", {k: v for k, v in evidence.items() if k != "panels"}
         )
-        evidence["artifacts"] = {
+        all_hashes = {
             file.name: compute_sha256(file) for file in sorted(stage.iterdir())
         }
+        evidence["artifacts"] = {
+            name: digest_hex
+            for name, digest_hex in all_hashes.items()
+            if not name.startswith("panel-")
+        }
+        panel_hashes = {
+            name: digest_hex
+            for name, digest_hex in all_hashes.items()
+            if name.startswith("panel-")
+        }
+        if panel_hashes:
+            evidence["panel_artifacts"] = panel_hashes
         write_json(stage / "figure_manifest.json", evidence)
         stage.rename(folder)
     return evidence
@@ -900,7 +929,10 @@ def _execute(request, progress):
 
         def verified_preview_file(name):
             file = resolve_below(folder, name)
-            if compute_sha256(file) != manifest["artifacts"][name]:
+            expected = manifest["artifacts"].get(name) or (
+                manifest.get("panel_artifacts") or {}
+            ).get(name)
+            if not expected or compute_sha256(file) != expected:
                 raise ValueError(f"The saved {name} artifact checksum changed.")
             return file
 
@@ -909,6 +941,11 @@ def _execute(request, progress):
             if "psd.parquet" in manifest["artifacts"]
             else []
         )
+        channel_spectra = (
+            channel_spectra_preview(verified_preview_file("psd.parquet"))
+            if "psd.parquet" in manifest["artifacts"]
+            else None
+        )
         raw_rows = []
         if "raw_band_power.parquet" in manifest["artifacts"]:
             raw_rows = (
@@ -916,6 +953,71 @@ def _execute(request, progress):
                 .replace({np.nan: None})
                 .to_dict(orient="records")
             )
+        panel_artifacts = manifest.get("panel_artifacts") or {}
+        panel_previews = []
+        panel_bytes = 0
+        for panel in manifest.get("panels") or []:
+            entry = {k: v for k, v in panel.items() if k != "values"}
+            panel_file = panel.get("panel_file")
+            if panel_file and (
+                panel_file in panel_artifacts or panel_file in manifest["artifacts"]
+            ):
+                data = verified_preview_file(panel_file).read_bytes()
+                panel_bytes += len(data)
+                if panel_bytes > 3_500_000:
+                    raise ValueError("Saved topomap panels exceed the IPC budget.")
+                entry["png"] = base64.b64encode(data).decode("ascii")
+            panel_previews.append(entry)
+        first_input = manifest["inputs"][0]
+        montage_ev = first_input.get("montage") or {}
+        labels_info = {
+            row["original"]: row
+            for row in montage_ev.get("labels", [])
+            if isinstance(row, dict)
+        }
+        mapping = montage_ev.get("mapping") or {}
+        spatial_exclusions = montage_ev.get("spatial_exclusions") or {}
+        electrodes = [
+            {
+                **pt,
+                "site": mapping.get(pt["channel"])
+                or labels_info.get(pt["channel"], {}).get("proposed"),
+                "reference": labels_info.get(pt["channel"], {}).get("reference"),
+            }
+            for pt in (manifest.get("electrodes") or [])
+        ]
+        montage_summary = {
+            "source": montage_ev.get("source", "unavailable"),
+            "reviewer": montage_ev.get("reviewer"),
+            "mapped_count": len(mapping),
+            "unmapped_count": len(spatial_exclusions),
+            "excluded_count": len(first_input.get("excluded_channels") or {}),
+            "recognized_count": sum(
+                1 for row in montage_ev.get("labels", []) if row.get("proposed")
+            ),
+            "mapping": mapping,
+            "spatial_exclusions": spatial_exclusions,
+            "passband_hz": (first_input.get("processing") or {}).get(
+                "effective_passband_hz"
+            ),
+            "reference": (first_input.get("processing") or {}).get("reference_applied"),
+            "incomplete_source": bool(manifest.get("incomplete_source")),
+            "identity": first_input.get("identity"),
+        }
+        export_files = [
+            name
+            for name in (
+                "scalp.png",
+                "scalp.svg",
+                "scalp.pdf",
+                "band_power.csv",
+                "band_power.parquet",
+                "psd.parquet",
+                "methods.json",
+                "figure_manifest.json",
+            )
+            if name in manifest["artifacts"]
+        ]
         movie = manifest.get("movie")
         if movie:
             total_bytes = 0
@@ -934,7 +1036,19 @@ def _execute(request, progress):
             "code": manifest.get("code"),
             "issue": manifest["issue"],
             "time_range_s": manifest["inputs"][0].get("time_range_s"),
+            "bands": (manifest.get("settings") or {}).get("bands"),
+            "color_scale": (manifest.get("settings") or {}).get(
+                "color_scale", "independent"
+            ),
+            "interpolation": (manifest.get("settings") or {}).get(
+                "interpolation", "linear"
+            ),
+            "export_files": export_files,
+            "montage_summary": montage_summary,
+            "electrodes": electrodes,
+            "panels": panel_previews,
             "spectra": spectra,
+            "channel_spectra": channel_spectra,
             "raw_rows": raw_rows,
             "movie": movie,
             "excluded": [row["excluded_channels"] for row in manifest["inputs"]],
