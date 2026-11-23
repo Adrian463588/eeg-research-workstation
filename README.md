@@ -178,6 +178,8 @@ Setelah membersihkan EDF/BDF, pilih **Map band power** di Preprocessing, lalu **
 
 Periksa elektroda, konfigurasi Welch, dan rentang referensi sebelum menjalankan analisis. Jika koordinat rekaman belum lengkap, pilih montage standar hanya setelah peneliti memeriksa kecocokan setiap label. Tabel daya tersedia saat peta tidak dapat dibuat. Band di luar passband dilaporkan tidak tersedia. Untuk perbandingan, tambahkan dua pilihan peserta yang sama dalam urutan sebelum dan sesudah, lalu isikan peninjau pasangan.
 
+Titik pada topomap menandai elektroda yang dipakai. Setiap pita punya colorbar sendiri. Area dekat tepi kepala memakai ekstrapolasi yang dicatat di manifest. Peta sebelum/sesudah memakai skala bersama, sementara peta selisih memakai skala simetris terhadap nol. Selisih daya relatif memakai poin persentase (`pp`).
+
 Pilih **View results**, lalu **Open export folder** untuk PNG, SVG, PDF, CSV, Parquet, dan manifest reproduksibilitas. **Resume latest job** memeriksa ulang masukan serta menggunakan kembali keluaran lengkap dengan checksum yang cocok. Skor-Z normatif memerlukan referensi yang tervalidasi.
 
 ### Batch EEG (5-Step Guided Workflow)
@@ -211,6 +213,8 @@ Wizard 5 langkah (*Scan Sources -> Research Overview -> Review Participants -> C
 Perbaikan pemeriksaan jumlah record biner EDF/BDF (`CORRUPT_SOURCE`), pemisahan peninjauan posisi scalp dari referensi elektrik (`Review channel positions and reference labels`), preset pita **EEG32 sub-band** (`Delta`, `Theta`, `Alpha1`, `Alpha2`, `Beta1`, `Beta2`) di samping pita standar 5-band, panel **Channels and QC** terfilter region dengan lencana `GOOD/REVIEW/BAD/UNKNOWN` dan tombol `Select valid EEG`, serta **Interactive QEEG Explorer** yang menghubungkan drag/input rentang waktu waveform dengan Welch PSD (`Linear` / `Log₁₀`), peta topografi *GridSpec* tanpa tumpang tindih label skala, perbandingan *Raw vs Cleaned* berpenjaga, mode *Butterfly*, kursor ganda (`~Hz`), spektrogram STFT, dan pemutaran *Brain Movie* skala tetap (`<= 24` jendela). *(Spesifikasi [`specs/sprint-12-qeeg-interactive/`](specs/sprint-12-qeeg-interactive/).)*
 
 ![Interactive QEEG Explorer](design/exports/s12-native-overlay-spectrogram.png)
+
+[Lihat topomap dari uji Windows dengan sinyal sintetis](design/exports/s12-native-topomap.png).
 
 ### 01 · Multi-Format Ingestion & SHA-256 Lock (`01 Import`)
 Validasi file native & tabular (`.edf`, `.bdf`, `.vhdr`, `.set`, `.fif`, `.csv`, `.xlsx`, arsip `.rar` & pemindaian folder rekursif), deteksi tanda tangan container, preview 50 baris awal CSV, serta penyalinan read-only berhash SHA-256.

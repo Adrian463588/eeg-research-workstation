@@ -218,6 +218,10 @@ def test_linked_interval_overlay_and_measured_movie(tmp_path):
         assert row.log_power_db == pytest.approx(10 * np.log10(50), abs=0.01)
         assert ("Alpha", "Add_lead1") in table.index
         evidence = read_json(folder / "figure_manifest.json")
+        assert evidence["interpolation"]["extrapolate"] == "head"
+        assert "Head-edge values extrapolated" in (folder / "scalp.svg").read_text(
+            encoding="utf-8"
+        )
         assert all(
             len(panel["channels"]) == 16 and "Add_lead1" not in panel["channels"]
             for panel in evidence["panels"]

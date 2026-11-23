@@ -1,3 +1,7 @@
 # Spectral validation
 
 Verify MNE Hann Welch against analytic sine power and SciPy. Integrate density with exact band edges. Express relative power as a percentage against the measured reference interval. Express optional log power as 10 log10(P / 1 µV²), only where P is positive. Different band color limits describe spatial pattern. Comparable maps share limits for the same band and metric. Differences use a zero-centered scale.
+
+For the three-tone 200 Hz fixture, independent SciPy Welch integrations gave Delta 31.99908147250155 µV², Alpha 72.00212669566330 µV² and Beta 17.99663802211682 µV² on `Fp1-A1`. The largest absolute difference from the exported power was 4.27 × 10⁻¹⁴ µV². Relative power agreed within 1.43 × 10⁻¹⁴ percentage points and log power within 7.11 × 10⁻¹⁵ dB. The separate STFT parity test compares time, frequency and density arrays against SciPy.
+
+The figure manifest preserves each sensor value and order as exported in the power table. MNE linear interpolation uses mean border values up to the head edge. The renderer clips only the interpolated field and contours at the outline, keeping electrode markers visible. Color scales are independent by band and metric. Matched before/after share limits, and the difference row uses a symmetric scale. Relative-power differences are expressed in percentage points. [MNE topomap parameters](https://mne.tools/stable/generated/mne.viz.plot_topomap.html)

@@ -70,7 +70,7 @@ export function QeegScreen({ recordingId, seed }: { recordingId?: string; seed?:
   const [preset, setPreset] = useState<'research' | 'eeg32'>('research');
   const [bands, setBands] = useState<Record<string, number[]>>(defaults);
   const [labels, setLabels] = useState(false);
-  const [contours, setContours] = useState(6);
+  const [contours, setContours] = useState(0);
   const [inspection, setInspection] = useState<Inspection>();
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState('');

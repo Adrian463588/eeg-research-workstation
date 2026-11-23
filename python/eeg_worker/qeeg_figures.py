@@ -6,13 +6,14 @@ import numpy as np
 import pandas as pd
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
+from matplotlib.patches import Circle
 from matplotlib.ticker import FuncFormatter
 
 from .qeeg_spectral import SPHERE
 
 INTERPOLATION = {
     "image_interp": "linear",
-    "extrapolate": "local",
+    "extrapolate": "head",
     "border": "mean",
     "res": 128,
     "sphere": SPHERE,
@@ -22,6 +23,7 @@ METRICS = {
     "absolute_uv2": ("Absolute power", "µV²"),
     "relative_percent": ("Relative power", "%"),
 }
+DIFFERENCE_UNITS = {"%": "pp", "dB re 1 µV²": "dB"}
 
 
 def display_limits(lower, upper, metric):
@@ -43,11 +45,40 @@ def _colorbar(figure, image, axis, limits):
     bar = figure.colorbar(
         image,
         cax=axis,
+        orientation="horizontal",
         ticks=ticks,
         format=FuncFormatter(lambda value, _: f"{value:.4g}"),
     )
     bar.ax.tick_params(labelsize=7, pad=1.5, length=2.5)
-    return bar
+    labels = bar.ax.get_xticklabels()
+    labels[0].set_ha("left")
+    labels[-1].set_ha("right")
+
+
+def _scalp_image(values, positions, axis, limits, cmap, contours, names=None):
+    image, lines = mne.viz.plot_topomap(
+        values,
+        positions,
+        axes=axis,
+        show=False,
+        names=names,
+        cmap=cmap,
+        vlim=limits,
+        contours=contours,
+        mask=np.ones(len(values), dtype=bool),
+        mask_params={
+            "markerfacecolor": "white",
+            "markeredgecolor": "#16202a",
+            "markersize": 3.1,
+            "markeredgewidth": 0.65,
+        },
+        **INTERPOLATION,
+    )
+    outline = Circle(SPHERE[:2], SPHERE[3], transform=axis.transData)
+    image.set_clip_path(outline)
+    if lines is not None:
+        lines.set_clip_path(outline)
+    return image
 
 
 def export_movie(folder, movie, positions):
@@ -68,22 +99,16 @@ def export_movie(folder, movie, positions):
             continue
         fig = Figure(figsize=(3.25, 2.6), facecolor="white")
         FigureCanvasAgg(fig)
-        axis = fig.add_axes((0.04, 0.08, 0.67, 0.78))
+        axis = fig.add_axes((0.11, 0.28, 0.78, 0.62))
         left, right = frame["time_range_s"]
         axis.set_title(f"{band} · {left:g}–{right:g} s", fontsize=9)
-        image, _ = mne.viz.plot_topomap(
-            frame["values"],
-            positions,
-            axes=axis,
-            show=False,
-            sensors=True,
-            cmap="viridis",
-            vlim=tuple(limits),
-            contours=0,
-            **INTERPOLATION,
+        image = _scalp_image(
+            frame["values"], positions, axis, tuple(limits), "viridis", 0
         )
-        bar = _colorbar(fig, image, fig.add_axes((0.74, 0.20, 0.045, 0.58)), limits)
-        bar.set_label(unit, fontsize=8)
+        _colorbar(fig, image, fig.add_axes((0.24, 0.17, 0.52, 0.035)), limits)
+        fig.text(
+            0.5, 0.035, f"{unit} · Head edge extrapolated", ha="center", fontsize=8
+        )
         filename = f"frame-{index:03d}.png"
         fig.savefig(folder / filename, dpi=85)
         frame["filename"] = filename
@@ -129,27 +154,29 @@ def export_figures(folder, analyses, bands, settings):
         else [first["rows"][0]["role"]]
     )
     row_count = len(roles) * len(metrics)
-    height = 2.12 * row_count + 0.78
+    height = 2.45 * row_count + 0.95
     figure = Figure(figsize=(15, height), facecolor="white")
     FigureCanvasAgg(figure)
     grid = figure.add_gridspec(
         row_count,
-        len(bands) * 2 + 1,
-        width_ratios=[1.0, *([1.7, 0.12] * len(bands))],
-        left=0.015,
-        right=0.959,
-        bottom=0.36 / height,
-        top=1.0 - 0.56 / height,
-        wspace=0.37,
-        hspace=0.21,
+        len(bands) + 1,
+        width_ratios=[0.62, *([1] * len(bands))],
+        left=0.025,
+        right=0.975,
+        bottom=0.50 / height,
+        top=1.0 - 0.60 / height,
+        wspace=0.16,
+        hspace=0.20,
     )
     for row, role in enumerate(roles):
         for metric_index, (description, unit) in enumerate(metrics.values()):
+            if role == "After − Before":
+                unit = DIFFERENCE_UNITS.get(unit, unit)
             ax = figure.add_subplot(grid[row * len(metrics) + metric_index, 0])
             ax.set_axis_off()
             ax.text(
                 0.04,
-                0.5,
+                0.58,
                 (f"{role}\n" if comparison else "") + f"{description}\n{unit}",
                 transform=ax.transAxes,
                 va="center",
@@ -183,7 +210,15 @@ def export_figures(folder, analyses, bands, settings):
             limit = float(physical.max()) if physical.size else 0.0
             for row, role in enumerate(roles):
                 grid_row = row * len(metrics) + metric_index
-                ax = figure.add_subplot(grid[grid_row, 2 * column + 1])
+                cell = grid[grid_row, column + 1].get_position(figure)
+                ax = figure.add_axes(
+                    (
+                        cell.x0,
+                        cell.y0 + 0.18 * cell.height,
+                        cell.width,
+                        0.80 * cell.height,
+                    )
+                )
                 ax.set_axis_off()
                 if grid_row == 0:
                     ax.set_title(f"{band}  {bounds[0]:g}–{bounds[1]:g} Hz", fontsize=10)
@@ -210,25 +245,26 @@ def export_figures(folder, analyses, bands, settings):
                     else display_limits(lower, limit, metric)
                 )
                 cmap = "RdBu_r" if difference else "viridis"
-                image, _ = mne.viz.plot_topomap(
+                contours = (
+                    settings["contours"]
+                    if np.ptp(values) > 0.01 * np.max(np.abs(values))
+                    else 0
+                )
+                image = _scalp_image(
                     values,
                     first["positions"],
-                    axes=ax,
-                    show=False,
-                    sensors=True,
-                    names=first["positions"].ch_names if settings["labels"] else None,
-                    contours=settings["contours"],
-                    cmap=cmap,
-                    vlim=vlim,
-                    **INTERPOLATION,
+                    ax,
+                    vlim,
+                    cmap,
+                    contours,
+                    names=names if settings["labels"] else None,
                 )
-                cell = grid[grid_row, 2 * column + 2].get_position(figure)
                 color_axis = figure.add_axes(
                     (
-                        cell.x0,
-                        cell.y0 + 0.17 * cell.height,
-                        cell.width,
-                        0.66 * cell.height,
+                        cell.x0 + 0.10 * cell.width,
+                        cell.y0 + 0.11 * cell.height,
+                        0.80 * cell.width,
+                        0.043 * cell.height,
                     )
                 )
                 _colorbar(figure, image, color_axis, vlim)
@@ -237,9 +273,12 @@ def export_figures(folder, analyses, bands, settings):
                         "role": role,
                         "band": band,
                         "metric": metric,
-                        "unit": unit,
+                        "unit": DIFFERENCE_UNITS.get(unit, unit)
+                        if difference
+                        else unit,
                         "limits": list(vlim),
                         "colormap": cmap,
+                        "contours": contours,
                         "channels": first["positions"].ch_names,
                         "values": values.tolist(),
                     }
@@ -247,7 +286,8 @@ def export_figures(folder, analyses, bands, settings):
     if not panels:
         return []
     figure.supxlabel(
-        f"{caption}  ·  Welch PSD  ·  Local sensor interpolation",
+        f"{caption}  ·  Welch PSD  ·  Head-edge values extrapolated"
+        + ("  ·  pp = percentage points" if comparison else ""),
         fontsize=9,
         y=0.10 / height,
     )

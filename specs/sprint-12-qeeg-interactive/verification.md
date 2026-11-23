@@ -17,6 +17,8 @@
 
 ## 2. Packaged Windows `v0.8.0` Artifacts & SHA-256 Checksums
 
+Baseline packages and digests below refer to the archived milestone `target/19_20261123_v0.8.0_sprint12-verified/`. See the topomap follow-up below for the active package.
+
 - **NSIS Setup Installer**: `target\release\bundle\nsis\EEG-Research-Workstation-v0.8.0-win64-setup.exe`
   - Size: `4,584,918` bytes
   - SHA-256: `532a13f8b69f1013576b22c277dc044e6d70d13ee233e33af5dd7736c89ba00a`
@@ -38,3 +40,24 @@
 
 - Inspected binary headers/records on private test fixtures (`0000817`, `0000888`): 0 UTF-8 replacement sequences; actual cause is a declared-vs-actual EDF/BDF record count mismatch (`720` declared vs `652` present; `704` declared vs `638` present).
 - `python/eeg_worker/importer.py::edf_layout` deterministically classifies truncated/mismatched payloads as `CORRUPT_SOURCE` without altering raw source bytes.
+
+## 5. Topomap follow-up (2026-11-23)
+
+| Status | Verification | Evidence under `data/qa-sprint12/` |
+| --- | --- | --- |
+| PASS | Reproduced the prior polygon mask and dense contours in the archived native preview. Reviewed the new single and paired renders with circular clipping, explicit units and horizontal colorbars. | `native-mtungI/native-proof.json` and focused figure previews |
+| PASS | 86 Python regression tests. 14 QEEG tests rerun with the final scalp clipping. Ruff used the locked project environment. | `pytest-topomap.log`, `pytest-topomap-final.log` |
+| PASS | Independent SciPy Welch calculation on three tones and STFT parity tests. Maximum absolute band-power error 4.27 × 10⁻¹⁴ µV². | `topomap-parity.json` |
+| PASS | 15 Rust tests, including the actual Python sidecar test. Retested from rebuilt local test binaries. | `rust-topomap-rebuilt.log` |
+| PASS | 31 Vitest and 19 browser Playwright tests. Browser tests exercise layout at five Windows desktop sizes and scales. | `vitest-topomap-final.log`, `playwright-topomap.log` |
+| PASS | Six native Windows checks using bundled Python and a blocked outbound proxy. Verified reviewed 10–20 mapping, region filtering, a superseded interval, raw/cleaned overlay, STFT, movie playback and scrubbing, ZIP paired export and native axe. Independently hashed six interval exports against the manifest. | `native-ZrmBfk/native-proof.json` and `native-ZrmBfk/scalp-map-preview.png` |
+| PASS | Relaunched the Windows executable using the same fixture workspace. Reopened 255 persisted paired power rows and recovered the Explorer selection. | `native-topomap-restart.log` |
+| PASS | Verified the packaged executable and four QEEG worker modules against the active ZIP and the checkout. Verified package digests and archived the milestone under `target/20_20261123_v0.8.0_sprint12-topomap/`. | `topomap-package-proof.json` and `package-topomap.log` |
+
+| Active artifact under `target/release/bundle/` | SHA-256 |
+| --- | --- |
+| `portable/EEG-Research-Workstation-v0.8.0-win64-offline-portable.zip` | `fc8a70ff28055a5a2a49b9a5daa162410008dbfb900d60dfaf7785a63e494003` |
+| `nsis/EEG-Research-Workstation-v0.8.0-win64-setup.exe` | `cdad0e0802a4d1efc8760655e99acdfb81537570efc61957d39c1626732b3b0d` |
+| `portable/EEG-Research-Workstation-v0.8.0-win64-offline/eeg-research-workstation.exe` | `ece0f06b06d21628353248f4da5ddf60d02c62bddd5ed1e39afb27456837996f` |
+
+The portable build requires an existing x64 WebView2 runtime. A clean-machine NSIS installation and a native RAR run were `NOT RUN`. The private EDF/BDF with conflicting record counts and normative maps remain `BLOCKED`.

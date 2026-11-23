@@ -104,6 +104,10 @@ try {
   await assertVisible(page.getByText(/Verified geometry/));
   await button('Open linked signal explorer').click();
   const ui = page.getByRole('region', { name: 'Interactive QEEG Explorer' });
+  await ui.getByRole('combobox', { name: /^Region\b/ }).selectOption({ label: 'Frontal' });
+  await assertVisible(ui.getByRole('checkbox', { name: /Fp1-A1/ }));
+  assert.equal(await ui.getByRole('checkbox', { name: /O1-A1/ }).count(), 0);
+  await ui.getByRole('combobox', { name: /^Region\b/ }).selectOption({ label: 'All regions' });
   const waveform = ui.getByRole('img', { name: /EEG waveform in microvolts/ });
   await assertVisible(waveform);
   await waveform.scrollIntoViewIfNeeded();
@@ -122,7 +126,8 @@ try {
   };
   await select(6, 10);
   await assertVisible(ui.getByText(/Analyzed 6\.000–10\.000 s/));
-  await assertVisible(ui.getByRole('img', { name: 'Computed scalp band power for the selected interval' }));
+  const topomap = ui.getByRole('img', { name: 'Computed scalp band power for the selected interval' });
+  await assertVisible(topomap);
   await assertVisible(ui.getByRole('img', { name: 'Welch power spectral density by frequency' }));
   const runId = await page.evaluate(() => localStorage.getItem('eeg:last-qeeg-run'));
   const result = await invoke('qeeg_command', { request: { action: 'preview', run_id: runId, item: 0 } });
@@ -130,6 +135,13 @@ try {
   const alpha = result.rows.find((row) => row.band === 'Alpha' && row.channel === 'Fp1-A1').absolute_uv2;
   const beta = result.rows.find((row) => row.band === 'Beta' && row.channel === 'Fp1-A1').absolute_uv2;
   assert.ok(alpha < .01 && Math.abs(beta - 50) < .1);
+  const intervalManifest = JSON.parse(await readFile(path.join(result.folder, 'figure_manifest.json'), 'utf8'));
+  assert.equal(intervalManifest.interpolation.extrapolate, 'head');
+  for (const name of ['scalp.png', 'scalp.svg', 'scalp.pdf', 'band_power.csv', 'band_power.parquet', 'psd.parquet']) {
+    const output = await readFile(path.join(result.folder, name));
+    assert.equal(createHash('sha256').update(output).digest('hex'), intervalManifest.artifacts[name], name);
+  }
+  await topomap.screenshot({ path: path.join(evidence, 'scalp-map-preview.png') });
   proof.checks.push({ case: 'Native drag, superseded selection, exact PSD and map', status: 'PASS', interval: result.time_range_s, alpha, beta, folder: result.folder });
   await ui.getByRole('combobox', { name: /^Signal\b/ }).selectOption('both');
   await assertVisible(ui.getByText(/Gray raw \/ colored cleaned/));
@@ -151,6 +163,9 @@ try {
   await play.click();
   await until(() => ui.getByLabel('Movie frame').inputValue().then((v) => v !== '0'), 'measured playback advances');
   await ui.getByRole('button', { name: 'Pause movie' }).click();
+  const scrubber = ui.getByLabel('Movie frame');
+  await scrubber.press('End');
+  assert.equal(await scrubber.inputValue(), '4');
   const movieId = await page.evaluate(() => localStorage.getItem('eeg:last-qeeg-run'));
   const movie = await invoke('qeeg_command', { request: { action: 'preview', run_id: movieId, item: 0 } });
   assert.equal(movie.movie.frames.length, 5);
@@ -191,6 +206,7 @@ try {
   const panels = manifest.panels.filter((p) => p.band === 'Alpha' && p.metric === 'absolute_uv2');
   assert.deepEqual(panels[0].limits, panels[1].limits);
   assert.equal(panels[2].limits[0], -panels[2].limits[1]);
+  assert.equal(manifest.panels.find((p) => p.role === 'After − Before' && p.metric === 'relative_percent').unit, 'pp');
   const reopened = await invoke('qeeg_command', { request: { action: 'state', run_id: paired.run_id } });
   assert.equal(reopened.items[0].status, 'MAPPED');
   proof.checks.push({ case: 'Native ZIP batch, reviewed sessions and hashed comparison exports', status: 'PASS', folder: pairedExport.folder });

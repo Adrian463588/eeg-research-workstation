@@ -260,7 +260,7 @@ def settings_for(request):
             )
         bands[name] = [left, right]
         end = right
-    contours = settings.get("contours", 6)
+    contours = settings.get("contours", 0)
     if type(contours) is not int or not 0 <= contours <= 8:
         raise ValueError("Choose 0–8 contour levels.")
     return {
@@ -989,6 +989,7 @@ def _execute(request, progress):
                     stored,
                     index,
                     SOFTWARE,
+                    INTERPOLATION,
                     paths.get("config_sha256"),
                     [o[-1] for o in opened],
                     [timelines.get(r["recording_id"]) for r, _ in group],
