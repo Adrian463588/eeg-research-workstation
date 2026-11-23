@@ -337,19 +337,23 @@ try {
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(outDir, '02-single-workflow.png') });
 
-    // Batch EEG -> Scan -> EDF/BDF + Anchored Spotlight
+    // Batch EEG -> Scan -> Step 2 Overview -> Step 3 Participants + Anchored Spotlight
     await page.getByRole('button', { name: /^batch eeg/i }).click();
     await page.getByLabel(/local source path/i).fill('D:/Study/Control_Post');
-    await page.getByRole('button', { name: /scan sources/i }).click();
-    await page.getByText(/review recording sources/i).waitFor();
+    await page.getByRole('button', { name: /scan recordings/i }).click();
+    await page.getByText(/step 2 — research overview/i).waitFor();
+    await page.getByRole('button', { name: /review recordings/i }).click();
+    await page.getByText(/step 3 — review participants/i).waitFor();
     await page.waitForTimeout(350);
     await page.screenshot({ path: path.join(outDir, '03-batch-review.png') });
 
-    // Resolve BDF + pick output + approve + run -> COMPLETED + Continue Research
+    // Resolve BDF -> Step 4 Configure -> pick output -> Step 5 Review & Start -> COMPLETED + Continue Research
     await page.getByRole('button', { name: /choose bdf for unresolved pairs/i }).click();
+    await page.getByRole('button', { name: /continue to configuration/i }).click();
     await page.getByRole('button', { name: /choose output folder/i }).click();
+    await page.getByRole('button', { name: /^review & start$/i }).click();
     await page.getByLabel(/approve participant mappings/i).check();
-    await page.getByRole('button', { name: /run approved batch/i }).click();
+    await page.getByRole('button', { name: /start batch processing/i }).click();
     await page.getByText(/27 succeeded · 0 failed · 3 skipped/i).waitFor();
     await page.getByText(/linked research workspace found/i).waitFor();
     await page.locator('[data-onboarding-target="batch-continue-research"]').scrollIntoViewIfNeeded();

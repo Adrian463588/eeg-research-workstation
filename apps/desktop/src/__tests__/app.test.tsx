@@ -877,18 +877,21 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     await user.click(screen.getByRole('button', { name: /batch eeg/i }));
 
     await user.type(screen.getByLabelText(/local source path/i), 'C:/study/cohort.zip');
-    await user.click(screen.getByRole('button', { name: /scan sources/i }));
+    await user.click(screen.getByRole('button', { name: /scan recordings/i }));
 
-    await waitFor(() => expect(screen.getByText(/review recording sources/i)).toBeInTheDocument());
-    expect(await screen.findByText(/1 \/ 1 valid recording headers/i)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/step 2 — research overview/i)).toBeInTheDocument());
+    expect(await screen.findByText(/1 \/ 1 valid/i)).toBeInTheDocument();
     expect(screen.getByText(/1 nested archive entries skipped/i)).toBeInTheDocument();
 
-    const runBtn = screen.getByRole('button', { name: /run approved batch/i });
-    expect(runBtn).toBeDisabled();
-
+    await user.click(screen.getByRole('button', { name: /review recordings/i }));
     await user.click(screen.getByRole('button', { name: /choose bdf for unresolved pairs/i }));
+    await user.click(screen.getByRole('button', { name: /continue to configuration/i }));
+
     await user.click(screen.getByRole('button', { name: /choose output folder/i }));
     await waitFor(() => expect(screen.getByLabelText(/output folder/i)).toHaveValue('D:/BatchOut'));
+    await user.click(screen.getByRole('button', { name: /^review & start$/i }));
+
+    const runBtn = screen.getByRole('button', { name: /start batch processing/i });
     expect(runBtn).toBeDisabled();
 
     await user.click(screen.getByLabelText(/approve participant mappings, sources and processing settings/i));

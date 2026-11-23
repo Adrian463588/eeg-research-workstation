@@ -123,7 +123,18 @@ function installMockTauriInitScript() {
               job_id: 'job-ov-e2e',
               kind: 'research',
               status: 'completed',
-              outcome: { status: 'completed', result: { validated_recordings: 30, recordings: [], channels: [], source_folders: {}, workbooks: [] } },
+              outcome: {
+                status: 'completed',
+                result: {
+                  signature: 'sig-e2e-s10',
+                  validated_recordings: 30,
+                  duration_s: 3600,
+                  recordings: [],
+                  channels: ['Fp1-A1', 'Fp2-A2'],
+                  source_folders: { Control_Post: 30 },
+                  workbooks: [],
+                },
+              },
             };
           }
           return {
@@ -178,7 +189,8 @@ test.describe('Sprint 10 Onboarding, Batch Continuity & WCAG AA E2E', () => {
       await expect(page.getByText(/start your eeg analysis/i)).toBeVisible();
       await page.getByRole('button', { name: /process multiple participants/i }).click();
       await page.getByLabel(/local source path/i).fill('D:/Study/Control_Post');
-      await page.getByRole('button', { name: /scan sources/i }).click();
+      await page.getByRole('button', { name: /scan recordings/i }).click();
+      await page.getByRole('button', { name: /review recordings/i }).click();
 
       const spotlight = page.getByRole('region', { name: /pick one format for paired edf\/bdf files/i });
       await expect(spotlight).toBeVisible();
@@ -212,11 +224,14 @@ test.describe('Sprint 10 Onboarding, Batch Continuity & WCAG AA E2E', () => {
 
     await page.getByRole('button', { name: /process multiple participants/i }).click();
     await page.getByLabel(/local source path/i).fill('D:/Study/Control_Post');
-    await page.getByRole('button', { name: /scan sources/i }).click();
+    await page.getByRole('button', { name: /scan recordings/i }).click();
+    await page.getByRole('button', { name: /review recordings/i }).click();
     await page.getByRole('button', { name: /choose bdf for unresolved pairs/i }).click();
+    await page.getByRole('button', { name: /continue to configuration/i }).click();
     await page.getByRole('button', { name: /choose output folder/i }).click();
+    await page.getByRole('button', { name: /^review & start$/i }).click();
     await page.getByLabel(/approve participant mappings/i).check();
-    await page.getByRole('button', { name: /run approved batch/i }).click();
+    await page.getByRole('button', { name: /start batch processing/i }).click();
 
     await expect(page.getByText(/27 succeeded · 0 failed · 3 skipped/i)).toBeVisible();
     await expect(page.getByText(/linked research workspace found/i)).toBeVisible();

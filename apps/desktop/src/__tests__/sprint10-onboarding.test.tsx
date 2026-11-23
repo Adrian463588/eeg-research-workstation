@@ -366,7 +366,8 @@ describe('Sprint 10 Progressive Onboarding, Batch Continuity & Offline Help', ()
     render(<App />);
     await user.click(await screen.findByRole('button', { name: /process multiple participants/i }));
     await user.type(await screen.findByLabelText(/local source path/i), 'D:/Study/Control_Post');
-    await user.click(screen.getByRole('button', { name: /scan sources/i }));
+    await user.click(screen.getByRole('button', { name: /scan recordings/i }));
+    await user.click(await screen.findByRole('button', { name: /review recordings/i }));
 
     // Step 1 of 3 spotlight appears on paired EDF/BDF selector
     expect(await screen.findByText(/pick one format for paired edf\/bdf files/i)).toBeInTheDocument();
@@ -374,11 +375,14 @@ describe('Sprint 10 Progressive Onboarding, Batch Continuity & Offline Help', ()
     await waitFor(() => expect(bdfBtn).toBeEnabled());
     await user.click(bdfBtn);
 
-    // Step 2 of 3 auto-advances cleanly
-    expect(await screen.findByText(/choose output folder, approve, and run batch/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /continue to configuration/i }));
     await user.click(screen.getByRole('button', { name: /choose output folder/i }));
+    await user.click(screen.getByRole('button', { name: /^review & start$/i }));
+
+    // Step 2 of 3 auto-advances cleanly when Step 5 mounts target
+    expect(await screen.findByText(/choose output folder, approve, and run batch/i)).toBeInTheDocument();
     await user.click(screen.getByLabelText(/approve participant mappings/i));
-    await user.click(screen.getByRole('button', { name: /run approved batch/i }));
+    await user.click(screen.getByRole('button', { name: /start batch processing/i }));
 
     // Honest COMPLETED callout + skipped filter + Step 3
     expect(await screen.findByText(/27 succeeded · 0 failed · 3 skipped/i)).toBeInTheDocument();
@@ -455,11 +459,14 @@ describe('Sprint 10 Progressive Onboarding, Batch Continuity & Offline Help', ()
     render(<App />);
     await user.click(await screen.findByRole('button', { name: /process multiple participants/i }));
     await user.type(await screen.findByLabelText(/local source path/i), 'D:/Study/Control_Post');
-    await user.click(screen.getByRole('button', { name: /scan sources/i }));
+    await user.click(screen.getByRole('button', { name: /scan recordings/i }));
+    await user.click(await screen.findByRole('button', { name: /review recordings/i }));
     await user.click(await screen.findByRole('button', { name: /choose bdf for unresolved pairs/i }));
+    await user.click(screen.getByRole('button', { name: /continue to configuration/i }));
     await user.click(screen.getByRole('button', { name: /choose output folder/i }));
+    await user.click(screen.getByRole('button', { name: /^review & start$/i }));
     await user.click(screen.getByLabelText(/approve participant mappings/i));
-    await user.click(screen.getByRole('button', { name: /run approved batch/i }));
+    await user.click(screen.getByRole('button', { name: /start batch processing/i }));
     await screen.findByText(/2 linked research workspaces found/i);
 
     await user.click(document.querySelector('[data-onboarding-target="batch-continue-research"] button') as HTMLButtonElement);
@@ -531,11 +538,14 @@ describe('Sprint 10 Progressive Onboarding, Batch Continuity & Offline Help', ()
     render(<App />);
     await user.click(await screen.findByRole('button', { name: /process multiple participants/i }));
     await user.type(await screen.findByLabelText(/local source path/i), 'D:/Study/Control_Post');
-    await user.click(screen.getByRole('button', { name: /scan sources/i }));
+    await user.click(screen.getByRole('button', { name: /scan recordings/i }));
+    await user.click(await screen.findByRole('button', { name: /review recordings/i }));
     await user.click(await screen.findByRole('button', { name: /choose bdf for unresolved pairs/i }));
+    await user.click(screen.getByRole('button', { name: /continue to configuration/i }));
     await user.click(screen.getByRole('button', { name: /choose output folder/i }));
+    await user.click(screen.getByRole('button', { name: /^review & start$/i }));
     await user.click(screen.getByLabelText(/approve participant mappings/i));
-    await user.click(screen.getByRole('button', { name: /run approved batch/i }));
+    await user.click(screen.getByRole('button', { name: /start batch processing/i }));
     await screen.findByText(/27 succeeded · 0 failed · 3 skipped/i);
 
     await user.click(document.querySelector('[data-onboarding-target="batch-continue-research"] button') as HTMLButtonElement);
@@ -598,11 +608,14 @@ describe('Sprint 10 Progressive Onboarding, Batch Continuity & Offline Help', ()
     render(<App />);
     await user.click(await screen.findByRole('button', { name: /process multiple participants/i }));
     await user.type(await screen.findByLabelText(/local source path/i), 'D:/Study/Control_Post');
-    await user.click(screen.getByRole('button', { name: /scan sources/i }));
+    await user.click(screen.getByRole('button', { name: /scan recordings/i }));
+    await user.click(await screen.findByRole('button', { name: /review recordings/i }));
     await user.click(await screen.findByRole('button', { name: /choose bdf for unresolved pairs/i }));
+    await user.click(screen.getByRole('button', { name: /continue to configuration/i }));
     await user.click(screen.getByRole('button', { name: /choose output folder/i }));
+    await user.click(screen.getByRole('button', { name: /^review & start$/i }));
     await user.click(screen.getByLabelText(/approve participant mappings/i));
-    await user.click(screen.getByRole('button', { name: /run approved batch/i }));
+    await user.click(screen.getByRole('button', { name: /start batch processing/i }));
     await screen.findByText(/27 succeeded · 0 failed · 3 skipped/i);
 
     await user.click(document.querySelector('[data-onboarding-target="batch-continue-research"] button') as HTMLButtonElement);
@@ -613,7 +626,9 @@ describe('Sprint 10 Progressive Onboarding, Batch Continuity & Offline Help', ()
     expect(screen.getAllByText(new RegExp(reason)).length).toBeGreaterThanOrEqual(1);
     await user.click(locateBtn);
     expect(await screen.findByText(/active research workspace/i)).toBeInTheDocument();
-  });
+  },
+  15_000,
+  );
 
   it('9 & 10. Auto-expands collapsed <details> for Spotlight, suppresses missing targets, and handles Esc/Back/Restart', () => {
     const onDismissStep = vi.fn();
