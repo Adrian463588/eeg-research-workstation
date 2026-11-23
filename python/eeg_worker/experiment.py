@@ -30,7 +30,15 @@ def overview(paths, progress=None):
             alternatives = group["alternatives"]
             def _rank(opt):
                 status = opt.get("integrity_status")
-                tier = 2 if status == "VALID" else 1 if status == "RECOVERABLE_PARTIAL" else 0
+                tier = (
+                    3
+                    if status == "VALID"
+                    else 2
+                    if status == "HEADER_COUNT_MISMATCH"
+                    else 1
+                    if status == "RECOVERABLE_PARTIAL"
+                    else 0
+                )
                 avail = float(opt.get("available_duration_s") or 0.0)
                 return (tier, avail, 1 if opt["path"].lower().endswith(".bdf") else 0)
             item = max(alternatives, key=_rank)

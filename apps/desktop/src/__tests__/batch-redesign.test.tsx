@@ -561,7 +561,7 @@ describe('Batch EEG Import UI/UX Redesign (5-step guided flow)', () => {
     await user.click(screen.getByRole('button', { name: /scan recordings/i }));
     await user.click(await screen.findByRole('button', { name: /review recordings/i }));
 
-    expect(screen.getByText(/673\/743s Partial/i)).toBeInTheDocument();
+    expect(screen.getByText(/673\/743s Truncated/i)).toBeInTheDocument();
     expect(screen.getByText(/CORRUPT/)).toBeInTheDocument();
 
     // Corrupt EDF is skipped when attempting Choose EDF
@@ -588,5 +588,121 @@ describe('Batch EEG Import UI/UX Redesign (5-step guided flow)', () => {
     await user.click(startBtn);
     expect(await screen.findByText(/1 succeeded · 0 failed/i)).toBeInTheDocument();
     expect(capturedRequest?.partial_review).toEqual({ approved: true, reviewer: 'Dr. QA' });
+  });
+
+  it('admits HEADER_COUNT_MISMATCH directly in Step 3/5 without requiring partial sign-off while skipping CORRUPT', async () => {
+    const user = userEvent.setup();
+    let capturedRequest: Record<string, unknown> | undefined;
+
+    installMockTauri(async (cmd, args) => {
+      if (cmd === 'scan_batch_sources') {
+        return {
+          sources: ['D:/Study/RuangA'],
+          signature: 'sig-contec-batch',
+          member_count: 2,
+          expanded_bytes: 20_000_000,
+          ignored: {},
+          groups: [
+            {
+              id: 'rec-0001',
+              folder: 'B6',
+              stem: '0000361',
+              participant: 'sub-0001',
+              selected: null,
+              alternatives: [
+                {
+                  ref: '0:B6/0000361.BDF',
+                  path: 'B6/0000361.BDF',
+                  bytes: 12930048,
+                  integrity_status: 'HEADER_COUNT_MISMATCH',
+                  declared_duration_s: 743,
+                  available_duration_s: 673,
+                  integrity_reason: 'Header declares 743 data records; payload contains 673 complete records and 0 trailing bytes.',
+                },
+                {
+                  ref: '0:B6/0000361.EDF',
+                  path: 'B6/0000361.EDF',
+                  bytes: 256,
+                  integrity_status: 'CORRUPT_UNSUPPORTED',
+                  integrity_reason: 'The file contains only a fixed header and no signal data.',
+                },
+              ],
+            },
+          ],
+        };
+      }
+      if (cmd === 'pick_batch_paths') return ['D:/BatchOut'];
+      if (cmd === 'start_research_job') return { job_id: 'job-ov-contec', run_id: 'ov-contec' };
+      if (cmd === 'start_batch_job') {
+        capturedRequest = (args?.request ?? {}) as Record<string, unknown>;
+        return { job_id: 'job-run-contec', run_id: 'run-contec' };
+      }
+      if (cmd === 'get_job_status') {
+        if (args?.jobId === 'job-ov-contec') {
+          return {
+            job_id: 'job-ov-contec',
+            kind: 'research',
+            status: 'completed',
+            outcome: {
+              status: 'completed',
+              result: {
+                signature: 'sig-contec-batch',
+                validated_recordings: 1,
+                duration_s: 673,
+                channels: ['Fp1-A1'],
+                source_folders: { B6: 1 },
+                recordings: [{ recording_id: 'rec-0001', verified: true, integrity_status: 'HEADER_COUNT_MISMATCH', duration_s: 673 }],
+                workbooks: [],
+              },
+            },
+          };
+        }
+        return {
+          job_id: args?.jobId,
+          kind: 'batch',
+          status: 'completed',
+          outcome: {
+            status: 'completed',
+            result: {
+              path: 'D:/BatchOut/batch-contec',
+              state: 'COMPLETED',
+              elapsed_s: 1.2,
+              succeeded: 1,
+              failed: 0,
+              skipped: 0,
+              reused: 0,
+              records: [{ recording_id: 'rec-0001', participant_id: 'sub-0001', session_id: 'ses-01', status: 'SUCCEEDED' }],
+            },
+          },
+        };
+      }
+      if (cmd === 'find_linked_research_workspaces') return null;
+      return [];
+    });
+
+    renderBatch();
+    await user.type(screen.getByLabelText(/local source path/i), 'D:/Study/RuangA');
+    await user.click(screen.getByRole('button', { name: /scan recordings/i }));
+    await user.click(await screen.findByRole('button', { name: /review recordings/i }));
+
+    expect(screen.getByText(/673\/743s$/i)).toBeInTheDocument();
+    expect(screen.getByText(/CORRUPT/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /choose bdf for unresolved pairs/i }));
+    expect(screen.getByText('Ready · Header Notice')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /continue to configuration/i }));
+    await user.click(screen.getByRole('button', { name: /choose output folder/i }));
+    await user.click(screen.getByRole('button', { name: /^review & start$/i }));
+
+    expect(screen.getByText(/edf\/bdf header count notice \(1 selected recording\(s\)\)/i)).toBeInTheDocument();
+    expect(screen.queryByText(/partial edf\/bdf source review required/i)).not.toBeInTheDocument();
+    const startBtn = screen.getByRole('button', { name: /start batch processing/i });
+    await user.click(screen.getByLabelText(/approve participant mappings, sources and processing settings/i));
+    expect(startBtn).toBeEnabled();
+
+    await user.click(startBtn);
+    expect(await screen.findByText(/1 succeeded · 0 failed/i)).toBeInTheDocument();
+    expect(capturedRequest?.partial_review).toBeUndefined();
   });
 });

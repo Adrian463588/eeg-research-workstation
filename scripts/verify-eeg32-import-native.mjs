@@ -16,17 +16,27 @@ await mkdir(qa, { recursive: true });
 const workspace = await mkdtemp(path.join(qa, 'native-'));
 console.log(workspace);
 const members = path.join(workspace, 'members');
-const files = { edf: path.join(members, 'A', 'record.edf'), bdf: path.join(members, 'A', 'record.bdf'), short: path.join(members, 'B', 'short.bdf') };
+const files = {
+  edf: path.join(members, 'A', 'record.edf'),
+  bdf: path.join(members, 'A', 'record.bdf'),
+  short: path.join(members, 'B', 'short.bdf'),
+  contec: path.join(members, 'C', 'contec.bdf'),
+};
 await mkdir(path.dirname(files.edf), { recursive: true });
 await mkdir(path.dirname(files.short), { recursive: true });
+await mkdir(path.dirname(files.contec), { recursive: true });
 const fixture = spawnSync(path.resolve('python/eeg_worker/.venv/Scripts/python.exe'), ['-c', [
   'import sys', 'from pathlib import Path', 'sys.path.insert(0,"tests")', 'from test_eeg32_import_integrity import write_eeg32',
-  'write_eeg32(Path(sys.argv[1]))', 'write_eeg32(Path(sys.argv[2]))', 'write_eeg32(Path(sys.argv[3]), .8)',
+  'write_eeg32(Path(sys.argv[1]))', 'write_eeg32(Path(sys.argv[2]))', 'write_eeg32(Path(sys.argv[3]), .8)', 'write_eeg32(Path(sys.argv[4]), .7)',
 ].join('\n'), ...Object.values(files)], { env: { ...process.env, PYTHONPATH: path.join(root, 'python') }, encoding: 'utf8' });
 assert.equal(fixture.status, 0, fixture.stderr);
-const cut = await readFile(files.short);
-cut.write('13      ', 236, 'ascii');
+const cutRaw = await readFile(files.short);
+cutRaw.write('13      ', 236, 'ascii');
+const cut = Buffer.concat([cutRaw, Buffer.from([0])]);
 await writeFile(files.short, cut);
+const contecRaw = await readFile(files.contec);
+contecRaw.write('13      ', 236, 'ascii');
+await writeFile(files.contec, contecRaw);
 const rar = path.join(workspace, 'verified.rar');
 const rarExe = path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'WinRAR', 'Rar.exe');
 const archive = spawnSync(rarExe, ['a', '-idq', '-m0', rar, 'A', 'B'], { cwd: members, windowsHide: true, encoding: 'utf8' });
@@ -75,13 +85,24 @@ try {
   if (process.env.EEG32_AUDIT_BDF) {
     const reported = path.resolve(process.env.EEG32_AUDIT_BDF);
     const before = digest(await readFile(reported));
-    await probe(reported, 'RECOVERABLE_PARTIAL');
+    await probe(reported, 'HEADER_COUNT_MISMATCH');
     await integrity.getByText('673–743 s', { exact: true }).waitFor();
-    assert.equal(await button('Validate & Import').isEnabled(), false);
+    assert.equal(await button('Validate & Import').isEnabled(), true);
     await page.screenshot({ path: path.join(workspace, 'reported-source.png'), fullPage: true });
+    await button('Validate & Import').click();
+    await button('Open Signal Explorer').waitFor();
+    await button('Open Signal Explorer').click();
+    await page.getByRole('img', { name: /Multichannel EEG trace amplitude/ }).waitFor();
+    await button('Open Preprocessing').click();
+    await button('Run Auto-Cleaning').waitFor();
+    await button('Run Auto-Cleaning').click();
+    await page.getByRole('status').getByText('MNE Auto-Cleaning Completed', { exact: true }).waitFor();
+    await page.screenshot({ path: path.join(workspace, 'reported-source-imported.png'), fullPage: true });
     assert.equal(digest(await readFile(reported)), before);
-    proof.checks.push({ case: 'Native probe reproduced declared 743 s versus validated 673 s', status: 'PASS', sourceSha256: before });
+    proof.checks.push({ case: 'Native Contec real BDF (673/743 s, 0 trailing) imports in 1 click, renders Signal Explorer, completes MNE Auto-Cleaning, and preserves immutable source', status: 'PASS', sourceSha256: before });
+    await button('01 Import').click();
   }
+  const beforePartialCount = (await invoke('list_recordings')).length;
   await probe(files.short, 'RECOVERABLE_PARTIAL');
   assert.equal(await button('Validate & Import').isEnabled(), false);
   await integrity.getByText('12–13 s', { exact: true }).waitFor();
@@ -100,7 +121,7 @@ try {
   await button('Save Partial Recording').click();
   await integrity.getByText('Incomplete recording saved separately.').waitFor();
   assert.equal(digest(await readFile(files.short)), digest(cut));
-  assert.equal((await invoke('list_recordings')).length, 0);
+  assert.equal((await invoke('list_recordings')).length, beforePartialCount);
   const partialRoot = path.join(workspace, 'data', 'partial');
   const [partial] = await readdir(partialRoot);
   const guard = await invoke('start_preprocessing_job', {
@@ -128,7 +149,8 @@ try {
   const processedDirs = await readdir(processedRoot);
   const partialReviews = (await Promise.all(processedDirs.map(async (dir) => {
     try {
-      return JSON.parse(await readFile(path.join(processedRoot, dir, 'partial_import_review.json'), 'utf8'));
+      const parsed = JSON.parse(await readFile(path.join(processedRoot, dir, 'partial_import_review.json'), 'utf8'));
+      return parsed.approved_partial === true ? parsed : null;
     } catch {
       return null;
     }
@@ -188,6 +210,22 @@ try {
   assert.equal(approvedManifest.records.filter((record) => record.incomplete_source === true).length, 1);
   assert.equal(approvedManifest.records.filter((record) => record.incomplete_source === false).length, 1);
   proof.checks.push({ case: 'Native RAR with researcher partial approval publishes valid + partial BDF and preserves incomplete provenance', status: 'PASS', output: finishedApproved.result.path });
+
+  const scanContec = await invoke('scan_batch_sources', { sources: [path.dirname(files.bdf), path.dirname(files.contec)] });
+  const startContec = await invoke('start_batch_job', { request: {
+    sources: scanContec.sources, signature: scanContec.signature, output: path.join(workspace, 'research-contec'),
+    selections: scanContec.groups.map((group) => ({ id: group.id, participant: group.participant,
+      selected: group.alternatives.find((item) => item.path.toLowerCase().endsWith('.bdf')).ref })),
+  } });
+  const finishedContec = await until(async () => (await invoke('get_job_status', { jobId: startContec.job_id }))?.outcome, 'Direct Contec batch result');
+  assert.equal(finishedContec.status, 'completed', finishedContec.diagnostics);
+  assert.equal(finishedContec.result.succeeded, 2);
+  assert.equal(finishedContec.result.failed, 0);
+  const contecManifest = JSON.parse(await readFile(path.join(finishedContec.result.path, 'batch_manifest.json'), 'utf8'));
+  assert.equal(contecManifest.header_mismatch_count, 1);
+  assert.equal(contecManifest.partial_recordings_count, 0);
+  assert.equal(contecManifest.incomplete_sources, 1);
+  proof.checks.push({ case: 'Native direct batch admits VALID + HEADER_COUNT_MISMATCH without partial review blocking', status: 'PASS', output: finishedContec.result.path });
 } catch (error) {
   proof.checks.push({ case: 'Native verification', status: 'FAIL', detail: String(error) });
   await page?.screenshot({ path: path.join(workspace, 'failure.png'), fullPage: true }).catch(() => undefined);

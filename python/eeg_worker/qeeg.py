@@ -96,7 +96,11 @@ def _approved_partial_metadata(record, approval=None):
     source_integrity = record.get("source_integrity") or {}
     if source_integrity.get("approved_partial"):
         return source_integrity
-    if isinstance(approval, dict) and approval.get("approved_partial") and approval.get("source_sha256") == record.get("source_hash"):
+    if (
+        isinstance(approval, dict)
+        and approval.get("approved_partial")
+        and approval.get("source_sha256") == record.get("source_hash")
+    ):
         return approval
     return None
 
@@ -110,17 +114,18 @@ def verify_original(record, file, *, approval=None):
         try:
             return edf_layout(file)
         except RecordCountMismatch as exc:
+            checked = probe_recording(file)
+            si = checked.get("source_integrity") or {}
+            if si.get("status") == "HEADER_COUNT_MISMATCH":
+                return {**si, "incomplete": True, "header_count_mismatch": True}
             meta = _approved_partial_metadata(record, approval)
-            if meta is not None:
-                checked = probe_recording(file)
-                si = checked.get("source_integrity") or {}
-                if si.get("status") == "RECOVERABLE_PARTIAL":
-                    return {
-                        **si,
-                        "incomplete": True,
-                        "approved_partial": True,
-                        "reviewer": meta.get("reviewer"),
-                    }
+            if meta is not None and si.get("status") == "RECOVERABLE_PARTIAL":
+                return {
+                    **si,
+                    "incomplete": True,
+                    "approved_partial": True,
+                    "reviewer": meta.get("reviewer"),
+                }
             raise ValueError(f"CORRUPT_SOURCE: {exc}") from exc
         except ValueError as exc:
             raise ValueError(f"CORRUPT_SOURCE: {exc}") from exc
@@ -169,8 +174,8 @@ def input_files(record, paths, header_only=False):
     if record.get("raw_source") or (legacy_batch and not header_only):
         with original_file(record, paths) as original:
             integrity = verify_original(record, original, approval=approval) if original else None
-    if integrity is None and isinstance(approval, dict) and approval.get("approved_partial"):
-        integrity = {**approval, "incomplete": True, "approved_partial": True}
+    if integrity is None and isinstance(approval, dict) and (approval.get("approved_partial") or approval.get("header_count_mismatch")):
+        integrity = {**approval, "incomplete": True}
     if paths:
         def verified(name):
             if not header_only:

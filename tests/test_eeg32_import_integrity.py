@@ -56,10 +56,11 @@ def test_reviewable_shortfall_is_never_canonical(tmp_path, extension):
     source = tmp_path / f"source.{extension}"
     write_sample(source)
     original = source.read_bytes()
-    source.write_bytes(original[:236] + b"11      " + original[244:])
+    source.write_bytes(original[:236] + b"11      " + original[244:] + b"\x00")
     probe = probe_recording(source)
     assert not probe["supported"]
     assert probe["source_integrity"]["status"] == "RECOVERABLE_PARTIAL"
+    assert probe["source_integrity"]["trailing_bytes"] == 1
     assert probe["source_integrity"]["validated_duration_s"] == 10
     assert probe["source_integrity"]["missing_interval_s"] == [10, 11]
     with pytest.raises(ImportValidationError):
@@ -191,7 +192,7 @@ def test_batch_and_single_share_integrity_and_stage_exact_bytes(tmp_path, contai
     ]
     for file, amplitude in zip(files, [1, 1, 0.8], strict=True):
         write_eeg32(file, amplitude)
-    files[-1].write_bytes(overwrite_field(files[-1].read_bytes(), 236, 8, 13))
+    files[-1].write_bytes(overwrite_field(files[-1].read_bytes(), 236, 8, 13) + b"\x00")
     selected_source = source
     if container == "zip":
         selected_source = tmp_path / "study.zip"
@@ -252,7 +253,7 @@ def test_approved_partial_import_preprocesses_and_gates_qeeg_to_verified_tail(tm
     source = tmp_path / "partial_study.bdf"
     write_sample(source)
     raw_bytes = source.read_bytes()
-    source.write_bytes(overwrite_field(raw_bytes, 236, 8, 11))
+    source.write_bytes(overwrite_field(raw_bytes, 236, 8, 11) + b"\x00")
     digest = compute_sha256(source)
 
     assert inspect_edf_header_summary(source)["integrity_status"] == "RECOVERABLE_PARTIAL"
@@ -378,7 +379,7 @@ def test_approved_partial_batch_publishes_incomplete_and_isolates_corrupt(tmp_pa
     corrupt_edf = src_dir / "C" / "subC.edf"
     write_eeg32(valid_bdf, 1.0)
     write_eeg32(partial_bdf, 0.9)
-    partial_bdf.write_bytes(overwrite_field(partial_bdf.read_bytes(), 236, 8, 15))
+    partial_bdf.write_bytes(overwrite_field(partial_bdf.read_bytes(), 236, 8, 15) + b"\x00")
     write_eeg32(corrupt_edf, 1.0)
     corrupt_edf.write_bytes(corrupt_edf.read_bytes()[:256])
 
@@ -440,4 +441,111 @@ def test_approved_partial_batch_publishes_incomplete_and_isolates_corrupt(tmp_pa
     assert parsed_b["incomplete_source"] is True
     assert parsed_b["source_integrity"]["approved_partial"] is True
     assert (manifest_b.parent / "partial_import_review.json").is_file()
+
+
+def test_whole_record_header_mismatch_admits_directly_with_provenance(tmp_path):
+    source = tmp_path / "contec_style.bdf"
+    write_sample(source)
+    raw_bytes = source.read_bytes()
+    # 10 complete 1-s records with 0 trailing bytes while header declares 12 records.
+    source.write_bytes(overwrite_field(raw_bytes, 236, 8, 12))
+    digest = compute_sha256(source)
+
+    summary = inspect_edf_header_summary(source)
+    assert summary["integrity_status"] == "HEADER_COUNT_MISMATCH"
+    assert summary["trailing_bytes"] == 0
+    assert summary["missing_interval_s"] == [10.0, 12.0]
+
+    probe = probe_recording(source)
+    assert probe["supported"] is True
+    assert probe["source_integrity"]["status"] == "HEADER_COUNT_MISMATCH"
+    assert probe["source_integrity"]["incomplete"] is True
+    assert any("0 trailing bytes" in w for w in probe["parser_warnings"])
+
+    ws = tmp_path / "ws_direct"
+    imported = import_recording(source, ws, "SubContec", recording_id="rec-contec-1")
+    assert imported["sha256"] == compute_sha256(source) == digest
+    assert imported["sha256"] == compute_sha256(Path(imported["raw_copy_path"]))
+    assert imported["duration_s"] == pytest.approx(10.0)
+    assert imported["source_integrity"]["status"] == "HEADER_COUNT_MISMATCH"
+    assert imported["source_integrity"]["incomplete"] is True
+
+    review_path = Path(imported["canonical_raw_path"]).parent / "partial_import_review.json"
+    assert review_path.is_file()
+    review_json = json.loads(review_path.read_text(encoding="utf-8"))
+    assert review_json["mode"] == "whole_record_header_mismatch"
+    assert review_json["incomplete"] is True
+
+    prep = preprocess_recording(
+        Path(imported["canonical_raw_path"]),
+        ws / "processed" / "rec-contec-1" / "run-1",
+        "rec-contec-1",
+        config={"reref": "recorded", "bandpass_enabled": False, "notch_enabled": False},
+        save_cleaned=True,
+    )
+    assert prep["qc_summary"]["qc_passed"] is True
+
+    sample_channels = ["Fp1", "Fp2", "F7", "F8", "C3", "Cz", "C4", "T7", "T8", "O1", "O2"]
+    montage = {"standard": "standard_1020", "allow_subset": True, "reviewer": "Dr. QA"}
+    single_payload = {
+        "recording_id": "rec-contec-1",
+        "session_id": "ses-01",
+        "participant_id": "SubContec",
+        "source_hash": digest,
+        "processing_run_id": "run-1",
+        "raw_source": str(imported["raw_copy_path"]),
+        "epochs_path": prep["epochs_fif_path"],
+    }
+    qeeg_ok = execute_qeeg(
+        {
+            "source": "single",
+            "single": single_payload,
+            "action": "run",
+            "output": str(tmp_path / "qeeg-direct-ok"),
+            "settings": {"montage": montage},
+            "selections": [{"recording_id": "rec-contec-1", "selection": {"time_range_s": [0, 8], "channels": sample_channels}}],
+        },
+        lambda _: None,
+    )
+    assert qeeg_ok["items"][0]["status"] == "MAPPED"
+    fig_manifest = json.loads((tmp_path / "qeeg-direct-ok" / "item-0" / "figure_manifest.json").read_text(encoding="utf-8"))
+    assert fig_manifest["incomplete_source"] is True
+
+    qeeg_tail = execute_qeeg(
+        {
+            "source": "single",
+            "single": single_payload,
+            "action": "run",
+            "output": str(tmp_path / "qeeg-direct-tail"),
+            "settings": {"montage": montage},
+            "selections": [{"recording_id": "rec-contec-1", "selection": {"time_range_s": [8, 12], "channels": sample_channels}}],
+        },
+        lambda _: None,
+    )
+    assert qeeg_tail["items"][0]["status"] == "FAILED"
+    assert "inside the cleaned recording" in qeeg_tail["items"][0]["issue"]
+
+    # Direct batch (NO partial_review) admits HEADER_COUNT_MISMATCH + VALID while isolating CORRUPT_UNSUPPORTED
+    b_dir = tmp_path / "batch_contec"
+    for name in ("A", "B", "C"):
+        (b_dir / name).mkdir(parents=True)
+    write_eeg32(b_dir / "A" / "valid.bdf", 1.0)
+    write_eeg32(b_dir / "B" / "contec.bdf", 0.9)
+    (b_dir / "B" / "contec.bdf").write_bytes(overwrite_field((b_dir / "B" / "contec.bdf").read_bytes(), 236, 8, 15))
+    write_eeg32(b_dir / "C" / "corrupt.edf", 1.0)
+    (b_dir / "C" / "corrupt.edf").write_bytes((b_dir / "C" / "corrupt.edf").read_bytes()[:256])
+
+    scan = scan_batch([b_dir])
+    direct_batch = run_batch(
+        {
+            "sources": scan["sources"],
+            "signature": scan["signature"],
+            "output": str(tmp_path / "out_direct_batch"),
+            "selections": [{"id": r["id"], "participant": r["participant"], "selected": r["selected"]} for r in scan["groups"]],
+        }
+    )
+    assert (direct_batch["succeeded"], direct_batch["failed"]) == (2, 1)
+    assert direct_batch["header_mismatch_count"] == 1
+    assert direct_batch["partial_recordings_count"] == 0
+    assert direct_batch["incomplete_sources"] == 1
 

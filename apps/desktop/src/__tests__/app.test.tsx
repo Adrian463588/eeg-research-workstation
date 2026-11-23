@@ -905,10 +905,10 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     expect(calls.some((c) => c.cmd === 'open_batch_result' && c.args?.report === true)).toBe(true);
   }, 15000);
 
-  it('supports researcher-approved partial prefix import while strictly blocking CORRUPT_UNSUPPORTED', async () => {
+  it('admits HEADER_COUNT_MISMATCH directly, gates mid-record RECOVERABLE_PARTIAL, and blocks CORRUPT_UNSUPPORTED', async () => {
     const user = userEvent.setup();
     const calls: Array<{ cmd: string; args?: Record<string, unknown> }> = [];
-    let mode: 'partial' | 'corrupt' = 'partial';
+    let mode: 'header_mismatch' | 'partial' | 'corrupt' = 'header_mismatch';
 
     installMockTauri(async (cmd, args) => {
       calls.push({ cmd, args });
@@ -925,37 +925,66 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
             source_integrity: { status: 'CORRUPT_UNSUPPORTED', declared_duration_s: null, validated_duration_s: null },
           };
         }
+        if (mode === 'header_mismatch') {
+          return {
+            supported: true,
+            format: 'bdf',
+            requires_mapping: false,
+            sha256: 'sha-contec-bdf',
+            n_channels: 32,
+            sfreq_hz: 200,
+            duration_s: 673,
+            parser_warnings: [
+              'Header declares 743 data records (743 s), but payload contains 673 complete whole records (673 s) with 0 trailing bytes. Importing verified complete records without altering source bytes.',
+            ],
+            source_integrity: {
+              status: 'HEADER_COUNT_MISMATCH',
+              declared_duration_s: 743,
+              available_duration_s: 673,
+              validated_duration_s: 673,
+              missing_interval_s: [673, 743],
+              declared_records: 743,
+              records: 673,
+              trailing_bytes: 0,
+              incomplete: true,
+              header_count_mismatch: true,
+            },
+          };
+        }
         return {
           supported: false,
           format: 'bdf',
           requires_mapping: false,
           sha256: 'sha-partial-bdf',
           error_code: 'CORRUPT_SOURCE',
-          message: 'Header declares 743 data records; payload contains 673 complete records and 0 trailing bytes.',
+          message: 'Header declares 12 data records; payload contains 11 complete records and 320 trailing bytes.',
           source_integrity: {
             status: 'RECOVERABLE_PARTIAL',
-            declared_duration_s: 743,
-            available_duration_s: 673,
-            validated_duration_s: 673,
-            missing_interval_s: [673, 743],
-            declared_records: 743,
-            records: 673,
-            trailing_bytes: 0,
+            declared_duration_s: 12,
+            available_duration_s: 11,
+            validated_duration_s: 11,
+            missing_interval_s: [11, 12],
+            declared_records: 12,
+            records: 11,
+            trailing_bytes: 320,
           },
         };
       }
       if (cmd === 'import_recording') {
+        const isPartial = Boolean(args?.allowPartial);
         return {
-          recording_id: 'rec-partial-ui',
+          recording_id: isPartial ? 'rec-partial-ui' : 'rec-contec-ui',
           participant_id: 'sub-001',
           format: 'bdf',
-          sha256: 'sha-partial-bdf',
-          raw_copy_path: 'D:/ws/raw/0000361.BDF',
+          sha256: isPartial ? 'sha-partial-bdf' : 'sha-contec-bdf',
+          raw_copy_path: isPartial ? 'D:/ws/raw/trunc.bdf' : 'D:/ws/raw/0000361.BDF',
           canonical_raw_path: 'D:/ws/processed/canonical_raw.fif',
           sfreq_hz: 200,
-          n_samples: 134600,
-          duration_s: 673,
-          source_integrity: { status: 'RECOVERABLE_PARTIAL', incomplete: true, approved_partial: true, reviewer: 'Dr. QA' },
+          n_samples: isPartial ? 2200 : 134600,
+          duration_s: isPartial ? 11 : 673,
+          source_integrity: isPartial
+            ? { status: 'RECOVERABLE_PARTIAL', incomplete: true, approved_partial: true, reviewer: 'Dr. QA' }
+            : { status: 'HEADER_COUNT_MISMATCH', incomplete: true, header_count_mismatch: true },
           channels: [{ index: 0, name: 'Fp1-A1', ch_type: 'eeg', unit: 'uV', is_bad: false }],
           events: [],
         };
@@ -969,7 +998,24 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     await user.type(pathInput, 'D:/Study/0000361.BDF');
     await user.click(screen.getByRole('button', { name: /^probe$/i }));
 
-    expect(await screen.findByText(/673–743 s/i)).toBeInTheDocument();
+    expect(await screen.findByText(/header notice · ready to import/i)).toBeInTheDocument();
+    const directImportBtn = screen.getByRole('button', { name: /validate & import/i });
+    expect(directImportBtn).toBeEnabled();
+    await user.click(directImportBtn);
+    await waitFor(() =>
+      expect(calls.some((c) => c.cmd === 'import_recording' && c.args?.sourcePath === 'D:/Study/0000361.BDF')).toBe(true),
+    );
+    const directCall = calls.find((c) => c.cmd === 'import_recording' && c.args?.sourcePath === 'D:/Study/0000361.BDF');
+    expect(directCall?.args?.allowPartial).toBeUndefined();
+
+    mode = 'partial';
+    await user.click(screen.getByRole('button', { name: /01\s*import/i }));
+    const pathInputMid = screen.getByLabelText(/local eeg file path/i);
+    await user.clear(pathInputMid);
+    await user.type(pathInputMid, 'D:/Study/truncated.bdf');
+    await user.click(screen.getByRole('button', { name: /^probe$/i }));
+
+    expect(await screen.findByText(/11–12 s/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /validate & import/i })).toBeDisabled();
 
     await user.click(screen.getByRole('button', { name: /review partial import/i }));
@@ -981,17 +1027,19 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     expect(importPartialBtn).toBeEnabled();
 
     await user.click(importPartialBtn);
-    await waitFor(() => expect(calls.some((c) => c.cmd === 'import_recording')).toBe(true));
-    const call = calls.find((c) => c.cmd === 'import_recording');
-    expect(call?.args).toMatchObject({
-      sourcePath: 'D:/Study/0000361.BDF',
+    await waitFor(() =>
+      expect(calls.some((c) => c.cmd === 'import_recording' && c.args?.sourcePath === 'D:/Study/truncated.bdf')).toBe(true),
+    );
+    const partialCall = calls.find((c) => c.cmd === 'import_recording' && c.args?.sourcePath === 'D:/Study/truncated.bdf');
+    expect(partialCall?.args).toMatchObject({
+      sourcePath: 'D:/Study/truncated.bdf',
       allowPartial: true,
       partialReviewer: 'Dr. QA',
       expectedSha256: 'sha-partial-bdf',
     });
 
     mode = 'corrupt';
-    await user.click(screen.getByRole('button', { name: /01 import/i }));
+    await user.click(screen.getByRole('button', { name: /01\s*import/i }));
     const pathInput2 = screen.getByLabelText(/local eeg file path/i);
     await user.clear(pathInput2);
     await user.type(pathInput2, 'D:/Study/0000360.EDF');

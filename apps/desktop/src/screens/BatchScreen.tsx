@@ -12,6 +12,7 @@ import {
   applyBulkFormat,
   applyBulkGroupVisit,
   computeBatchBlockers,
+  countHeaderMismatchSelections,
   countPartialSelections,
   getRowStatus,
   type BatchBlocker,
@@ -545,6 +546,7 @@ export function BatchScreen({
   }
 
   const partialCount = useMemo(() => countPartialSelections(review, study), [review, study]);
+  const headerMismatchCount = useMemo(() => countHeaderMismatchSelections(review, study), [review, study]);
   const isArchiveSource = useMemo(
     () => (review?.sources ?? []).some((item) => /\.(zip|rar)$/i.test(item.trim())),
     [review],
@@ -1020,6 +1022,7 @@ export function BatchScreen({
           labels={labels}
           approved={approved}
           partialCount={partialCount}
+          headerMismatchCount={headerMismatchCount}
           isArchiveSource={isArchiveSource}
           partialApproved={partialApproved}
           partialReviewer={partialReviewer}

@@ -23,7 +23,14 @@ def test_declared_records_mismatch_rejected_before_import(tmp_path, format):
     correct = original.read_bytes()
     assert probe_recording(original)["supported"]
     declared = int(correct[236:244])
-    altered = correct[:236] + str(declared + 1).ljust(8).encode() + correct[244:]
+    # Clean whole-record mismatch (0 trailing bytes, e.g. Contec EEG32 export) is admitted with warning.
+    whole_mismatch = correct[:236] + str(declared + 1).ljust(8).encode() + correct[244:]
+    original.write_bytes(whole_mismatch)
+    probe_whole = probe_recording(original)
+    assert probe_whole["supported"]
+    assert probe_whole["source_integrity"]["status"] == "HEADER_COUNT_MISMATCH"
+    # Mid-record truncation (trailing_bytes > 0) is rejected as CORRUPT_SOURCE before standard import.
+    altered = whole_mismatch + b"\x00"
     original.write_bytes(altered)
     assert probe_recording(original)["error_code"] == "CORRUPT_SOURCE"
     with pytest.raises(ImportValidationError, match="declares"):

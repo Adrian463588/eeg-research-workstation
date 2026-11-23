@@ -1256,6 +1256,7 @@ export function BatchReviewStartStep({
   labels,
   approved,
   partialCount,
+  headerMismatchCount = 0,
   isArchiveSource,
   partialApproved,
   partialReviewer,
@@ -1282,6 +1283,7 @@ export function BatchReviewStartStep({
   labels: string;
   approved: boolean;
   partialCount: number;
+  headerMismatchCount?: number;
   isArchiveSource: boolean;
   partialApproved: boolean;
   partialReviewer: string;
@@ -1364,17 +1366,28 @@ export function BatchReviewStartStep({
           </div>
         )}
 
+        {headerMismatchCount > 0 && (
+          <div className="rounded-lg border border-[#E0AF5A]/40 bg-[#2E2618]/35 p-3.5 text-xs">
+            <p className="font-semibold text-[#E0AF5A]">
+              EDF/BDF Header Count Notice ({headerMismatchCount} selected recording(s))
+            </p>
+            <p className="mt-1 text-[#F5F5F6]">
+              Headers declare more records than the binary payload, with 0 trailing bytes. Verified complete whole records will process directly without altering original files and outputs will retain incomplete-source provenance.
+            </p>
+          </div>
+        )}
+
         {(partialCount > 0 || isArchiveSource) && (
           <div className="space-y-2.5 rounded-lg border border-[#E0AF5A]/50 bg-[#2E2618]/45 p-3.5 text-xs">
             <p className="font-semibold text-[#E0AF5A]">
               {partialCount > 0
-                ? `Partial EDF/BDF Source Review Required (${partialCount} selected recording(s))`
-                : 'Archive Partial Prefix Option'}
+                ? `Partial EDF/BDF Source Review Required (${partialCount} truncated recording(s))`
+                : 'Optional Mid-Record Partial Review (Archive)'}
             </p>
             <p className="text-[#F5F5F6]">
               {partialCount > 0
-                ? 'Selected headers declare more data records than present in payload. Approving processes only verified complete records, leaves original files unmodified, and marks outputs as incomplete sources.'
-                : 'If this ZIP/RAR archive contains incomplete Contec EDF/BDF recordings with clean record boundaries, approve verified partial prefixes below.'}
+                ? 'Selected files have mid-record truncation (trailing bytes > 0). Approving processes only verified complete records, leaves original files unmodified, and marks outputs as incomplete sources.'
+                : 'Whole-record header mismatches inside ZIP/RAR archives import directly. Enable this option only if the archive also contains mid-record truncated EDF/BDF files with trailing bytes.'}
             </p>
             <label
               htmlFor="batch-partial-approval-checkbox"

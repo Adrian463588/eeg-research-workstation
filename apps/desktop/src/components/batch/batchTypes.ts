@@ -1,8 +1,10 @@
+export type SourceIntegrityStatus = 'VALID' | 'HEADER_COUNT_MISMATCH' | 'RECOVERABLE_PARTIAL' | 'CORRUPT_UNSUPPORTED';
+
 export interface ReviewAlternative {
   ref: string;
   path: string;
   bytes: number;
-  integrity_status?: 'VALID' | 'RECOVERABLE_PARTIAL' | 'CORRUPT_UNSUPPORTED';
+  integrity_status?: SourceIntegrityStatus;
   declared_duration_s?: number | null;
   available_duration_s?: number | null;
   integrity_reason?: string;
@@ -39,7 +41,7 @@ export interface StudyOverviewRecording {
   sfreq_hz?: number;
   channels?: string[];
   reason?: string;
-  integrity_status?: 'VALID' | 'RECOVERABLE_PARTIAL' | 'CORRUPT_UNSUPPORTED';
+  integrity_status?: SourceIntegrityStatus;
   declared_duration_s?: number | null;
   available_duration_s?: number | null;
   missing_interval_s?: [number, number];
@@ -115,10 +117,15 @@ export const isIncompleteGroupVisit = (row: ReviewRow): boolean =>
   !(PSEUDONYM_RE.test((row.study_group ?? '').trim()) && Boolean(row.visit));
 
 export function formatAlternativeLabel(entry: ReviewAlternative): string {
+  if (entry.integrity_status === 'HEADER_COUNT_MISMATCH') {
+    const avail = entry.available_duration_s ?? '?';
+    const decl = entry.declared_duration_s ?? '?';
+    return `${entry.path} · ${avail}/${decl}s`;
+  }
   if (entry.integrity_status === 'RECOVERABLE_PARTIAL') {
     const avail = entry.available_duration_s ?? '?';
     const decl = entry.declared_duration_s ?? '?';
-    return `${entry.path} · ${avail}/${decl}s Partial`;
+    return `${entry.path} · ${avail}/${decl}s Truncated`;
   }
   if (entry.integrity_status === 'CORRUPT_UNSUPPORTED') {
     return `${entry.path} · CORRUPT`;
@@ -126,14 +133,19 @@ export function formatAlternativeLabel(entry: ReviewAlternative): string {
   return entry.path;
 }
 
+function selectedIntegrityStatus(
+  row: ReviewRow,
+  studyRec?: StudyOverviewRecording,
+): SourceIntegrityStatus | undefined {
+  if (row.excluded || !row.selected) return undefined;
+  return row.alternatives.find((entry) => entry.ref === row.selected)?.integrity_status ?? studyRec?.integrity_status;
+}
+
 export function isPartialSelectionRow(
   row: ReviewRow,
   studyRec?: StudyOverviewRecording,
 ): boolean {
-  if (row.excluded || !row.selected) return false;
-  const alt = row.alternatives.find((entry) => entry.ref === row.selected);
-  if (alt?.integrity_status) return alt.integrity_status === 'RECOVERABLE_PARTIAL';
-  return studyRec?.integrity_status === 'RECOVERABLE_PARTIAL';
+  return selectedIntegrityStatus(row, studyRec) === 'RECOVERABLE_PARTIAL';
 }
 
 export function countPartialSelections(
@@ -143,6 +155,15 @@ export function countPartialSelections(
   if (!review) return 0;
   const studyMap = new Map(study?.recordings.map((r) => [r.recording_id, r]) ?? []);
   return review.groups.filter((row) => isPartialSelectionRow(row, studyMap.get(row.id))).length;
+}
+
+export function countHeaderMismatchSelections(
+  review: BatchReview | null,
+  study: StudyOverview | null,
+): number {
+  if (!review) return 0;
+  const studyMap = new Map(study?.recordings.map((r) => [r.recording_id, r]) ?? []);
+  return review.groups.filter((row) => selectedIntegrityStatus(row, studyMap.get(row.id)) === 'HEADER_COUNT_MISMATCH').length;
 }
 
 export function getRowStatus(
@@ -184,11 +205,19 @@ export function getRowStatus(
       reason: 'Select either BDF or EDF before processing.',
     };
   }
-  if (isPartialSelectionRow(row, studyRec)) {
+  const status = selectedIntegrityStatus(row, studyRec);
+  if (status === 'HEADER_COUNT_MISMATCH') {
+    return {
+      kind: 'ready',
+      label: 'Ready · Header Notice',
+      reason: alt?.integrity_reason || 'Header declares more records than payload (0 trailing bytes); verified whole records will import directly.',
+    };
+  }
+  if (status === 'RECOVERABLE_PARTIAL') {
     return {
       kind: 'ready',
       label: 'Partial Ready',
-      reason: alt?.integrity_reason || 'Header declares missing tail; requires Step 5 partial review approval.',
+      reason: alt?.integrity_reason || 'Mid-record truncation detected; requires Step 5 partial review approval.',
     };
   }
   return { kind: 'ready', label: 'Ready' };

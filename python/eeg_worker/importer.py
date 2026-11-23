@@ -176,6 +176,20 @@ def _complete_layout(layout: dict) -> bool:
     )
 
 
+def _partial_prefix_eligible(layout: dict) -> bool:
+    return (
+        layout["continuous"]
+        and 0 < layout["records"] < layout["declared_records"]
+        and not layout["has_annotations"]
+        and len(layout["sample_rates_hz"]) == 1
+        and layout["header_bytes"] + layout["payload_bytes"] <= _MAX_PARTIAL_BYTES
+    )
+
+
+def _whole_record_count_mismatch(layout: dict) -> bool:
+    return _partial_prefix_eligible(layout) and layout["trailing_bytes"] == 0
+
+
 def edf_layout(path: Path) -> dict[str, Any]:
     """Strict canonical source check. QEEG uses this to recheck recorded provenance."""
     layout, _ = _inspect_edf_layout(path)
@@ -214,15 +228,17 @@ def inspect_edf_header_summary(path: Path) -> dict[str, Any]:
     if _complete_layout(layout):
         return {**layout, "integrity_status": "VALID", "reason": None}
     reason = _count_issue(layout)
-    if (
-        0 < layout["records"] < layout["declared_records"]
-        and not layout["has_annotations"]
-        and len(layout["sample_rates_hz"]) == 1
-        and layout["header_bytes"] + layout["payload_bytes"] <= _MAX_PARTIAL_BYTES
-    ):
+    if _partial_prefix_eligible(layout):
+        status = (
+            "HEADER_COUNT_MISMATCH"
+            if layout["trailing_bytes"] == 0
+            else "RECOVERABLE_PARTIAL"
+        )
         return {
             **layout,
-            "integrity_status": "RECOVERABLE_PARTIAL",
+            "integrity_status": status,
+            "incomplete": True,
+            "header_count_mismatch": status == "HEADER_COUNT_MISMATCH",
             "missing_interval_s": [layout["available_duration_s"], layout["declared_duration_s"]],
             "reason": reason,
         }
@@ -352,16 +368,11 @@ def _probe_edf(path: Path) -> dict[str, Any]:
             code = "UNSUPPORTED_FORMAT"
             raise ValueError("Discontinuous EDF+D/BDF+D timing is unsupported.")
         complete = _complete_layout(layout)
-        if not complete:
+        whole_mismatch = (not complete) and _whole_record_count_mismatch(layout)
+        if not complete and not whole_mismatch:
             code = "CORRUPT_SOURCE"
             reason = _count_issue(layout)
-            if not (
-                0 < layout["records"] < layout["declared_records"]
-                and not layout["has_annotations"]
-                and len(layout["sample_rates_hz"]) == 1
-                and layout["header_bytes"] + layout["payload_bytes"]
-                <= _MAX_PARTIAL_BYTES
-            ):
+            if not _partial_prefix_eligible(layout):
                 raise ValueError(
                     "A continuous, uniform-rate complete-record prefix could not be established."
                 )
@@ -372,9 +383,24 @@ def _probe_edf(path: Path) -> dict[str, Any]:
             raise ValueError(
                 "The source changed during partial verification. Probe the current source again."
             )
-        header_meta = _header_metadata(raw, parser_warnings if complete else [])
+        if whole_mismatch:
+            notice = (
+                f"Header declares {layout['declared_records']} data records ({layout['declared_duration_s']:g} s), "
+                f"but payload contains {layout['records']} complete whole records ({layout['available_duration_s']:g} s) "
+                "with 0 trailing bytes. Importing verified complete records without altering source bytes."
+            )
+            header_warnings = [notice, *[w for w in parser_warnings if w != notice]]
+            status = "HEADER_COUNT_MISMATCH"
+            layout["incomplete"] = True
+            layout["header_count_mismatch"] = True
+        elif complete:
+            header_warnings = parser_warnings
+            status = "VALID"
+        else:
+            header_warnings = []
+            status = "RECOVERABLE_PARTIAL"
+        header_meta = _header_metadata(raw, header_warnings)
         layout["validated_duration_s"] = layout["available_duration_s"]
-        status = "VALID" if complete else "RECOVERABLE_PARTIAL"
         if not complete:
             layout["missing_interval_s"] = [
                 layout["available_duration_s"],
@@ -392,7 +418,7 @@ def _probe_edf(path: Path) -> dict[str, Any]:
     layout["status"] = status
     response = {
         **header_meta,
-        "supported": status == "VALID",
+        "supported": status in {"VALID", "HEADER_COUNT_MISMATCH"},
         "format": detected,
         "requires_mapping": False,
         "source_integrity": layout,
@@ -758,7 +784,7 @@ def save_partial_recording(
     probe = probe_recording(source)
     layout = probe.get("source_integrity", {})
     if (
-        layout.get("status") != "RECOVERABLE_PARTIAL"
+        layout.get("status") not in {"RECOVERABLE_PARTIAL", "HEADER_COUNT_MISMATCH"}
         or probe.get("sha256") != expected_sha256
     ):
         raise ImportValidationError(
@@ -830,6 +856,8 @@ def import_recording(
     parser_warnings: list[str] = list(probe.get("parser_warnings") or [])
     integrity = probe.get("source_integrity") or {}
     approved_partial = bool(integrity.get("approved_partial"))
+    header_mismatch = integrity.get("status") == "HEADER_COUNT_MISMATCH"
+    incomplete_source = approved_partial or header_mismatch
     if ext in TABULAR_EXTENSIONS:
         raw = _build_raw_from_tabular(src, csv_mapping)
     else:
@@ -858,18 +886,20 @@ def import_recording(
     except OSError:
         pass
 
-    if approved_partial:
+    if incomplete_source:
         raw.info["description"] = _APPROVED_PARTIAL_DESCRIPTION
 
     canonical_raw_path = proc_dest_dir / "canonical_raw.fif"
     raw.save(canonical_raw_path, overwrite=True, verbose=False)
 
-    if approved_partial:
+    if incomplete_source:
         review_manifest = {
             "schema_version": 1,
+            "mode": "approved_partial" if approved_partial else "whole_record_header_mismatch",
             "incomplete": True,
-            "approved_partial": True,
-            "reviewer": integrity["reviewer"],
+            "header_count_mismatch": header_mismatch,
+            "approved_partial": approved_partial,
+            "reviewer": integrity.get("reviewer"),
             "reviewed_at_utc": datetime.now(UTC).isoformat(),
             "source_path": str(src),
             "source_sha256": src_sha256,

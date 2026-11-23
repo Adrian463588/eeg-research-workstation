@@ -268,6 +268,7 @@ export function ImportScreen(props: {
   const isBlocked = !probe?.supported || !csvValid || busy;
 
   const integrity = probe?.source_integrity;
+  const headerMismatch = Boolean(probe?.supported && integrity?.status === 'HEADER_COUNT_MISMATCH');
   const recoverable = integrity?.status === 'RECOVERABLE_PARTIAL' && Boolean(probe?.sha256);
   const probeError =
     probe && !probe.supported
@@ -383,9 +384,11 @@ export function ImportScreen(props: {
         statusBadge={
           probeError || importError
             ? { label: 'Validation Blocked', tone: 'error' }
-            : probe?.supported
-              ? { label: 'Probe Verified · Ready to Import', tone: 'success' }
-              : { label: 'Immutable Raw Policy ON', tone: 'neutral' }
+            : headerMismatch
+              ? { label: 'Header Notice · Ready to Import', tone: 'warning' }
+              : probe?.supported
+                ? { label: 'Probe Verified · Ready to Import', tone: 'success' }
+                : { label: 'Immutable Raw Policy ON', tone: 'neutral' }
         }
         secondaryActions={[
           {
@@ -441,6 +444,13 @@ export function ImportScreen(props: {
           detail={importError}
           actionLabel={probe?.supported ? 'Retry Import' : undefined}
           onAction={probe?.supported ? () => { void handleValidateAndImport(); } : undefined}
+        />
+      )}
+      {headerMismatch && (
+        <QCNotice
+          tone="warning"
+          title="EDF/BDF Header Record Count Notice (Non-Blocking)"
+          detail={`Header declares ${integrity?.declared_records ?? '?'} data records (${integrity?.declared_duration_s ?? '?'} s), while payload contains ${integrity?.records ?? '?'} complete records (${integrity?.validated_duration_s ?? '?'} s) and 0 trailing bytes. Click Validate & Import to process all verified complete records without modifying the original file.`}
         />
       )}
       {probeError && <QCNotice tone="error" title={probeError.title} detail={probeError.detail} />}

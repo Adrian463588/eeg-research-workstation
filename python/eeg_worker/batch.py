@@ -415,15 +415,23 @@ def run_batch(request: dict, progress_cb=None) -> dict:
             cohort = None
         errors = sum(rec["status"] == "FAILED" for rec in outcomes)
         incomplete_count = sum(bool(rec.get("incomplete_source")) for rec in successful)
+        header_mismatch_count = sum(
+            bool((rec.get("source_integrity") or {}).get("header_count_mismatch"))
+            for rec in successful
+        )
+        approved_partial_count = incomplete_count - header_mismatch_count
         state = ("COMPLETED_WITH_ERRORS" if errors else "COMPLETED") if successful else "FAILED"
         report_note = "Cohort EDA uses participant means. Cross-participant waveform alignment and research labels require separate evidence."
-        if incomplete_count:
-            report_note += f" {incomplete_count} recording(s) imported as researcher-approved partial prefixes (tail absent from EDF/BDF source)."
+        if header_mismatch_count:
+            report_note += f" {header_mismatch_count} recording(s) imported with whole-record EDF/BDF header count mismatches (0 trailing bytes; verified complete records preserved)."
+        if approved_partial_count:
+            report_note += f" {approved_partial_count} recording(s) imported as researcher-approved partial prefixes (mid-record tail absent from EDF/BDF source)."
         (root / "batch_report.html.tmp").write_text(report_html("EEG batch results", totals, report_note), encoding="utf-8")
         os.replace(root / "batch_report.html.tmp", root / "batch_report.html")
         result = {"path": str(root), "state": state, "succeeded": len(successful), "failed": errors,
                   "skipped": len(selections) - len(successful) - errors, "reused": reused, "elapsed_s": round(perf_counter() - started, 2),
-                  "partial_recordings_count": incomplete_count, "incomplete_sources": incomplete_count,
+                  "partial_recordings_count": approved_partial_count, "header_mismatch_count": header_mismatch_count,
+                  "incomplete_sources": incomplete_count,
                   **({"partial_review": {"approved": True, "reviewer": partial_reviewer}} if allow_partial else {}),
                   "cohort": cohort.name if cohort else None, "report": str(root / "batch_report.html"),
                   "records": outcomes, **(summary or {})}
