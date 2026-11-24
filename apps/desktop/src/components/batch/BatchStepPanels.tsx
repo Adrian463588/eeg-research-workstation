@@ -9,6 +9,7 @@ import {
   ChevronUp,
   Copy,
   RotateCcw,
+  Sparkles,
   UploadCloud,
   X,
 } from 'lucide-react';
@@ -969,6 +970,12 @@ export function BatchConfigStep({
   onChangeFeature,
   onChangeReference,
   onResolveBlocker,
+  enableQeeg = true,
+  onChangeEnableQeeg,
+  qeegPreset = 'research',
+  onChangeQeegPreset,
+  qeegMetric = 'absolute_uv2',
+  onChangeQeegMetric,
   onBack,
   onNext,
 }: {
@@ -983,6 +990,12 @@ export function BatchConfigStep({
   advancedOpen: boolean;
   busy: boolean;
   preApprovalBlockers: BatchBlocker[];
+  enableQeeg?: boolean;
+  onChangeEnableQeeg?: (v: boolean) => void;
+  qeegPreset?: string;
+  onChangeQeegPreset?: (v: string) => void;
+  qeegMetric?: string;
+  onChangeQeegMetric?: (v: string) => void;
   onChangeOutput: (v: string) => void;
   onBrowseOutput: () => void;
   onChangePreset: (v: string) => void;
@@ -1228,6 +1241,56 @@ export function BatchConfigStep({
           )}
         </div>
 
+        <div className="rounded-lg border border-[#30333C] bg-[#111216] p-4 text-xs space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-[#E5484D]" aria-hidden="true" />
+              <span className="font-semibold text-[#F5F5F6]">QEEG Brain Mapping Integration</span>
+            </div>
+            <label className="flex items-center gap-2 cursor-pointer font-medium text-[#F5F5F6]">
+              <input
+                type="checkbox"
+                checked={enableQeeg}
+                onChange={(e) => onChangeEnableQeeg?.(e.target.checked)}
+                className="accent-[#E5484D] h-4 w-4 rounded"
+              />
+              <span>Generate QEEG Brain Maps for all participants</span>
+            </label>
+          </div>
+          <p className="text-[#A5A8B1]">
+            Automatically configure MNE spectral topographies (Delta, Theta, Alpha, Beta, Gamma) and channel band powers for all eligible participants in this cohort.
+          </p>
+          {enableQeeg && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <label className="grid gap-1">
+                <span className="text-[#A5A8B1]">Band Preset</span>
+                <select
+                  className={field + ' !min-h-9 !py-1 text-xs'}
+                  value={qeegPreset}
+                  onChange={(e) => onChangeQeegPreset?.(e.target.value)}
+                >
+                  <option value="research">Research 5-band (Delta–Gamma 30–45 Hz)</option>
+                  <option value="limited_gamma">Research 5-band (Limited Gamma 30–40 Hz)</option>
+                  <option value="four_band">Research 4-band (1–30 Hz)</option>
+                  <option value="eeg32">EEG32 6-band</option>
+                </select>
+              </label>
+              <label className="grid gap-1">
+                <span className="text-[#A5A8B1]">Power Metric</span>
+                <select
+                  className={field + ' !min-h-9 !py-1 text-xs'}
+                  value={qeegMetric}
+                  onChange={(e) => onChangeQeegMetric?.(e.target.value)}
+                >
+                  <option value="absolute_uv2">Absolute Power (µV²)</option>
+                  <option value="relative_percent">Relative Power (%)</option>
+                  <option value="log_power_db">Log Power (dB)</option>
+                </select>
+              </label>
+            </div>
+          )}
+        </div>
+
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#30333C] pt-3">
           <ActionButton variant="secondary" icon={<ArrowLeft className="h-4 w-4" aria-hidden="true" />} onClick={onBack}>
             Back to Participants
@@ -1266,6 +1329,9 @@ export function BatchReviewStartStep({
   ready,
   blockers,
   preApprovalBlockers,
+  enableQeeg = true,
+  qeegPreset = 'research',
+  qeegMetric = 'absolute_uv2',
   onToggleApproved,
   onTogglePartialApproved,
   onChangePartialReviewer,
@@ -1293,6 +1359,9 @@ export function BatchReviewStartStep({
   ready: boolean;
   blockers: BatchBlocker[];
   preApprovalBlockers: BatchBlocker[];
+  enableQeeg?: boolean;
+  qeegPreset?: string;
+  qeegMetric?: string;
   onToggleApproved: (val: boolean) => void;
   onTogglePartialApproved: (val: boolean) => void;
   onChangePartialReviewer: (val: string) => void;
@@ -1340,6 +1409,12 @@ export function BatchReviewStartStep({
             <p className="mt-1 text-sm font-semibold text-[#F5F5F6]">
               {preset === 'strict' ? 'Strict QC' : 'Research default'} · {seconds}s ({overlap}%)
               {labels.trim() ? ' · Mapping attached' : ''}
+            </p>
+          </div>
+          <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3 text-xs">
+            <p className="text-[#8E939E] uppercase">QEEG Brain Mapping</p>
+            <p className="mt-1 text-sm font-semibold text-[#F5F5F6]">
+              {enableQeeg ? `${qeegPreset} · ${qeegMetric}` : 'Disabled'}
             </p>
           </div>
         </div>
@@ -1467,6 +1542,7 @@ export function BatchCompletedPanel({
   filteredRecords,
   recordsSectionRef,
   openResearch,
+  openQeeg,
   onChangeRecordFilter,
   onChangeRecordSearch,
   onOpenFolder,
@@ -1480,6 +1556,7 @@ export function BatchCompletedPanel({
   filteredRecords: BatchRecordSummary[];
   recordsSectionRef: RefObject<HTMLDivElement | null>;
   openResearch?: (batch: string, sources: string[], linkedWorkspacePath?: string) => void;
+  openQeeg?: (batchPath: string) => void;
   onChangeRecordFilter: (f: 'all' | 'SUCCEEDED' | 'FAILED' | 'SKIPPED' | 'REUSED') => void;
   onChangeRecordSearch: (val: string) => void;
   onOpenFolder: (report: boolean) => void;
@@ -1543,6 +1620,18 @@ export function BatchCompletedPanel({
       )}
 
       <div className="my-3 flex flex-wrap items-center gap-2">
+        {openQeeg && result.succeeded > 0 && (
+          <div className="inline-block" data-onboarding-target="batch-open-qeeg">
+            <ActionButton
+              variant="secondary"
+              icon={<Sparkles className="h-4 w-4 text-[#E5484D]" aria-hidden="true" />}
+              onClick={() => openQeeg(result.path)}
+              className="min-h-11"
+            >
+              View Batch Brain Maps (QEEG)
+            </ActionButton>
+          </div>
+        )}
         {openResearch && result.succeeded > 0 && (
           <div className="inline-block" data-onboarding-target="batch-continue-research">
             <ActionButton

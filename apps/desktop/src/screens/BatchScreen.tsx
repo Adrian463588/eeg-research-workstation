@@ -49,12 +49,14 @@ const MAX_UNDO_DEPTH = 20;
 
 export function BatchScreen({
   openResearch,
+  openQeeg,
   initialSource,
   onRecordRecentStudy,
   onStateChange,
   reportJobState,
 }: {
   openResearch?: (batch: string, sources: string[], linkedWorkspacePath?: string) => void;
+  openQeeg?: (batchPath: string) => void;
   initialSource?: string;
   onRecordRecentStudy?: (item: RecentStudyItem) => void;
   onStateChange?: (state: BatchSummaryForOnboarding) => void;
@@ -77,6 +79,9 @@ export function BatchScreen({
   const [design, setDesign] = useState('');
   const [feature, setFeature] = useState('rms_uv');
   const [reference, setReference] = useState('');
+  const [enableQeeg, setEnableQeeg] = useState(true);
+  const [qeegPreset, setQeegPreset] = useState('research');
+  const [qeegMetric, setQeegMetric] = useState('absolute_uv2');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [approved, setApproved] = useState(false);
   const [partialApproved, setPartialApproved] = useState(false);
@@ -852,6 +857,7 @@ export function BatchScreen({
           filteredRecords={filteredRecords}
           recordsSectionRef={recordsSectionRef}
           openResearch={openResearch}
+          openQeeg={openQeeg}
           onChangeRecordFilter={setRecordFilter}
           onChangeRecordSearch={setRecordSearch}
           onOpenFolder={open}
@@ -965,6 +971,12 @@ export function BatchScreen({
           advancedOpen={advancedOpen}
           busy={busy}
           preApprovalBlockers={preApprovalBlockers}
+          enableQeeg={enableQeeg}
+          onChangeEnableQeeg={setEnableQeeg}
+          qeegPreset={qeegPreset}
+          onChangeQeegPreset={setQeegPreset}
+          qeegMetric={qeegMetric}
+          onChangeQeegMetric={setQeegMetric}
           onChangeOutput={(val) => {
             setOutput(val);
             setApproved(false);
@@ -1032,6 +1044,9 @@ export function BatchScreen({
           ready={ready}
           blockers={blockers}
           preApprovalBlockers={preApprovalBlockers}
+          enableQeeg={enableQeeg}
+          qeegPreset={qeegPreset}
+          qeegMetric={qeegMetric}
           onToggleApproved={setApproved}
           onTogglePartialApproved={setPartialApproved}
           onChangePartialReviewer={setPartialReviewer}

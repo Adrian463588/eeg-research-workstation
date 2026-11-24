@@ -9,6 +9,7 @@ from contextlib import ExitStack, contextmanager
 from functools import lru_cache
 from importlib.metadata import version
 from pathlib import Path
+import shutil
 from tempfile import TemporaryDirectory
 
 import mne
@@ -908,6 +909,250 @@ def planned(request, records):
     return [[pair] for pair in pairs], None
 
 
+def generate_batch_report_pdf(pdf_path, study_name, req_stored, summary_df, output_dir, exported_items):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_pdf import PdfPages
+    import matplotlib.image as mpimg
+
+    with PdfPages(pdf_path) as pdf:
+        # Page 1: Cover & Summary
+        fig = plt.figure(figsize=(8.5, 11))
+        fig.patch.set_facecolor("#111216")
+        ax = fig.add_subplot(111)
+        ax.axis("off")
+        ax.text(0.5, 0.90, "QEEG Brain Mapping Batch Report", color="#F5F5F6", fontsize=20, weight="bold", ha="center")
+        ax.text(0.5, 0.85, f"Study: {study_name} · Run: {output_dir.name}", color="#E5484D", fontsize=12, ha="center")
+        ax.text(0.5, 0.81, "Offline Research Workstation · Windows x64", color="#A5A8B1", fontsize=10, ha="center")
+
+        # Summary text
+        y = 0.73
+        ax.text(0.1, y, f"Total Processed Recordings: {len(summary_df)}", color="#F5F5F6", fontsize=11, weight="bold")
+        y -= 0.04
+        succ = (summary_df["status"] == "MAPPED").sum() if not summary_df.empty and "status" in summary_df.columns else 0
+        ax.text(0.1, y, f"Successfully Mapped: {succ} · Other/Review: {len(summary_df) - succ}", color="#45B692", fontsize=10)
+        y -= 0.05
+
+        # Table of participants (first 25 rows)
+        if not summary_df.empty:
+            cols = ["participant_id", "session_id", "recording_id", "status", "spatial_mode"]
+            display_cols = [c for c in cols if c in summary_df.columns]
+            table_data = summary_df[display_cols].head(25).values.tolist()
+            table = ax.table(
+                cellText=table_data,
+                colLabels=[c.replace("_", " ").title() for c in display_cols],
+                loc="center",
+                bbox=[0.08, 0.15, 0.84, 0.50],
+            )
+            table.auto_set_font_size(False)
+            table.set_fontsize(8)
+            for key, cell in table.get_celld().items():
+                cell.set_text_props(color="#F5F5F6")
+                cell.set_facecolor("#17191E" if key[0] > 0 else "#202229")
+                cell.set_edgecolor("#30333C")
+
+        ax.text(0.5, 0.05, "NON-DIAGNOSTIC RESEARCH DATA · EEG RESEARCH WORKSTATION", color="#717684", fontsize=8, ha="center")
+        pdf.savefig(fig)
+        plt.close(fig)
+
+        # Subsequent pages for participants with scalp.png
+        for idx in exported_items:
+            item_dir = output_dir / f"item-{idx}"
+            png_file = item_dir / "scalp.png"
+            if not png_file.exists():
+                continue
+            try:
+                img = mpimg.imread(png_file)
+                p_fig = plt.figure(figsize=(11, 8.5))
+                p_fig.patch.set_facecolor("#111216")
+                p_ax = p_fig.add_subplot(111)
+                p_ax.imshow(img)
+                p_ax.axis("off")
+                sub_label = f"Item {idx}"
+                man_file = item_dir / "figure_manifest.json"
+                if man_file.exists():
+                    try:
+                        m_data = read_json(man_file)
+                        ident = (m_data.get("inputs") or [{}])[0].get("identity") or {}
+                        sub_label = f"{ident.get('participant_id', '')} / {ident.get('session_id', '')} · {ident.get('recording_id', '')}"
+                    except Exception:
+                        pass
+                p_fig.suptitle(sub_label, color="#F5F5F6", fontsize=14, y=0.96, weight="bold")
+                pdf.savefig(p_fig)
+                plt.close(p_fig)
+            except Exception:
+                if "p_fig" in locals():
+                    plt.close(p_fig)
+
+
+def bulk_export(request, progress=None):
+    import pandas as pd
+
+    output_dir = Path(request["output"])
+    outcome_file = output_dir / "outcome.json"
+    if not outcome_file.exists():
+        raise ValueError("QEEG outcome.json not found in output folder.")
+    outcome = read_json(outcome_file)
+    req_file = output_dir / "request.json"
+    req_stored = read_json(req_file) if req_file.exists() else {}
+
+    export_dest = Path(request.get("export_dir") or (output_dir / "bulk_export"))
+    export_dest.mkdir(parents=True, exist_ok=True)
+
+    items_to_export = request.get("items")
+    requested_formats = set(request.get("formats") or ["png", "svg", "pdf", "csv", "parquet", "json"])
+    study_name = request.get("study_name") or "QEEG_Study"
+
+    participants_dir = export_dest / "participants"
+    participants_dir.mkdir(parents=True, exist_ok=True)
+
+    summary_rows = []
+    cohort_frames = []
+    exported_items = []
+    manifest_artifacts = {}
+
+    for item_meta in outcome.get("items", []):
+        idx = item_meta["item"]
+        if items_to_export is not None and idx not in items_to_export:
+            continue
+        if item_meta.get("status") == "FAILED":
+            continue
+
+        item_dir = output_dir / f"item-{idx}"
+        manifest_path = item_dir / "figure_manifest.json"
+        if not manifest_path.exists():
+            continue
+        manifest = read_json(manifest_path)
+        first_input = (manifest.get("inputs") or [{}])[0]
+        ident = first_input.get("identity") or {}
+        sub_id = ident.get("participant_id") or f"sub-{idx:03d}"
+        ses_id = ident.get("session_id") or "ses-01"
+        rec_id = ident.get("recording_id") or f"rec-{idx:03d}"
+
+        dest_sub_dir = participants_dir / sub_id / ses_id / rec_id
+        dest_sub_dir.mkdir(parents=True, exist_ok=True)
+
+        for art_name in manifest.get("artifacts", {}):
+            ext = art_name.split(".")[-1].lower()
+            if ext in requested_formats or art_name in {"figure_manifest.json", "methods.json"}:
+                src_art = item_dir / art_name
+                if src_art.exists():
+                    dst_art = dest_sub_dir / art_name
+                    shutil.copy2(src_art, dst_art)
+                    rel_path = str(dst_art.relative_to(export_dest)).replace("\\", "/")
+                    manifest_artifacts[rel_path] = compute_sha256(dst_art)
+
+        for p_name in manifest.get("panel_artifacts", {}):
+            src_p = item_dir / p_name
+            if src_p.exists():
+                dst_p = dest_sub_dir / p_name
+                dst_p.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src_p, dst_p)
+                rel_p = str(dst_p.relative_to(export_dest)).replace("\\", "/")
+                manifest_artifacts[rel_p] = compute_sha256(dst_p)
+
+        p_csv = item_dir / "band_power.csv"
+        p_parquet = item_dir / "band_power.parquet"
+        item_df = None
+        if p_parquet.exists():
+            try:
+                item_df = pd.read_parquet(p_parquet)
+            except Exception:
+                item_df = None
+        if item_df is None and p_csv.exists():
+            try:
+                item_df = pd.read_csv(p_csv)
+            except Exception:
+                item_df = None
+
+        summary_row = {
+            "participant_id": sub_id,
+            "session_id": ses_id,
+            "recording_id": rec_id,
+            "status": manifest.get("status", "MAPPED"),
+            "spatial_mode": manifest.get("spatial_mode", "full_scalp"),
+            "mapped_channels": len((first_input.get("montage") or {}).get("mapping") or {}),
+            "passband_hz": "-".join(str(x) for x in (first_input.get("processing") or {}).get("effective_passband_hz") or []),
+        }
+
+        if item_df is not None and not item_df.empty:
+            item_df_copy = item_df.copy()
+            item_df_copy["participant_id"] = sub_id
+            cohort_frames.append(item_df_copy)
+            for band in ["Delta", "Theta", "Alpha", "Beta", "Gamma"]:
+                band_sub = item_df[item_df["band"] == band]
+                if not band_sub.empty and "absolute_uv2" in band_sub.columns:
+                    val = band_sub["absolute_uv2"].dropna()
+                    if not val.empty:
+                        summary_row[f"{band.lower()}_mean_uv2"] = float(val.mean())
+
+        summary_rows.append(summary_row)
+        exported_items.append(idx)
+
+    summary_df = pd.DataFrame(summary_rows)
+    summary_csv = export_dest / "batch_summary.csv"
+    summary_df.to_csv(summary_csv, index=False)
+    manifest_artifacts["batch_summary.csv"] = compute_sha256(summary_csv)
+
+    cohort_dir = export_dest / "cohort"
+    cohort_dir.mkdir(parents=True, exist_ok=True)
+    if len(cohort_frames) >= 2:
+        all_cohort_df = pd.concat(cohort_frames, ignore_index=True)
+        cohort_csv = cohort_dir / "cohort_band_power.csv"
+        all_cohort_df.to_csv(cohort_csv, index=False)
+        manifest_artifacts["cohort/cohort_band_power.csv"] = compute_sha256(cohort_csv)
+
+        try:
+            cohort_parquet = cohort_dir / "cohort_band_power.parquet"
+            all_cohort_df.to_parquet(cohort_parquet)
+            manifest_artifacts["cohort/cohort_band_power.parquet"] = compute_sha256(cohort_parquet)
+        except Exception:
+            pass
+
+        if "absolute_uv2" in all_cohort_df.columns:
+            stats = all_cohort_df.groupby(["band", "channel"])["absolute_uv2"].agg(
+                ["count", "mean", "std", "median", "min", "max"]
+            ).reset_index()
+            stats_csv = cohort_dir / "descriptive_statistics.csv"
+            stats.to_csv(stats_csv, index=False)
+            manifest_artifacts["cohort/descriptive_statistics.csv"] = compute_sha256(stats_csv)
+
+    pdf_path = export_dest / "batch_report.pdf"
+    generate_batch_report_pdf(pdf_path, study_name, req_stored, summary_df, output_dir, exported_items)
+    if pdf_path.exists():
+        manifest_artifacts["batch_report.pdf"] = compute_sha256(pdf_path)
+
+    batch_manifest = {
+        "schema_version": "1.0.0",
+        "run_id": output_dir.name,
+        "study_name": study_name,
+        "exported_at": str(np.datetime64("now")),
+        "total_items": len(outcome.get("items", [])),
+        "exported_items": len(exported_items),
+        "artifacts": manifest_artifacts,
+        "software_versions": SOFTWARE,
+    }
+    manifest_json = export_dest / "batch_qeeg_manifest.json"
+    write_json(manifest_json, batch_manifest)
+
+    zip_path = None
+    if request.get("as_zip"):
+        zip_base = export_dest.parent / export_dest.name
+        shutil.make_archive(str(zip_base), "zip", export_dest)
+        candidate_zip = export_dest.parent / f"{export_dest.name}.zip"
+        if candidate_zip.exists():
+            zip_path = candidate_zip
+
+    return {
+        "status": "COMPLETED",
+        "export_dir": str(export_dest),
+        "zip_path": str(zip_path) if zip_path and zip_path.exists() else None,
+        "exported_items_count": len(exported_items),
+        "files_count": len(manifest_artifacts),
+    }
+
+
 def execute(request, progress):
     if request["action"] == "run":
         output = Path(request["output"])
@@ -919,6 +1164,8 @@ def execute(request, progress):
 
 def _execute(request, progress):
     action = request["action"]
+    if action == "bulk_export":
+        return bulk_export(request, progress)
     if action == "preview":
         folder = Path(request["output"]) / ("item-" + str(int(request["item"])))
         manifest_path = resolve_below(folder, "figure_manifest.json")

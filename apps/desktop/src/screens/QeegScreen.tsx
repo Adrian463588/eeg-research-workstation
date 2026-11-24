@@ -42,10 +42,12 @@ import {
   type Source,
   type SpatialMode,
 } from '../components/qeeg/qeegTypes';
-import { invokeBackend, isTauriRuntime, trackJobProgress } from '../lib/ipc';
+import { exportBatchQeeg, invokeBackend, isTauriRuntime, trackJobProgress } from '../lib/ipc';
 import type { ActiveJobSummary } from '../lib/workspaceCache';
 import type { SpotlightStepSpec } from '../types/eeg';
 import { InteractiveQeeg } from './InteractiveQeeg';
+import { BatchResultsExplorer } from '../components/qeeg/BatchResultsExplorer';
+import { ExportModal } from '../components/qeeg/ExportModal';
 
 export type { QeegSeed };
 
@@ -159,6 +161,11 @@ export function QeegScreen({
   const [result, setResult] = useState<Result>();
   const [preview, setPreview] = useState<Preview>();
   const [lastRunSig, setLastRunSig] = useState('');
+  const [batchAll, setBatchAll] = useState(true);
+  const [activeItem, setActiveItem] = useState<number | null>(null);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportModalScope, setExportModalScope] = useState<'all' | 'selected'>('all');
+  const [batchSelectedItems, setBatchSelectedItems] = useState<number[]>([]);
   const [selectedChannels, setSelectedChannels] = useState<string[]>([]);
   const [channelSelectorOpen, setChannelSelectorOpen] = useState(false);
   const [techDrawerOpen, setTechDrawerOpen] = useState(false);
@@ -623,7 +630,15 @@ export function QeegScreen({
   }
 
   const normalizedSelections = useMemo(() => {
-    const base = selections.length ? selections : selected ? [selected] : [];
+    const isBatchSource = source && source.source !== 'single';
+    let base: Selection[] = [];
+    if (isBatchSource && batchAll && catalog?.records.length) {
+      base = catalog.records.map((r) => ({ recording_id: r.recording_id }));
+    } else if (selections.length) {
+      base = selections;
+    } else if (selected) {
+      base = [selected];
+    }
     return base.map((entry) => {
       const sel: Record<string, unknown> = entry.selection ? { ...entry.selection } : {};
       if (!sel.condition) {
@@ -635,7 +650,7 @@ export function QeegScreen({
       }
       return Object.keys(sel).length ? { recording_id: entry.recording_id, selection: sel } : { recording_id: entry.recording_id };
     });
-  }, [selections, selected, selectedChannels]);
+  }, [batchAll, source, catalog?.records, selections, selected, selectedChannels]);
 
   const toAnalyze = normalizedSelections;
   const canRun = Boolean(
@@ -705,27 +720,31 @@ export function QeegScreen({
           });
           const finalResult = (await tracked.promise).result as Result;
           let autoPreview: Preview | undefined;
-          if (finalResult.items.length === 1 && finalResult.items[0].status !== 'FAILED') {
+          let previewIndex: number | null = null;
+          const firstMapped = finalResult.items.find((i) => i.status === 'MAPPED') ?? finalResult.items[0];
+          if (firstMapped && firstMapped.status !== 'FAILED') {
             try {
               autoPreview = await command<Preview>({
                 action: 'preview',
                 run_id: job.run_id,
-                item: finalResult.items[0].item,
+                item: firstMapped.item,
               });
+              previewIndex = firstMapped.item;
             } catch {
               autoPreview = undefined;
             }
           }
-          return { finalResult, autoPreview };
+          return { finalResult, autoPreview, previewIndex };
         } finally {
           setJobId('');
         }
       },
-      ({ finalResult, autoPreview }) => {
+      ({ finalResult, autoPreview, previewIndex }) => {
         setResult(finalResult);
         setLastRunSig(submittedSig);
         setViewMarkers(showMarkers);
         setViewLabels(labels);
+        setActiveItem(previewIndex);
         if (autoPreview) setPreview(autoPreview);
       },
     );
@@ -737,22 +756,28 @@ export function QeegScreen({
       async () => {
         const saved = await command<Result | null>({ action: 'state', run_id: runId });
         let autoPreview: Preview | undefined;
-        if (saved && saved.items.length === 1 && saved.items[0].status !== 'FAILED') {
-          try {
-            autoPreview = await command<Preview>({
-              action: 'preview',
-              run_id: runId,
-              item: saved.items[0].item,
-            });
-          } catch {
-            autoPreview = undefined;
+        let previewIndex: number | null = null;
+        if (saved && saved.items.length > 0) {
+          const firstMapped = saved.items.find((i) => i.status === 'MAPPED') ?? saved.items[0];
+          if (firstMapped && firstMapped.status !== 'FAILED') {
+            try {
+              autoPreview = await command<Preview>({
+                action: 'preview',
+                run_id: runId,
+                item: firstMapped.item,
+              });
+              previewIndex = firstMapped.item;
+            } catch {
+              autoPreview = undefined;
+            }
           }
         }
-        return { saved, autoPreview };
+        return { saved, autoPreview, previewIndex };
       },
-      ({ saved, autoPreview }) => {
+      ({ saved, autoPreview, previewIndex }) => {
         if (saved) {
           setResult(saved);
+          setActiveItem(previewIndex);
           if (autoPreview) setPreview(autoPreview);
         } else {
           setNotice('This run was interrupted. Resume to verify and reuse completed outputs.');
@@ -762,6 +787,7 @@ export function QeegScreen({
   }
 
   function openPreview(item: number) {
+    setActiveItem(item);
     setPreview(undefined);
     void perform(
       'Verifying saved figure and channel table',
@@ -769,6 +795,49 @@ export function QeegScreen({
       setPreview,
     );
   }
+
+  const handleToggleSelectItem = (item: number) => {
+    setBatchSelectedItems((prev) =>
+      prev.includes(item) ? prev.filter((i) => i !== item) : [...prev, item],
+    );
+  };
+
+  const handleToggleSelectAll = () => {
+    if (!result) return;
+    const allIndices = result.items.map((i) => i.item);
+    setBatchSelectedItems((prev) => (prev.length === allIndices.length ? [] : allIndices));
+  };
+
+  const handleBatchExport = async (options: {
+    formats: string[];
+    asZip: boolean;
+    exportDir?: string;
+    scope: 'all' | 'selected';
+    studyName: string;
+  }) => {
+    if (!runId) return;
+    setBusy('Exporting batch QEEG deliverables...');
+    try {
+      const itemsToExport =
+        options.scope === 'selected' && batchSelectedItems.length > 0 ? batchSelectedItems : undefined;
+      const resp = await exportBatchQeeg({
+        run_id: runId,
+        export_dir: options.exportDir,
+        as_zip: options.asZip,
+        formats: options.formats,
+        study_name: options.studyName,
+        items: itemsToExport,
+      });
+      setExportModalOpen(false);
+      setNotice(
+        `Export complete: ${resp.exported_items_count} participant recording(s) (${resp.files_count} files) written to ${resp.zip_path || resp.export_dir}`,
+      );
+    } catch (err) {
+      setNotice(errorText(err));
+    } finally {
+      setBusy('');
+    }
+  };
 
   const mappedCount =
     Object.keys(inspection?.montage.mapping ?? {}).length ||
@@ -1263,6 +1332,22 @@ export function QeegScreen({
                   </select>
                 </div>
 
+                {source?.source !== 'single' && (catalog?.records.length ?? 0) > 1 && (
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <label htmlFor="qeeg-batch-scope-select" className="text-[#A5A8B1]">Scope:</label>
+                    <select
+                      id="qeeg-batch-scope-select"
+                      aria-label="Batch execution scope"
+                      className={CONTROL_CLS + ' !min-h-9 !py-1 text-xs'}
+                      value={batchAll ? 'all' : 'single'}
+                      onChange={(e) => setBatchAll(e.target.value === 'all')}
+                    >
+                      <option value="all">All batch recordings ({catalog?.records.length})</option>
+                      <option value="single">Active recording only</option>
+                    </select>
+                  </div>
+                )}
+
                 <div className="flex items-center gap-1 text-xs">
                   <span className="text-[#A5A8B1]">Time:</span>
                   <input
@@ -1361,12 +1446,16 @@ export function QeegScreen({
                     variant="primary"
                     className="!min-h-9 !py-1 text-xs font-semibold"
                     loading={!!busy}
-                    loadingLabel="Generating QEEG..."
+                    loadingLabel={toAnalyze.length > 1 ? 'Generating Batch QEEG...' : 'Generating QEEG...'}
                     disabled={!canRun || !desktop}
                     icon={<Sparkles className="h-3.5 w-3.5" aria-hidden="true" />}
                     onClick={() => run()}
                   >
-                    {pair ? 'Generate comparison' : 'Generate QEEG'}
+                    {toAnalyze.length > 1
+                      ? `Generate Batch QEEG (${toAnalyze.length})`
+                      : pair
+                        ? 'Generate comparison'
+                        : 'Generate QEEG'}
                   </ActionButton>
                 </div>
               </div>
@@ -1487,7 +1576,26 @@ export function QeegScreen({
             </p>
           )}
 
-          {result?.items.map((item) => (
+          {result && result.items.length > 1 && (
+            <BatchResultsExplorer
+              result={result}
+              activeItem={activeItem}
+              busy={!!busy}
+              onSelectPreview={(item) => {
+                setActiveItem(item);
+                openPreview(item);
+              }}
+              onOpenExportModal={(scope) => {
+                setExportModalScope(scope);
+                setExportModalOpen(true);
+              }}
+              selectedItems={batchSelectedItems}
+              onToggleSelectItem={handleToggleSelectItem}
+              onToggleSelectAll={handleToggleSelectAll}
+            />
+          )}
+
+          {result && result.items.length === 1 && result.items.map((item) => (
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#30333C] py-2" key={item.item}>
               <div className="min-w-0 break-words text-sm">
                 <strong>{item.label}</strong>
@@ -1540,7 +1648,7 @@ export function QeegScreen({
           {preview && !busy && (
             <QeegTopomapStage
               runId={runId}
-              itemIndex={0}
+              itemIndex={activeItem ?? 0}
               preview={preview}
               bandDefs={bands}
               channelDetails={inspection?.channel_details}
@@ -1614,6 +1722,17 @@ export function QeegScreen({
           onMaybeLater={handleDismissOnboardingAll}
         />
       )}
+
+      <ExportModal
+        open={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        runId={runId}
+        totalItems={result?.items.length ?? 0}
+        selectedCount={batchSelectedItems.length}
+        defaultScope={exportModalScope}
+        onExport={handleBatchExport}
+        busy={!!busy}
+      />
     </section>
   );
 }

@@ -477,3 +477,20 @@ export function trackJobProgress(
 
   return { promise, stop: cleanup };
 }
+
+export async function exportBatchQeeg(payload: {
+  run_id: string;
+  export_dir?: string;
+  as_zip?: boolean;
+  formats?: string[];
+  study_name?: string;
+  items?: number[];
+}): Promise<{
+  status: string;
+  export_dir: string;
+  zip_path: string | null;
+  exported_items_count: number;
+  files_count: number;
+}> {
+  return invokeBackend('export_batch_qeeg', payload);
+}

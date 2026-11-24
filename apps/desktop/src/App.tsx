@@ -636,6 +636,10 @@ export default function App() {
                 onRecordRecentStudy={recordRecentStudy}
                 onStateChange={setBatchOnboarding}
                 reportJobState={reportJobState}
+                openQeeg={(batchPath) => {
+                  setQeegSeed({ source: 'batch', path: batchPath, nonce: Date.now() });
+                  navigateTo('qeeg');
+                }}
                 openResearch={(batch, sources, linkedWorkspacePath) => {
                   setResearchSeed({
                     batch,

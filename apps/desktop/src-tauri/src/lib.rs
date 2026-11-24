@@ -2282,6 +2282,7 @@ pub fn run() {
             qeeg::qeeg_command,
             qeeg::start_qeeg_job,
             qeeg::export_qeeg_artifact,
+            qeeg::export_batch_qeeg,
             open_batch_result,
             pick_eeg_file,
             workspace_diagnostics,

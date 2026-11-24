@@ -339,6 +339,53 @@ pub async fn export_qeeg_artifact(
     }))
 }
 
+#[tauri::command]
+pub async fn export_batch_qeeg(
+    run_id: String,
+    export_dir: Option<String>,
+    as_zip: Option<bool>,
+    formats: Option<Vec<String>>,
+    study_name: Option<String>,
+    items: Option<Vec<u64>>,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = workspace_root();
+        let folder = run_folder(&root, &run_id)?;
+        let dest = match export_dir {
+            Some(d) => {
+                let p = validate_safe_local_path(&d)?;
+                if !p.is_absolute() {
+                    return Err("Export destination must be an absolute local directory.".into());
+                }
+                fs::create_dir_all(&p).map_err(|e| e.to_string())?;
+                p
+            }
+            None => {
+                let default_dir = root.join("Research_Output").join("QEEG").join(&run_id);
+                fs::create_dir_all(&default_dir).map_err(|e| e.to_string())?;
+                default_dir
+            }
+        };
+
+        let request = json!({
+            "action": "bulk_export",
+            "output": display_local_path(&folder),
+            "export_dir": display_local_path(&dest),
+            "as_zip": as_zip.unwrap_or(false),
+            "formats": formats.unwrap_or_else(|| vec!["png".into(), "csv".into(), "pdf".into(), "parquet".into()]),
+            "study_name": study_name.unwrap_or_else(|| "Batch_QEEG".into()),
+            "items": items,
+        });
+
+        let path = batch_request_file(&root, "qeeg_bulk_export", &request)?;
+        let outcome = make_runner(&root).run_subcommand(&["qeeg", "--request", &path.to_string_lossy()]);
+        let _ = fs::remove_file(path);
+        outcome.map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
