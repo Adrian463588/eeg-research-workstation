@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
-from matplotlib.patches import Circle
+from matplotlib.patches import Circle, Polygon
 from matplotlib.ticker import FuncFormatter
 
 from .qeeg_spectral import SPHERE
@@ -57,6 +57,82 @@ def _colorbar(figure, image, axis, limits):
     labels[-1].set_ha("right")
 
 
+def assess_spatial_mode(names, positions):
+    """Determine visualization mode: 'full_scalp', 'regional', or 'sensor_level'."""
+    n = len(names)
+    if n < 4:
+        return "sensor_level"
+    try:
+        montage = positions.get_montage() if hasattr(positions, "get_montage") else None
+        pos_dict = montage.get_positions() if montage is not None else (positions if isinstance(positions, dict) else {})
+        ch_pos = pos_dict.get("ch_pos", {}) if isinstance(pos_dict, dict) else {}
+        pts = [ch_pos[name][:2] for name in names if name in ch_pos]
+    except Exception:
+        pts = []
+    if len(pts) < 4:
+        return "sensor_level"
+    pts = np.asarray(pts)
+    span_x = float(np.ptp(pts[:, 0]))
+    span_y = float(np.ptp(pts[:, 1]))
+    if n >= 8 and span_x >= 0.10 and span_y >= 0.12:
+        return "full_scalp"
+    elif span_x >= 0.04 and span_y >= 0.02:
+        return "regional"
+    else:
+        return "sensor_level"
+
+
+def _draw_sensor_level_head(axis, values, positions, limits, cmap, names=None):
+    r = SPHERE[3]
+    head = Circle(SPHERE[:2], r, edgecolor="#333333", facecolor="#F8F9FA", linewidth=1.2)
+    axis.add_patch(head)
+    nose = Polygon(
+        [(-0.012, r - 0.002), (0, r + 0.014), (0.012, r - 0.002)],
+        closed=True,
+        edgecolor="#333333",
+        facecolor="#F8F9FA",
+        linewidth=1.2,
+    )
+    axis.add_patch(nose)
+    left_ear = Circle((-r - 0.003, 0), 0.012, edgecolor="#333333", facecolor="#F8F9FA", linewidth=1.0)
+    right_ear = Circle((r + 0.003, 0), 0.012, edgecolor="#333333", facecolor="#F8F9FA", linewidth=1.0)
+    axis.add_patch(left_ear)
+    axis.add_patch(right_ear)
+
+    norm = mpl.colors.Normalize(vmin=limits[0], vmax=limits[1])
+    scalar_map = mpl.cm.ScalarMappable(norm=norm, cmap=cmap)
+
+    try:
+        montage = positions.get_montage() if hasattr(positions, "get_montage") else None
+        pos_dict = montage.get_positions() if montage is not None else (positions if isinstance(positions, dict) else {})
+        ch_pos = pos_dict.get("ch_pos", {}) if isinstance(pos_dict, dict) else {}
+    except Exception:
+        ch_pos = {}
+
+    ch_names = list(positions.ch_names) if hasattr(positions, "ch_names") else list(names or [])
+    for val, name in zip(values, ch_names, strict=False):
+        xyz = ch_pos.get(name)
+        if xyz is None or not np.isfinite(xyz).all():
+            continue
+        length = float(np.linalg.norm(xyz))
+        if length == 0:
+            continue
+        azimuth = float(np.arctan2(xyz[1], xyz[0]))
+        radius = float(np.arccos(np.clip(xyz[2] / length, -1, 1)) * length / (np.pi / 2))
+        x = radius * np.cos(azimuth)
+        y = radius * np.sin(azimuth)
+        color = scalar_map.to_rgba(val)
+        disc = Circle((x, y), 0.013, edgecolor="#16202A", facecolor=color, linewidth=1.0)
+        axis.add_patch(disc)
+        text_color = "white" if np.mean(color[:3]) < 0.55 else "#111216"
+        val_str = f"{val:.1f}" if abs(val) < 100 else f"{int(round(val))}"
+        axis.text(x, y, val_str, ha="center", va="center", fontsize=5.5, color=text_color, fontweight="bold")
+        if names:
+            site_label = name.split("-")[0]
+            axis.text(x, y + 0.018, site_label, ha="center", va="center", fontsize=5.5, color="#111216", fontweight="bold")
+    return scalar_map
+
+
 def _scalp_image(
     values,
     positions,
@@ -68,8 +144,21 @@ def _scalp_image(
     *,
     show_markers=True,
     image_interp=None,
+    spatial_mode=None,
 ):
+    eff_mode = spatial_mode or assess_spatial_mode(
+        list(positions.ch_names) if hasattr(positions, "ch_names") else [],
+        positions,
+    )
+    if eff_mode == "sensor_level" or len(values) < 4:
+        return _draw_sensor_level_head(axis, values, positions, limits, cmap, names=names)
+
     options = {**INTERPOLATION}
+    if eff_mode == "regional":
+        options["extrapolate"] = "local"
+    else:
+        options["extrapolate"] = "head"
+
     if image_interp in {"linear", "cubic", "nearest"}:
         options["image_interp"] = image_interp
     extra = (
@@ -110,37 +199,67 @@ def projected_electrodes(positions):
     names = list(positions.ch_names)
     if not names:
         return []
-    fig = Figure(figsize=(2.2, 2.2), facecolor="white")
-    FigureCanvasAgg(fig)
-    axis = fig.add_axes((0.0, 0.0, 1.0, 1.0))
-    mne.viz.plot_topomap(
-        np.ones(len(names)),
-        positions,
-        axes=axis,
-        show=False,
-        sensors=True,
-        **INTERPOLATION,
-    )
-    axis.set_xlim(*PANEL_XLIM)
-    axis.set_ylim(*PANEL_YLIM)
-    fig.canvas.draw()
-    if not axis.collections:
-        return []
-    points = np.asarray(axis.collections[-1].get_offsets(), dtype=float)
-    if len(points) != len(names):
-        return []
-    norm = axis.transAxes.inverted().transform(axis.transData.transform(points))
-    return [
-        {
-            "channel": name,
-            "x_norm": float(np.clip(u, 0.0, 1.0)),
-            "y_norm": float(np.clip(1.0 - v, 0.0, 1.0)),
-        }
-        for name, (u, v) in zip(names, norm, strict=True)
-    ]
+    try:
+        montage = positions.get_montage() if hasattr(positions, "get_montage") else None
+        pos_dict = montage.get_positions() if montage is not None else (positions if isinstance(positions, dict) else {})
+        ch_pos = pos_dict.get("ch_pos", {}) if isinstance(pos_dict, dict) else {}
+    except Exception:
+        ch_pos = {}
+
+    if len(names) >= 4:
+        try:
+            fig = Figure(figsize=(2.2, 2.2), facecolor="white")
+            FigureCanvasAgg(fig)
+            axis = fig.add_axes((0.0, 0.0, 1.0, 1.0))
+            mne.viz.plot_topomap(
+                np.ones(len(names)),
+                positions,
+                axes=axis,
+                show=False,
+                sensors=True,
+                **INTERPOLATION,
+            )
+            axis.set_xlim(*PANEL_XLIM)
+            axis.set_ylim(*PANEL_YLIM)
+            fig.canvas.draw()
+            if axis.collections:
+                points = np.asarray(axis.collections[-1].get_offsets(), dtype=float)
+                if len(points) == len(names):
+                    norm = axis.transAxes.inverted().transform(axis.transData.transform(points))
+                    return [
+                        {
+                            "channel": name,
+                            "x_norm": float(np.clip(u, 0.0, 1.0)),
+                            "y_norm": float(np.clip(1.0 - v, 0.0, 1.0)),
+                        }
+                        for name, (u, v) in zip(names, norm, strict=True)
+                    ]
+        except Exception:
+            pass
+
+    out = []
+    xlim_range = PANEL_XLIM[1] - PANEL_XLIM[0]
+    ylim_range = PANEL_YLIM[1] - PANEL_YLIM[0]
+    for name in names:
+        xyz = ch_pos.get(name)
+        if xyz is not None and np.isfinite(xyz).all():
+            length = float(np.linalg.norm(xyz))
+            if length > 0:
+                azimuth = float(np.arctan2(xyz[1], xyz[0]))
+                radius = float(np.arccos(np.clip(xyz[2] / length, -1, 1)) * length / (np.pi / 2))
+                x = radius * np.cos(azimuth)
+                y = radius * np.sin(azimuth)
+                u = (x - PANEL_XLIM[0]) / xlim_range
+                v = 1.0 - (y - PANEL_YLIM[0]) / ylim_range
+                out.append({
+                    "channel": name,
+                    "x_norm": float(np.clip(u, 0.0, 1.0)),
+                    "y_norm": float(np.clip(v, 0.0, 1.0)),
+                })
+    return out
 
 
-def _export_panel_png(path, values, positions, limits, cmap, contours, image_interp):
+def _export_panel_png(path, values, positions, limits, cmap, contours, image_interp, *, spatial_mode=None):
     fig = Figure(figsize=(2.2, 2.2), facecolor="white")
     FigureCanvasAgg(fig)
     axis = fig.add_axes((0.0, 0.0, 1.0, 1.0))
@@ -154,6 +273,7 @@ def _export_panel_png(path, values, positions, limits, cmap, contours, image_int
         contours,
         show_markers=False,
         image_interp=image_interp,
+        spatial_mode=spatial_mode,
     )
     axis.set_xlim(*PANEL_XLIM)
     axis.set_ylim(*PANEL_YLIM)
@@ -279,6 +399,7 @@ def export_figures(folder, analyses, bands, settings):
     image_interp = settings.get("interpolation", "linear")
     show_markers = settings.get("show_markers", True) is not False
     names = first["positions"].ch_names
+    spatial_mode = assess_spatial_mode(names, first["positions"])
     shared_ranges = {}
     if color_scale == "shared":
         for metric in metrics:
@@ -362,6 +483,7 @@ def export_figures(folder, analyses, bands, settings):
                     names=names if settings["labels"] else None,
                     show_markers=show_markers,
                     image_interp=image_interp,
+                    spatial_mode=spatial_mode,
                 )
                 color_axis = figure.add_axes(
                     (
@@ -381,6 +503,7 @@ def export_figures(folder, analyses, bands, settings):
                     cmap,
                     contours,
                     image_interp,
+                    spatial_mode=spatial_mode,
                 )
                 panels.append(
                     {
@@ -398,6 +521,7 @@ def export_figures(folder, analyses, bands, settings):
                         "channels": first["positions"].ch_names,
                         "values": values.tolist(),
                         "panel_file": panel_file,
+                        "spatial_mode": spatial_mode,
                     }
                 )
     if not panels:

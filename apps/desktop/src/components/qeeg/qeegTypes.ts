@@ -1,7 +1,33 @@
 import type { ChannelReview } from '../../screens/InteractiveQeeg';
 
-export type QeegSeed = { source: 'batch' | 'workspace'; path: string; nonce: number };
-export type Source = { source: 'single'; single_id: string } | Omit<QeegSeed, 'nonce'>;
+export type SpatialMode = 'full_scalp' | 'regional' | 'sensor_level';
+
+export type AnatomicalRegion = 'Frontal' | 'Central' | 'Temporal' | 'Parietal' | 'Occipital' | 'Unknown';
+
+export interface ChannelItem {
+  channel: string;
+  site: string | null;
+  reference: string | null;
+  region: AnatomicalRegion;
+  qc: 'GOOD' | 'REVIEW' | 'BAD' | 'UNKNOWN';
+  eligible: boolean;
+  included: boolean;
+}
+
+export type QeegSeed =
+  | { source: 'batch' | 'workspace'; path: string; nonce: number }
+  | {
+      source: 'single';
+      single_id: string;
+      nonce: number;
+      channels?: string[];
+      time_range_s?: [number, number];
+      preset?: 'research' | 'limited_gamma' | 'four_band' | 'eeg32';
+      metric?: PowerMetric;
+    };
+export type Source =
+  | { source: 'single'; single_id: string }
+  | { source: 'batch' | 'workspace'; path: string };
 
 export type RecordRow = {
   recording_id: string;
@@ -21,7 +47,12 @@ export type Catalog = {
 
 export type Selection = {
   recording_id: string;
-  selection?: { condition: string; review_id: number; time_range_s?: [number, number] };
+  selection?: {
+    condition?: string;
+    review_id?: number;
+    time_range_s?: [number, number];
+    channels?: string[];
+  };
 };
 
 export type Inspection = {
@@ -74,6 +105,7 @@ export type PreviewPanel = {
   channels: string[];
   panel_file?: string;
   png?: string;
+  spatial_mode?: SpatialMode;
 };
 
 export type ElectrodePoint = {
@@ -147,6 +179,7 @@ export type Preview = {
   panels?: PreviewPanel[];
   channel_spectra?: ChannelSpectra | null;
   band_eligibility?: Record<string, BandEligibility> | null;
+  spatial_mode?: SpatialMode;
 };
 
 export type PersistedMontageConfig = {

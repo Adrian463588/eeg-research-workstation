@@ -996,6 +996,9 @@ export function OverviewScreen(props: {
         secondaryActions={[
           { label: 'Clear Session', onClick: () => setConfirmClearOpen(true) },
           { label: 'Switch File', onClick: () => props.onNavigate('import') },
+          ...(props.session?.processingRunId && ['edf', 'bdf'].includes(props.session.format)
+            ? [{ label: 'Open Brain Mapping', onClick: () => props.onNavigate('qeeg') }]
+            : []),
         ]}
         primaryAction={{
           label: 'Open Signal Explorer',

@@ -155,9 +155,9 @@ def reviewed_montage(inst, channels, request):
     for candidate, source, mapping in candidates:
         positions = candidate.get_montage().get_positions()
         selected = candidate.ch_names
-        if len(selected) < 4:
+        if len(selected) < 1:
             issue = (
-                "At least four independently positioned EEG electrodes are required."
+                "At least one mapped EEG electrode is required."
             )
             continue
         xyz = np.array(
@@ -187,20 +187,26 @@ def reviewed_montage(inst, channels, request):
                 np.arccos(np.clip(xyz[:, 2] / length, -1, 1)) * length / (np.pi / 2)
             )
             xy = radius[:, None] * np.column_stack((np.cos(azimuth), np.sin(azimuth)))
-            if (
-                np.min(pdist(xy)) < 0.0005
-                or np.linalg.matrix_rank(xy - xy.mean(0), tol=0.001) != 2
-            ):
+            if len(selected) >= 2 and np.min(pdist(xy)) < 0.0005:
                 issue = "Duplicate or degenerate projected electrode positions."
                 continue
-            coverage = float(ConvexHull(xy).volume / (np.pi * SPHERE[3] ** 2))
-            if (
-                coverage < 0.10
-                or np.any(xy.min(0) >= -0.005)
-                or np.any(xy.max(0) <= 0.005)
-            ):
-                issue = "Verified sensors do not cover both sides and front/back of the scalp."
-                continue
+            rank_is_2 = len(selected) >= 3 and np.linalg.matrix_rank(xy - xy.mean(0), tol=0.001) == 2
+            coverage = 0.0
+            if rank_is_2:
+                try:
+                    coverage = float(ConvexHull(xy).volume / (np.pi * SPHERE[3] ** 2))
+                except Exception:
+                    coverage = 0.05
+            else:
+                coverage = float(len(selected) / 19.0)
+
+            is_full = (
+                len(selected) >= 8
+                and coverage >= 0.10
+                and not np.any(xy.min(0) >= -0.005)
+                and not np.any(xy.max(0) <= 0.005)
+            )
+            coverage_mode = "full_scalp" if is_full else ("regional" if len(selected) >= 4 else "sensor_level")
             spatial_exclusions = {
                 name: "unverified_position" for name in channels if name not in mapping
             }
@@ -210,6 +216,7 @@ def reviewed_montage(inst, channels, request):
                 "issue": None,
                 "code": None,
                 "mapping": mapping,
+                "coverage_mode": coverage_mode,
                 "coverage_fraction_of_nominal_head": coverage,
                 "spatial_exclusions": spatial_exclusions,
                 "reviewer": reviewer if source == standard else None,

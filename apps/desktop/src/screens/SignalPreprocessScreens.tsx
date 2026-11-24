@@ -595,9 +595,10 @@ export function PreprocessingScreen(props: {
             disabledReason: !props.session.epochsFifPath ? 'Run Auto-Cleaning first to produce epochs.' : undefined,
           },
           ...(['edf', 'bdf'].includes(props.session.format) ? [{
-            label: 'Map band power',
+            label: 'Open Brain Mapping',
             onClick: () => props.onNavigate('qeeg'),
             disabled: !props.session.processingRunId || running,
+            disabledReason: !props.session.processingRunId ? 'Run Auto-Cleaning first to produce clean EEG.' : undefined,
           }] : []),
         ]}
         primaryAction={{

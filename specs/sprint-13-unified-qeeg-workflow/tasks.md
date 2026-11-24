@@ -1,0 +1,43 @@
+# Tasks: Sprint 13 — Unified QEEG Workflow, Selective Channels & Responsive UI/UX
+
+- [ ] **TASK-01: Spec Kit & BMAD Documentation**
+  - Author `spec.md`, `research.md`, `channel-selection-contract.md`, `workflow-onboarding.md`, `responsive-ui-audit.md`, `plan.md`, `tasks.md`, `tests.md`, `verification.md`.
+- [ ] **TASK-02: Expand `QeegSeed` & Shared Analysis Context**
+  - Update `apps/desktop/src/components/qeeg/qeegTypes.ts` with `'single'` seed variant (`recordingId`, `channels`, `timeRange`, `preset`, `metric`).
+  - Wire `openQeeg(seed)` in `apps/desktop/src/App.tsx`.
+- [ ] **TASK-03: Implement Direct Entry Points**
+  - Add "Open Brain Mapping" CTA to Preprocessing Screen on success banner.
+  - Add "Open QEEG Brain Mapping" and "Map Selected Channels" to Feature Explorer.
+  - Add "Map Selected Channels & Time Range" to Signal Explorer.
+  - Add "Use Selection in QEEG" to Channel Inventory in Overview.
+- [ ] **TASK-04: Reusable Channel Selector Component**
+  - Create `apps/desktop/src/components/qeeg/QeegChannelSelector.tsx` with region filters, search, multi-selection, and bad channel exclusion.
+- [ ] **TASK-05: Python Backend Selective Processing & 3-Mode Visualization**
+  - Update `python/eeg_worker/qeeg_figures.py` with `assess_spatial_mode(names, positions)`.
+  - Implement Mode A (Full scalp), Mode B (Regional), Mode C (Sensor-level power map).
+  - Update `python/eeg_worker/qeeg.py` to ensure selected channels pass through to evidence manifest and figures.
+- [ ] **TASK-06: Redesign QEEG Screen into Results-First Compact Workspace**
+  - Reorganize `QeegScreen.tsx`: compact header, top toolbar, central topomap stage, contextual inspector.
+  - Move secondary montage and Welch settings into collapsible drawers.
+  - Fix montage summary counts ("0 ch" vs "16 mapped" discrepancy).
+- [ ] **TASK-07: Contextual Progressive Onboarding**
+  - Integrate 3-step anchored spotlight guide in `QeegScreen.tsx` (Choose channels -> Review mapping -> Generate & inspect).
+- [ ] **TASK-08: State Synchronization & Outdated Result Indication**
+  - Include selected channels in `currentConfigSig`.
+  - Display `CONFIG_CHANGED` banner and `Update Maps` CTA when configuration changes.
+- [ ] **TASK-09: FigCraft Design Assets**
+  - Create `design/sprint-13-unified-qeeg.figcraft` and export `design/exports/sprint-13-unified-qeeg.png`.
+- [ ] **TASK-10: Scientific Automated Unit Tests (Pytest)**
+  - Write `tests/test_sprint13_selective_qeeg.py` verifying F7, F3, F4 selection, power invariance, sensor-level map, regional topomap, and cache invalidation.
+- [ ] **TASK-11: Frontend Unit & Integration Tests (Vitest)**
+  - Write `apps/desktop/src/__tests__/sprint13-qeeg-workflow.test.tsx` verifying entry points, channel selection, responsive layout, and onboarding.
+- [ ] **TASK-12: Full Automated Test Suite Execution**
+  - Run Pytest (105+ tests), Vitest (40+ tests), Cargo (16 tests), and Playwright E2E.
+- [ ] **TASK-13: Build Windows Release Package**
+  - Run `scripts/package-windows.ps1 -BundlePython`.
+  - Archive sequentially in `target/27_20261125_v0.8.0_sprint13-unified-qeeg/`.
+- [ ] **TASK-14: Documentation Reports in `docs/`**
+  - Author `SPRINT_13_QEEG_ROOT_CAUSE_ANALYSIS.md`, `SPRINT_13_QEEG_CHANNEL_SELECTION_IMPLEMENTATION.md`, `SPRINT_13_QEEG_UIUX_ONBOARDING_REPORT.md`, `SPRINT_13_QEEG_FINAL_VERIFICATION.md`.
+- [ ] **TASK-15: Git Hygiene, Commit, Push & CI**
+  - Run `scripts/check-git-hygiene.sh --staged`.
+  - Commit, push to `codex/eeg32-import-regression`, and verify green GitHub Actions CI.
