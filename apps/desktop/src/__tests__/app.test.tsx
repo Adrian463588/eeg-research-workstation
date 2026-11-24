@@ -147,14 +147,19 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     expect(screen.getByRole('button', { name: /validate & import/i })).toBeDisabled();
 
     // Negative unknown binary check via real probe
-    await user.click(screen.getByRole('button', { name: /test unknown \.dat/i }));
+    const pathInput = screen.getByRole('textbox', { name: /local eeg file path/i });
+    await user.clear(pathInput);
+    await user.type(pathInput, 'D:/A1/case/unknown.dat');
+    await user.click(screen.getByRole('button', { name: /^probe$/i }));
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(/unsupported proprietary/i);
     });
     expect(screen.getByRole('button', { name: /validate & import/i })).toBeDisabled();
 
-    // Generate & probe real tabular CSV -> inspects real rows & sha256
-    await user.click(screen.getByRole('button', { name: /generate synthetic sample \(\.csv\)/i }));
+    // Probe real tabular CSV -> inspects real rows & sha256
+    await user.clear(pathInput);
+    await user.type(pathInput, 'D:/A1/case/sample.csv');
+    await user.click(screen.getByRole('button', { name: /^probe$/i }));
     await waitFor(() => {
       expect(screen.getByText(/deadbeef12345678/)).toBeInTheDocument();
     });

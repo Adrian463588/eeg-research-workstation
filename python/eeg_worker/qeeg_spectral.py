@@ -19,6 +19,13 @@ BANDS = {
     "Beta": (13.0, 30.0),
     "Gamma": (30.0, 45.0),
 }
+LIMITED_GAMMA_BANDS = {
+    "Delta": (1.0, 4.0),
+    "Theta": (4.0, 8.0),
+    "Alpha": (8.0, 13.0),
+    "Beta": (13.0, 30.0),
+    "Limited Gamma": (30.0, 40.0),
+}
 EEG32_BANDS = {
     "Delta": (0.8, 3.8),
     "Theta": (4.0, 7.8),
@@ -270,15 +277,95 @@ def estimate(
     return accumulated, bins, counts
 
 
-def band_table(channels, density, frequency, limits, reference, counts, bands=BANDS):
+def assess_band_eligibility(band, left, right, limits, rate=None, counts=None):
+    """Diagnose frequency band validity against recording Nyquist and filter passband."""
+    nyquist = rate / 2.0 if rate is not None else None
+    usable_windows = int(np.max(counts)) if counts is not None and len(counts) else 0
+
+    if nyquist is not None and right > nyquist:
+        return {
+            "band": band,
+            "code": "NYQUIST_LIMIT",
+            "requested_range_hz": [left, right],
+            "validated_range_hz": [left, min(right, nyquist)],
+            "passband_hz": [float(limits[0]), float(limits[1])],
+            "usable_windows": usable_windows,
+            "reason": f"Upper boundary ({right:.1f} Hz) exceeds Nyquist frequency ({nyquist:.1f} Hz).",
+            "suggested_actions": [],
+        }
+
+    if limits[0] <= left < right <= limits[1]:
+        if usable_windows == 0:
+            return {
+                "band": band,
+                "code": "INSUFFICIENT_VALID_WINDOWS",
+                "requested_range_hz": [left, right],
+                "validated_range_hz": [left, right],
+                "passband_hz": [float(limits[0]), float(limits[1])],
+                "usable_windows": 0,
+                "reason": "No artifact-free Welch windows remain in this recording or selected interval.",
+                "suggested_actions": ["select_longer_interval"],
+            }
+        return {
+            "band": band,
+            "code": "AVAILABLE",
+            "requested_range_hz": [left, right],
+            "validated_range_hz": [left, right],
+            "passband_hz": [float(limits[0]), float(limits[1])],
+            "usable_windows": usable_windows,
+            "reason": None,
+            "suggested_actions": [],
+        }
+
+    if limits[0] <= left < limits[1] < right:
+        actions = ["use_limited_gamma", "inspect_spectrum"]
+        if nyquist is not None and nyquist >= right:
+            actions.insert(1, "reprocess_gamma")
+        return {
+            "band": band,
+            "code": "LIMITED_BANDWIDTH",
+            "requested_range_hz": [left, right],
+            "validated_range_hz": [left, float(limits[1])],
+            "passband_hz": [float(limits[0]), float(limits[1])],
+            "usable_windows": usable_windows,
+            "reason": f"Upper boundary ({right:.1f} Hz) exceeds cleaned passband ceiling ({limits[1]:.1f} Hz). Frequencies {left:.1f}–{limits[1]:.1f} Hz are validated.",
+            "suggested_actions": actions,
+        }
+
+    actions = []
+    if nyquist is not None and nyquist >= right:
+        actions.append("reprocess_gamma")
+    return {
+        "band": band,
+        "code": "OUTSIDE_EFFECTIVE_PASSBAND",
+        "requested_range_hz": [left, right],
+        "validated_range_hz": None,
+        "passband_hz": [float(limits[0]), float(limits[1])],
+        "usable_windows": usable_windows,
+        "reason": f"Band ({left:.1f}–{right:.1f} Hz) is outside the cleaned passband ({limits[0]:.1f}–{limits[1]:.1f} Hz).",
+        "suggested_actions": actions,
+    }
+
+
+def band_table(channels, density, frequency, limits, reference, counts, bands=BANDS, rate=None):
     def integrate(bounds):
         freqs, values = spectrum_interval(frequency, density, *bounds)
         return np.trapezoid(values, x=freqs, axis=-1)
 
     denominator = integrate(reference)
     rows = []
+    effective_rate = (
+        rate
+        if rate is not None
+        else float(frequency[-1] * 2)
+        if len(frequency)
+        else None
+    )
     for band, (left, right) in bands.items():
-        available = limits[0] <= left < right <= limits[1]
+        eligibility = assess_band_eligibility(
+            band, float(left), float(right), limits, rate=effective_rate, counts=counts
+        )
+        available = eligibility["code"] == "AVAILABLE"
         powers = integrate((left, right)) if available else np.zeros(len(channels))
         for index, channel in enumerate(channels):
             measured = bool(available and counts[index] and np.isfinite(powers[index]))
@@ -311,6 +398,7 @@ def band_table(channels, density, frequency, limits, reference, counts, bands=BA
                     else None,
                     "accepted_windows": int(counts[index]),
                     "status": status,
+                    "eligibility": eligibility,
                 }
             )
     return rows

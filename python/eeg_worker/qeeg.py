@@ -541,7 +541,14 @@ def analyze(record, opened, timeline, selection, settings, role, *, raw=None):
             "This interval has no complete artifact-free Welch windows. Select a longer retained interval."
         )
     rows = band_table(
-        channels, density, frequency, limits, reference, counts, settings["bands"]
+        channels,
+        density,
+        frequency,
+        limits,
+        reference,
+        counts,
+        settings["bands"],
+        rate=rate,
     )
     if settings["log_power"]:
         for row in rows:
@@ -558,6 +565,7 @@ def analyze(record, opened, timeline, selection, settings, role, *, raw=None):
             reference,
             counts,
             settings["bands"],
+            rate=rate,
         )
         if raw is not None
         else []
@@ -650,6 +658,11 @@ def analyze(record, opened, timeline, selection, settings, role, *, raw=None):
             "requested_channels": selected,
             "montage": evidence,
             "spectral": spectral,
+            "band_eligibility": {
+                row["band"]: row["eligibility"]
+                for row in rows
+                if "eligibility" in row
+            },
             "processing": manifest,
             "excluded_channels": excluded,
             "accepted_window_counts": dict(zip(channels, counts.tolist(), strict=True)),
@@ -826,6 +839,9 @@ def publish(folder, results, settings, digest, pair_review, movie=None):
             "electrodes": electrodes,
             "panels": panels,
             "movie": frames,
+            "band_eligibility": results[0]["evidence"].get("band_eligibility")
+            if results
+            else None,
             "code": next(
                 (
                     r["evidence"]["montage"].get("code")
@@ -1051,6 +1067,12 @@ def _execute(request, progress):
             "channel_spectra": channel_spectra,
             "raw_rows": raw_rows,
             "movie": movie,
+            "band_eligibility": manifest.get("band_eligibility")
+            or (
+                manifest["inputs"][0].get("band_eligibility")
+                if manifest.get("inputs")
+                else None
+            ),
             "excluded": [row["excluded_channels"] for row in manifest["inputs"]],
             "manifest_sha256": compute_sha256(manifest_path),
         }

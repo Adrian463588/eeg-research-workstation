@@ -110,6 +110,24 @@ export type MontageSummary = {
   } | null;
 };
 
+export type BandEligibilityCode =
+  | 'AVAILABLE'
+  | 'LIMITED_BANDWIDTH'
+  | 'OUTSIDE_EFFECTIVE_PASSBAND'
+  | 'INSUFFICIENT_VALID_WINDOWS'
+  | 'NYQUIST_LIMIT';
+
+export interface BandEligibility {
+  band: string;
+  code: BandEligibilityCode;
+  requested_range_hz: [number, number];
+  validated_range_hz?: [number, number] | null;
+  passband_hz: [number, number];
+  usable_windows: number;
+  reason?: string | null;
+  suggested_actions?: Array<'use_limited_gamma' | 'reprocess_gamma' | 'inspect_spectrum' | 'select_longer_interval'>;
+}
+
 export type Preview = {
   png: string | null;
   rows: Power[];
@@ -128,6 +146,7 @@ export type Preview = {
   electrodes?: ElectrodePoint[];
   panels?: PreviewPanel[];
   channel_spectra?: ChannelSpectra | null;
+  band_eligibility?: Record<string, BandEligibility> | null;
 };
 
 export type PersistedMontageConfig = {
@@ -144,6 +163,21 @@ export const DEFAULT_BANDS: Record<string, number[]> = {
   Alpha: [8, 13],
   Beta: [13, 30],
   Gamma: [30, 45],
+};
+
+export const LIMITED_GAMMA_PRESET: Record<string, number[]> = {
+  Delta: [1, 4],
+  Theta: [4, 8],
+  Alpha: [8, 13],
+  Beta: [13, 30],
+  'Limited Gamma': [30, 40],
+};
+
+export const FOUR_BAND_PRESET: Record<string, number[]> = {
+  Delta: [1, 4],
+  Theta: [4, 8],
+  Alpha: [8, 13],
+  Beta: [13, 30],
 };
 
 export const EEG32_PRESET: Record<string, number[]> = {

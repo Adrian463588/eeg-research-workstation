@@ -158,9 +158,18 @@ def preprocess_recording(
     save_cleaned: bool = False,
 ) -> dict[str, Any]:
     """Run deterministic reversible EEG preprocessing and output [epochs, ch, samples]."""
+    preset = (config or {}).get("filter_preset") or (config or {}).get("preset")
+    default_l = 1.0
+    default_h = 40.0
+    if preset in {"gamma_45", "gamma_compatible", "gamma"}:
+        default_l, default_h = 1.0, 45.0
+    elif preset in {"broadband_50", "broadband"}:
+        default_l, default_h = 0.5, 50.0
+
     cfg = {
-        "l_freq": 1.0,
-        "h_freq": 40.0,
+        "l_freq": default_l,
+        "h_freq": default_h,
+        "filter_preset": preset or "standard_40",
         "bandpass_enabled": True,
         "notch_hz": 50.0,
         "notch_enabled": True,

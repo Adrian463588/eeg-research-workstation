@@ -397,6 +397,7 @@ export function PreprocessingScreen(props: {
 }) {
   const { pushToast } = useToast();
   const [preset, setPreset] = useState('Auto-Clean Research Default');
+  const [filterPreset, setFilterPreset] = useState<'standard_40' | 'gamma_45' | 'broadband_50'>('standard_40');
   const [starting, setStarting] = useState(false);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [jobStatus, setJobStatus] = useState<OperationStatus>('IDLE');
@@ -449,9 +450,13 @@ export function PreprocessingScreen(props: {
       indeterminate: true,
     });
 
+    const lFreq = filterPreset === 'broadband_50' ? 0.5 : 1.0;
+    const hFreq = filterPreset === 'gamma_45' ? 45.0 : filterPreset === 'broadband_50' ? 50.0 : 40.0;
+
     const config = {
-      l_freq: 1.0,
-      h_freq: 40.0,
+      l_freq: lFreq,
+      h_freq: hFreq,
+      filter_preset: filterPreset,
       bandpass_enabled: stepOn('bandpass'),
       notch_hz: 50.0,
       notch_enabled: stepOn('notch'),
@@ -679,6 +684,30 @@ export function PreprocessingScreen(props: {
             } disabled:cursor-not-allowed disabled:opacity-50`}
           >
             {p}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#30333C] bg-[#17191E] p-2.5 text-[12px]">
+        <span className="font-medium text-[#F5F5F6]">Filter Bandwidth:</span>
+        {[
+          { id: 'standard_40', label: 'Standard (1.0–40.0 Hz)' },
+          { id: 'gamma_45', label: 'Gamma-Compatible (1.0–45.0 Hz)' },
+          { id: 'broadband_50', label: 'Broadband (0.5–50.0 Hz)' },
+        ].map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            disabled={running}
+            aria-pressed={filterPreset === f.id}
+            onClick={() => setFilterPreset(f.id as 'standard_40' | 'gamma_45' | 'broadband_50')}
+            className={`ws-btn min-h-8 rounded-md border px-2.5 font-medium ${
+              filterPreset === f.id
+                ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
+                : 'border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:border-[#434754] hover:text-[#F5F5F6]'
+            } disabled:cursor-not-allowed disabled:opacity-50`}
+          >
+            {f.label}
           </button>
         ))}
       </div>

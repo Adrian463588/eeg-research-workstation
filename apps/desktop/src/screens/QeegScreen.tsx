@@ -8,6 +8,8 @@ import {
   CONTROL_CLS,
   DEFAULT_BANDS,
   EEG32_PRESET,
+  FOUR_BAND_PRESET,
+  LIMITED_GAMMA_PRESET,
   PERSISTED_MONTAGE_PREFIX,
   PRIMARY_CLS,
   SAVED_QEEG_RUN_KEY,
@@ -126,7 +128,7 @@ export function QeegScreen({
   const [overlap, setOverlap] = useState(50);
   const [fft, setFft] = useState(1);
   const [reference, setReference] = useState([1, 45]);
-  const [preset, setPreset] = useState<'research' | 'eeg32'>('research');
+  const [preset, setPreset] = useState<'research' | 'limited_gamma' | 'four_band' | 'eeg32'>('research');
   const [bands, setBands] = useState<Record<string, number[]>>(DEFAULT_BANDS);
   const [labels, setLabels] = useState(false);
   const [contours, setContours] = useState(0);
@@ -280,14 +282,18 @@ export function QeegScreen({
     }
   }
 
-  function settings(logOverride?: boolean) {
+  function settings(
+    logOverride?: boolean,
+    bandsOverride?: Record<string, number[]>,
+    referenceOverride?: [number, number],
+  ) {
     const useLog = logOverride ?? showLog;
     return {
       window_s: windowS,
       overlap: overlap / 100,
       fft_multiplier: fft,
-      reference_hz: reference,
-      bands,
+      reference_hz: referenceOverride ?? reference,
+      bands: bandsOverride ?? bands,
       montage: buildMontagePayload({ standard, reviewer, aliases, useProposals, allowSubset }),
       labels,
       contours,
@@ -488,7 +494,15 @@ export function QeegScreen({
     source && toAnalyze.length && (!pair || (selections.length === 2 && pairReviewer.trim())),
   );
 
-  function run(resume?: string, overrides?: { logPower?: boolean; nextMetric?: PowerMetric }) {
+  function run(
+    resume?: string,
+    overrides?: {
+      logPower?: boolean;
+      nextMetric?: PowerMetric;
+      bands?: Record<string, number[]>;
+      reference?: [number, number];
+    },
+  ) {
     if ((timeStart.trim() || timeEnd.trim()) && !customTimeRange) {
       setNotice('Enter a valid start and end time (in seconds) within the recording.');
       return;
@@ -503,7 +517,7 @@ export function QeegScreen({
     let nextSettings: Record<string, unknown> | undefined;
     if (!resume) {
       try {
-        nextSettings = settings(effectiveLog);
+        nextSettings = settings(effectiveLog, overrides?.bands, overrides?.reference);
       } catch (error) {
         setNotice(errorText(error));
         if (missingReviewer) focusReviewer();
@@ -1051,13 +1065,26 @@ export function QeegScreen({
                     className={CONTROL_CLS}
                     value={preset}
                     onChange={(event) => {
-                      const next = event.target.value === 'eeg32' ? 'eeg32' : 'research';
+                      const next = event.target.value as 'research' | 'limited_gamma' | 'four_band' | 'eeg32';
                       setPreset(next);
-                      setBands(next === 'eeg32' ? EEG32_PRESET : DEFAULT_BANDS);
-                      setReference(next === 'eeg32' ? [0.8, 30] : [1, 45]);
+                      if (next === 'eeg32') {
+                        setBands(EEG32_PRESET);
+                        setReference([0.8, 30]);
+                      } else if (next === 'limited_gamma') {
+                        setBands(LIMITED_GAMMA_PRESET);
+                        setReference([1, 40]);
+                      } else if (next === 'four_band') {
+                        setBands(FOUR_BAND_PRESET);
+                        setReference([1, 30]);
+                      } else {
+                        setBands(DEFAULT_BANDS);
+                        setReference([1, 45]);
+                      }
                     }}
                   >
-                    <option value="research">Research 5-band (Delta–Gamma)</option>
+                    <option value="research">Research 5-band (Standard Gamma 30–45 Hz)</option>
+                    <option value="limited_gamma">Research 5-band (Limited Gamma 30–40 Hz)</option>
+                    <option value="four_band">Research 4-band (Delta–Beta 1–30 Hz)</option>
                     <option value="eeg32">EEG32 6-band (Delta, Theta, Alpha1/2, Beta1/2)</option>
                   </select>
                 </label>
@@ -1336,6 +1363,20 @@ export function QeegScreen({
               hasLogPower={preview.rows.some((r) => r.log_power_db != null)}
               onRequestLogPower={() => run(undefined, { logPower: true, nextMetric: 'log_power_db' })}
               onNotice={setNotice}
+              onSelectLimitedGamma={() => {
+                setPreset('limited_gamma');
+                setBands(LIMITED_GAMMA_PRESET);
+                setReference([1, 40]);
+                void run(undefined, {
+                  bands: LIMITED_GAMMA_PRESET,
+                  reference: [1, 40],
+                });
+              }}
+              onReprocessGamma={() => {
+                setNotice(
+                  'To enable full 30–45 Hz Gamma: Navigate to Preprocessing, select Gamma-Compatible (1–45 Hz) filter preset, and reprocess this recording.',
+                );
+              }}
             />
           )}
 

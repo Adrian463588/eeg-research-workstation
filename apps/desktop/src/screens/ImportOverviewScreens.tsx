@@ -13,7 +13,6 @@ import {
 import { ConfirmationDialog } from '../components/WorkstationModals';
 import { EmptyState, MetricCard, PanelCard, QCNotice, SessionHeader, SignalWaveformSvg } from '../components/WorkstationPrimitives';
 import {
-  generateSampleFile,
   hasTauriEventPlugin,
   importRecording,
   isTauriRuntime,
@@ -119,7 +118,6 @@ export function ImportScreen(props: {
   const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [probing, setProbing] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [generatingKind, setGeneratingKind] = useState<'edf' | 'csv' | 'unknown_dat' | null>(null);
   const [importError, setImportError] = useState('');
   const [partialReview, setPartialReview] = useState(false);
   const [partialReviewer, setPartialReviewer] = useState('');
@@ -238,33 +236,13 @@ export function ImportScreen(props: {
     }
   }
 
-  async function handleGenerateDemoSample(kind: 'edf' | 'csv' | 'unknown_dat') {
-    if (inFlightRef.current || probing || importing) return;
-    setImportError('');
-    setGeneratingKind(kind);
-    try {
-      const res = await generateSampleFile(kind);
-      setSourcePath(res.path);
-      await inspectLocalPath(res.path);
-      pushToast({
-        tone: 'info',
-        title: `Sample ${kind.toUpperCase()} generated`,
-        detail: fileNameFromPath(res.path),
-      });
-    } catch (err) {
-      setImportError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setGeneratingKind(null);
-    }
-  }
-
   const isTabular = Boolean(probe?.requires_mapping);
   const sfreqNum = Number(csvDraft.sfreqHz);
   const sfreqInvalid = isTabular && (!csvDraft.sfreqHz.trim() || !Number.isFinite(sfreqNum) || sfreqNum <= 0);
   const unitInvalid = isTabular && csvDraft.unit === '';
   const channelsInvalid = isTabular && csvDraft.channelColumns.length === 0;
   const csvValid = !isTabular || (!sfreqInvalid && !unitInvalid && !channelsInvalid);
-  const busy = probing || importing || partialSaving || Boolean(generatingKind);
+  const busy = probing || importing || partialSaving;
   const isBlocked = !probe?.supported || !csvValid || busy;
 
   const integrity = probe?.source_integrity;
@@ -390,26 +368,6 @@ export function ImportScreen(props: {
                 ? { label: 'Probe Verified · Ready to Import', tone: 'success' }
                 : { label: 'Immutable Raw Policy ON', tone: 'neutral' }
         }
-        secondaryActions={[
-          {
-            label: generatingKind === 'edf' ? 'Generating .edf...' : 'Generate Synthetic Sample (.edf)',
-            onClick: () => { void handleGenerateDemoSample('edf'); },
-            disabled: busy,
-            loading: generatingKind === 'edf',
-          },
-          {
-            label: generatingKind === 'csv' ? 'Generating .csv...' : 'Generate Synthetic Sample (.csv)',
-            onClick: () => { void handleGenerateDemoSample('csv'); },
-            disabled: busy,
-            loading: generatingKind === 'csv',
-          },
-          {
-            label: generatingKind === 'unknown_dat' ? 'Generating .dat...' : 'Test Unknown .dat Binary',
-            onClick: () => { void handleGenerateDemoSample('unknown_dat'); },
-            disabled: busy,
-            loading: generatingKind === 'unknown_dat',
-          },
-        ]}
         primaryAction={{
           label: importing ? 'Importing...' : 'Validate & Import',
           onClick: () => { void handleValidateAndImport(); },
@@ -446,12 +404,21 @@ export function ImportScreen(props: {
           onAction={probe?.supported ? () => { void handleValidateAndImport(); } : undefined}
         />
       )}
-      {headerMismatch && (
+      {headerMismatch ? (
         <QCNotice
           tone="warning"
-          title="EDF/BDF Header Record Count Notice (Non-Blocking)"
-          detail={`Header declares ${integrity?.declared_records ?? '?'} data records (${integrity?.declared_duration_s ?? '?'} s), while payload contains ${integrity?.records ?? '?'} complete records (${integrity?.validated_duration_s ?? '?'} s) and 0 trailing bytes. Click Validate & Import to process all verified complete records without modifying the original file.`}
+          title="Recording duration mismatch"
+          detail={`${integrity?.validated_duration_s ?? '?'} seconds are available from the ${integrity?.declared_duration_s ?? '?'} seconds declared in the file header. Review the incomplete recording before importing.`}
         />
+      ) : (
+        probe?.parser_warnings?.map((warning) => (
+          <QCNotice
+            key={warning}
+            tone="warning"
+            title="Recording Header Notice"
+            detail={warning}
+          />
+        ))
       )}
       {probeError && <QCNotice tone="error" title={probeError.title} detail={probeError.detail} />}
       {integrity && probe && <section className="rounded-xl border border-[#30333C] bg-[#17191E] p-4" aria-label="Recording integrity">
@@ -487,19 +454,11 @@ export function ImportScreen(props: {
           <ActionButton onClick={() => void openLocalFolder(partialFolder).catch((err) => setImportError(String(err)))}>Open partial export</ActionButton>
         </div>}
       </section>}
-      {probe?.parser_warnings?.map((warning) => (
-        <QCNotice
-          key={warning}
-          tone="warning"
-          title="Recording Header Notice"
-          detail={warning}
-        />
-      ))}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="space-y-4 lg:col-span-7">
           <PanelCard
-            title="Raw File Staging & Checksum Verification"
+            title="Recording Details & Source Verification"
             subtitle="Files are probed locally without modification; validated copies are locked in data/raw/ read-only."
             rightSlot={
               <InfoTooltip
@@ -671,16 +630,19 @@ export function ImportScreen(props: {
             </label>
           </PanelCard>
 
-          <PanelCard title="Format Capability Registry" subtitle="Clean adapter routing without silent header guessing">
-            <div className="grid grid-cols-2 gap-2 text-[12px] sm:grid-cols-3">
+          <details className="rounded-xl border border-[#30333C] bg-[#17191E] p-3 text-[12px]">
+            <summary className="min-h-9 cursor-pointer py-1 font-medium text-[#A5A8B1] hover:text-[#F5F5F6] focus-visible:outline-[#F25F63]">
+              Supported Formats & Adapter Capability Registry (6 formats)
+            </summary>
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
               {['EDF / EDF+', 'BDF (BioSemi)', 'BrainVision (.vhdr)', 'EEGLAB (.set)', 'MNE FIF (.fif)', 'Mapped CSV / XLSX'].map((fmt) => (
-                <div key={fmt} className="flex items-center gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2">
+                <div key={fmt} className="flex items-center gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2 text-[#A5A8B1]">
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#45B692]" aria-hidden="true" />
                   <span>{fmt}</span>
                 </div>
               ))}
             </div>
-          </PanelCard>
+          </details>
         </div>
 
         <div className="lg:col-span-5">

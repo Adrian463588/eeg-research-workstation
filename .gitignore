@@ -82,5 +82,12 @@ coverage/
 /docs/sprint05/a1-eeg32-audit.md
 /docs/sprint05/evidence/
 .playwright-mcp/
+/TM EEG/
+/TM EEG*
+test-results/
+**/test-results/
+PRD_*.md
+PANDUAN_*.md
+PROMPT_*.md
 .DS_Store
 Thumbs.db

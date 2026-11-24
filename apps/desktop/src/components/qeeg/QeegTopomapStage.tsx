@@ -182,6 +182,8 @@ type StageProps = {
   hasLogPower: boolean;
   onRequestLogPower: () => void;
   onNotice: (msg: string) => void;
+  onSelectLimitedGamma?: () => void;
+  onReprocessGamma?: () => void;
 };
 
 export function QeegTopomapStage({
@@ -202,6 +204,8 @@ export function QeegTopomapStage({
   hasLogPower,
   onRequestLogPower,
   onNotice,
+  onSelectLimitedGamma,
+  onReprocessGamma,
 }: StageProps) {
   const [selectedBandFilter, setSelectedBandFilter] = useState<string>('ALL');
   const [tableBand, setTableBand] = useState<string>('Alpha');
@@ -460,20 +464,81 @@ export function QeegTopomapStage({
                     (p) => p.role === role && p.band === bandName && p.metric === activeMetric,
                   );
                   if (!panel || !panel.png) {
+                    const eligibility = preview.band_eligibility?.[bandName];
+                    const isLimited =
+                      eligibility?.code === 'LIMITED_BANDWIDTH' ||
+                      (bandName.toLowerCase().includes('gamma') &&
+                        preview.montage_summary?.passband_hz?.[1] === 40);
                     return (
                       <article
                         key={`${role}-${bandName}`}
-                        className="grid content-center justify-items-center gap-2 rounded-xl border border-[#30333C] bg-[#111216] p-4 text-center"
+                        className="flex flex-col justify-between gap-3 rounded-xl border border-[#30333C] bg-[#111216] p-4 text-center"
                       >
-                        <h4 className="text-xs font-semibold text-[#F5F5F6]">
-                          {bandName} {bounds ? `· ${bounds[0]}–${bounds[1]} Hz` : ''}
-                        </h4>
-                        <span className="rounded border border-[#E0AF5A]/45 bg-[#2E2618] px-2 py-0.5 text-[11px] font-semibold text-[#E0AF5A]">
-                          Unavailable
-                        </span>
-                        <p className="text-xs text-[#A5A8B1]">
-                          Exceeds cleaned passband ({preview.montage_summary?.passband_hz?.join('–') ?? '—'} Hz) or insufficient valid Welch windows.
-                        </p>
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <strong className="text-[#F5F5F6]">{bandName}</strong>
+                            <span className="font-mono text-[#A5A8B1]">
+                              {bounds ? `${bounds[0]}–${bounds[1]} Hz` : ''}
+                            </span>
+                          </div>
+                          <span className="inline-block rounded border border-[#E0AF5A]/45 bg-[#2E2618] px-2 py-0.5 text-[11px] font-semibold text-[#E0AF5A]">
+                            {isLimited ? 'Limited by recording bandwidth' : 'Unavailable'}
+                          </span>
+                          <p className="text-xs text-[#A5A8B1]">
+                            {eligibility?.reason ??
+                              `Exceeds cleaned passband (${preview.montage_summary?.passband_hz?.join('–') ?? '—'} Hz) or insufficient valid Welch windows.`}
+                          </p>
+                          {isLimited && (
+                            <div className="rounded-lg border border-[#30333C] bg-[#17191E] p-2 text-left text-[11px] text-[#A5A8B1]">
+                              <div>
+                                <span className="text-[#8E939E]">Requested:</span>{' '}
+                                {bounds ? `${bounds[0]}–${bounds[1]} Hz` : '30–45 Hz'}
+                              </div>
+                              <div>
+                                <span className="text-[#8E939E]">Validated range:</span>{' '}
+                                {eligibility?.validated_range_hz
+                                  ? `${eligibility.validated_range_hz[0]}–${eligibility.validated_range_hz[1]} Hz`
+                                  : '30.0–40.0 Hz'}
+                              </div>
+                              <div>
+                                <span className="text-[#8E939E]">Passband ceiling:</span>{' '}
+                                {preview.montage_summary?.passband_hz?.[1] ?? 40} Hz
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {isLimited && (
+                          <div className="grid gap-1.5 pt-1">
+                            {onSelectLimitedGamma && (
+                              <button
+                                type="button"
+                                onClick={onSelectLimitedGamma}
+                                className="ws-btn min-h-9 w-full rounded-md border border-[#E5484D] bg-[#302024] px-2.5 py-1 text-xs font-semibold text-[#F5F5F6] hover:bg-[#3d272d] active:bg-[#482b33]"
+                              >
+                                Use Limited Gamma (30–40 Hz)
+                              </button>
+                            )}
+                            {onReprocessGamma && (
+                              <button
+                                type="button"
+                                onClick={onReprocessGamma}
+                                className="ws-btn min-h-9 w-full rounded-md border border-[#434754] bg-[#202229] px-2.5 py-1 text-xs text-[#A5A8B1] hover:text-[#F5F5F6]"
+                              >
+                                Reprocess for Gamma (1–45 Hz)
+                              </button>
+                            )}
+                            {preview.channel_spectra && (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedChannel(electrodes[0]?.channel ?? 'Fp1-A1')}
+                                className="ws-btn min-h-9 w-full rounded-md border border-[#30333C] bg-[#17191E] px-2.5 py-1 text-xs text-[#A5A8B1] hover:text-[#F5F5F6]"
+                              >
+                                Inspect Spectrum (Welch PSD)
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </article>
                     );
                   }
