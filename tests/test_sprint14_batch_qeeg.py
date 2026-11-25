@@ -1,9 +1,8 @@
 import json
 from pathlib import Path
-import numpy as np
+
 import pandas as pd
-import pytest
-from eeg_worker.qeeg import execute, _execute
+from eeg_worker.qeeg import _execute
 
 
 def test_batch_qeeg_execution_and_resilience(tmp_path):

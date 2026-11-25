@@ -1,14 +1,11 @@
-import numpy as np
 import mne
-import pytest
-from eeg_worker.qeeg_spectral import (
-    reviewed_montage,
-    estimate,
-    EEG32_BANDS,
-    BANDS,
-)
-from eeg_worker.qeeg_figures import assess_spatial_mode, _scalp_image
+import numpy as np
 from eeg_worker.qeeg import analyze
+from eeg_worker.qeeg_figures import assess_spatial_mode
+from eeg_worker.qeeg_spectral import (
+    BANDS,
+    reviewed_montage,
+)
 
 
 def create_mock_eeg():
@@ -65,7 +62,7 @@ def test_assess_spatial_mode():
 
 
 def test_reviewed_montage_sparse_selection():
-    raw, manifest, ch_names = create_mock_eeg()
+    raw, _manifest, _ch_names = create_mock_eeg()
     # 3 channels: F7, F3, F4
     sparse = ["F7", "F3", "F4"]
     cand, review = reviewed_montage(
@@ -80,7 +77,7 @@ def test_reviewed_montage_sparse_selection():
 
 
 def test_reviewed_montage_regional_selection():
-    raw, manifest, ch_names = create_mock_eeg()
+    raw, _manifest, _ch_names = create_mock_eeg()
     # Frontal region: Fp1, Fp2, F7, F3, Fz, F4, F8
     frontal = ["Fp1", "Fp2", "F7", "F3", "Fz", "F4", "F8"]
     cand, review = reviewed_montage(
@@ -96,7 +93,7 @@ def test_reviewed_montage_regional_selection():
 
 def test_numerical_invariance_on_channel_selection():
     """Filtering channels must not alter the Welch PSD or power of retained channels."""
-    raw, manifest, ch_names = create_mock_eeg()
+    raw, manifest, _ch_names = create_mock_eeg()
     record = {
         "recording_id": "rec-001",
         "participant_id": "sub-001",

@@ -1,6 +1,5 @@
 """Scientific tests for Gamma band eligibility, Limited Gamma (30-40 Hz), and Gamma reprocessing."""
 import numpy as np
-import pytest
 from eeg_worker.qeeg_spectral import (
     BANDS,
     LIMITED_GAMMA_BANDS,
@@ -100,11 +99,12 @@ def test_limited_gamma_and_reprocessed_gamma_power_integration():
 
 
 def test_preprocessing_gamma_presets():
-    from eeg_worker.preprocess import preprocess_recording
     # Verify that filter_preset='gamma_45' sets h_freq to 45.0
     import tempfile
     from pathlib import Path
+
     import mne
+    from eeg_worker.preprocess import preprocess_recording
 
     # Create synthetic raw FIF
     info = mne.create_info(ch_names=["EEG 001", "EEG 002"], sfreq=200.0, ch_types="eeg")

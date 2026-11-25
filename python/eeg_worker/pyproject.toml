@@ -31,5 +31,13 @@ dev = [
     "ruff>=0.15",
 ]
 
+[tool.ruff.lint]
+ignore = [
+    "E501",
+    "BLE001",
+    "S110",
+    "RUF046",
+]
+
 [tool.uv]
 package = false

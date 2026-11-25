@@ -380,7 +380,7 @@ def run_batch(request: dict, progress_cb=None) -> dict:
                                "error_code": exc.code, "source_integrity": exc.integrity,
                                "integrity_status": (exc.integrity or {}).get("status"),
                                "incomplete_source": False}
-                except Exception as exc:  # noqa: BLE001 - isolate a recording failure from the other acquisitions
+                except Exception as exc:
                     outcome = {**info, "status": "FAILED", "detail": str(exc), "incomplete_source": False}
             status(rec, outcome["status"], outcome.get("detail", ""))
             outcomes.append(outcome)

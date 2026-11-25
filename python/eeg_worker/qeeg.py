@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import base64
 import re
+import shutil
 from bisect import bisect_right
 from contextlib import ExitStack, contextmanager
 from functools import lru_cache
 from importlib.metadata import version
 from pathlib import Path
-import shutil
 from tempfile import TemporaryDirectory
 
 import mne
@@ -912,9 +912,9 @@ def planned(request, records):
 def generate_batch_report_pdf(pdf_path, study_name, req_stored, summary_df, output_dir, exported_items):
     import matplotlib
     matplotlib.use("Agg")
+    import matplotlib.image as mpimg
     import matplotlib.pyplot as plt
     from matplotlib.backends.backend_pdf import PdfPages
-    import matplotlib.image as mpimg
 
     with PdfPages(pdf_path) as pdf:
         # Page 1: Cover & Summary
