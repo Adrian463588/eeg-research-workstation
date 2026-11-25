@@ -16,6 +16,7 @@ from scipy.signal import welch
 from sklearn.exceptions import ConvergenceWarning
 
 from .constants import PIPELINE_VERSION
+from .importer import compute_sha256, reject_partial_export
 from .viewer import _decimate_traces
 
 
@@ -157,9 +158,18 @@ def preprocess_recording(
     save_cleaned: bool = False,
 ) -> dict[str, Any]:
     """Run deterministic reversible EEG preprocessing and output [epochs, ch, samples]."""
+    preset = (config or {}).get("filter_preset") or (config or {}).get("preset")
+    default_l = 1.0
+    default_h = 40.0
+    if preset in {"gamma_45", "gamma_compatible", "gamma"}:
+        default_l, default_h = 1.0, 45.0
+    elif preset in {"broadband_50", "broadband"}:
+        default_l, default_h = 0.5, 50.0
+
     cfg = {
-        "l_freq": 1.0,
-        "h_freq": 40.0,
+        "l_freq": default_l,
+        "h_freq": default_h,
+        "filter_preset": preset or "standard_40",
         "bandpass_enabled": True,
         "notch_hz": 50.0,
         "notch_enabled": True,
@@ -182,8 +192,10 @@ def preprocess_recording(
             progress_cb({"event": "progress", "step": step, "completed": step, "total": 7, "stage": stage, "message": message})
 
     out_dir = Path(output_dir)
+    raw = mne.io.read_raw_fif(Path(canonical_raw_path), preload=False, verbose=False)
+    reject_partial_export(raw)
+    raw.load_data(verbose=False)
     out_dir.mkdir(parents=True, exist_ok=True)
-    raw = mne.io.read_raw_fif(Path(canonical_raw_path), preload=True, verbose=False)
     if raw.n_times < 16 or len(raw.ch_names) == 0:
         raise ValueError("Recording contains insufficient samples or zero EEG channels.")
 
@@ -345,7 +357,9 @@ def preprocess_recording(
         "ica_excluded_components": ica_excluded_components,
     }
     if save_cleaned:
-        raw.save(out_dir / "cleaned_raw.fif", verbose=False)
+        cleaned_path = out_dir / "cleaned_raw.fif"
+        raw.save(cleaned_path, verbose=False)
+        manifest["cleaned_sha256"] = compute_sha256(cleaned_path)
         manifest["cleaned_qc"] = _scan_channel_qc(raw, float(cfg["clip_uv"]), float(cfg["flatline_uv"]),
                                                   use_qc=bool(cfg["use_qc"]))
         candidates = mne.make_fixed_length_events(raw, duration=duration_s, overlap=overlap_s)[:, 0] - raw.first_samp

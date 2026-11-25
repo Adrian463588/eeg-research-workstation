@@ -7,6 +7,7 @@ export type RouteId =
   | 'features'
   | 'statistics'
   | 'research'
+  | 'qeeg'
   | 'datasets'
   | 'models'
   | 'results'
@@ -78,6 +79,20 @@ export interface ProbeResult {
   remediation?: string;
   recording_files?: Array<{ path: string; relative_entry: string; format: string }>;
   parser_warnings?: string[];
+  source_integrity?: {
+    status: 'VALID' | 'HEADER_COUNT_MISMATCH' | 'RECOVERABLE_PARTIAL' | 'CORRUPT_UNSUPPORTED';
+    declared_duration_s?: number | null;
+    available_duration_s?: number;
+    validated_duration_s?: number | null;
+    missing_interval_s?: [number, number];
+    declared_records?: number;
+    records?: number;
+    trailing_bytes?: number;
+    incomplete?: boolean;
+    header_count_mismatch?: boolean;
+    approved_partial?: boolean;
+    reviewer?: string;
+  } | null;
 }
 
 export interface PreprocessingOutcome {

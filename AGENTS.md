@@ -87,13 +87,21 @@ EEG-Research-Workstation/
 ├── crates/                   # Reserved Rust workspace
 ├── python/eeg_worker/        # Reserved scientific sidecar
 ├── tests/
-└── data/                     # Sensitive EEG recordings: never commit
+├── data/                     # Sensitive EEG recordings: never commit
+└── target/                   # All Rust/Tauri build & release outputs: never commit; ordered NN_YYYYMMDD_vX.Y.Z_<milestone>/ + active debug/release
 ```
 
 - Create absent folders non-destructively. Never delete or overwrite an existing folder or `.git` without asking.
 - Main project `.gitignore` must exclude `/reference/`, `/data/`, patient recordings, model weights, secrets, `.venv`, `node_modules`, `target`, generated binaries and caches. Track `reference/MANIFEST.md` separately by using `!/reference/` and `/reference/*` with `!/reference/MANIFEST.md`, or keep the manifest under `docs/setup/`.
 - Each reference clone has its own Git history. **Do not** `git add` nested repos to the application repo, create submodules inadvertently, merge unrelated Git histories or alter upstream source for convenience.
 - Record exact upstream URL, clone date, default branch, commit SHA, license/SPDX, source trust, use case and review status. Pin the recorded SHA for reproducibility; do not auto-pull future changes.
+
+### Build & release output policy (mandatory `target/` layout)
+
+- **Never create sibling build or verification worktree directories outside `D:\SEMESTER13\EEGPROJECT`** (for example, `..\EEGPROJECT-*`). All Cargo, Tauri, NSIS, portable ZIP, and release verification build outputs **MUST** live inside `D:\SEMESTER13\EEGPROJECT\target\`.
+- Preserve Cargo's active default build directories (`target/debug/`, `target/release/`, `target/tmp/`). Keep `target/release/bundle/` clean so it contains **only** the active latest release artifacts matching `SHA256SUMS.txt`.
+- Archive every milestone/verification snapshot sequentially from oldest to newest using the strict naming convention `target/<NN>_<YYYYMMDD>_v<X.Y.Z>_<milestone>/` (next slot after `19_20261123_v0.8.0_sprint12-verified` is `20_...`) so lexicographical directory sorting matches chronological build history.
+- Always invoke `scripts/package-windows.ps1` using default `-TargetDir target` or a child path strictly inside `D:\SEMESTER13\EEGPROJECT\target\` (enforced by path-boundary check in the script).
 
 ## 4. Reference acquisition — exactly 15 candidates
 

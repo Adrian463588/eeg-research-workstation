@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EDF/BDF source_integrity",
+  "type": "object",
+  "required": ["status"],
+  "properties": {
+    "status": { "enum": ["VALID", "HEADER_COUNT_MISMATCH", "RECOVERABLE_PARTIAL", "CORRUPT_UNSUPPORTED"] },
+    "format": { "enum": ["edf", "bdf"] },
+    "header_bytes": { "type": "integer", "minimum": 512 },
+    "record_bytes": { "type": "integer", "minimum": 2 },
+    "declared_records": { "type": "integer", "minimum": -1 },
+    "records": { "type": "integer", "minimum": 0 },
+    "trailing_bytes": { "type": "integer", "minimum": 0 },
+    "payload_bytes": { "type": "integer", "minimum": 0 },
+    "expected_payload_bytes": { "type": ["integer", "null"], "minimum": 0 },
+    "record_duration_s": { "type": "number", "exclusiveMinimum": 0 },
+    "sample_rates_hz": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 }, "minItems": 1 },
+    "declared_duration_s": { "type": ["number", "null"], "minimum": 0 },
+    "available_duration_s": { "type": "number", "minimum": 0 },
+    "validated_duration_s": { "type": ["number", "null"], "minimum": 0 },
+    "missing_interval_s": { "type": "array", "items": { "type": "number", "minimum": 0 }, "minItems": 2, "maxItems": 2 },
+    "continuous": { "type": "boolean" },
+    "has_annotations": { "type": "boolean" },
+    "incomplete": { "type": "boolean" },
+    "header_count_mismatch": { "type": "boolean" },
+    "approved_partial": { "type": "boolean" },
+    "reviewer": { "type": ["string", "null"] },
+    "reason": { "type": ["string", "null"] }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "const": "VALID" } } },
+      "then": { "required": ["format", "declared_records", "records", "validated_duration_s"], "properties": { "validated_duration_s": { "type": "number" } } }
+    },
+    {
+      "if": { "properties": { "status": { "enum": ["HEADER_COUNT_MISMATCH", "RECOVERABLE_PARTIAL"] } } },
+      "then": { "required": ["format", "declared_duration_s", "validated_duration_s", "missing_interval_s"], "properties": { "declared_duration_s": { "type": "number" }, "validated_duration_s": { "type": "number" } } }
+    }
+  ]
+}

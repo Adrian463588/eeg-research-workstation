@@ -90,12 +90,20 @@ def build_parser() -> argparse.ArgumentParser:
     batch_run.add_argument("--request", required=True)
     research = sub.add_parser("research-command")
     research.add_argument("--request", required=True)
+    qeeg = sub.add_parser("qeeg")
+    qeeg.add_argument("--request", required=True)
 
     p_health = sub.add_parser("health")
     p_health.add_argument("--fast", action="store_true")
 
     p_probe = sub.add_parser("probe")
     p_probe.add_argument("--path", required=True)
+
+    partial = sub.add_parser("save-partial-recording")
+    partial.add_argument("--source", required=True)
+    partial.add_argument("--workspace", required=True)
+    partial.add_argument("--expected-sha256", required=True)
+    partial.add_argument("--reviewer", required=True)
 
     p_imp = sub.add_parser("import-recording")
     p_imp.add_argument("--source", required=True)
@@ -105,6 +113,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_imp.add_argument("--protocol-name", default="resting_or_stress")
     p_imp.add_argument("--recording-id", default=None)
     p_imp.add_argument("--mapping-json", default=None)
+    p_imp.add_argument("--allow-partial", action="store_true")
+    p_imp.add_argument("--partial-reviewer", default="")
+    p_imp.add_argument("--expected-sha256", default="")
 
     p_win = sub.add_parser("window")
     p_win.add_argument("--fif", required=True)
@@ -123,6 +134,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_prep.add_argument("--output-dir", required=True)
     p_prep.add_argument("--recording-id", required=True)
     p_prep.add_argument("--config-json", default="{}")
+    p_prep.add_argument("--save-cleaned", action="store_true")
 
     p_feat = sub.add_parser("extract-features")
     p_feat.add_argument("--epochs-fif", required=True)
@@ -228,12 +240,25 @@ def main(argv: list[str] | None = None) -> int:
 
             request = json.loads(Path(args.request).read_text(encoding="utf-8-sig"))
             return _emit_ok(execute(request, lambda event: _emit_progress({"event": "progress", **event})))
+        if args.command == "qeeg":
+            from .qeeg import execute
+
+            try:
+                return _emit_ok(execute(json.loads(Path(args.request).read_text(encoding="utf-8")),
+                                        lambda event: _emit_progress({"event": "progress", **event})))
+            except TypeError as exc:
+                return _emit_error("QEEG_INVALID_REQUEST", str(exc))
         if args.command == "health":
             return _emit_ok(collect_runtime_health(fast=bool(args.fast)))
         if args.command == "probe":
             from .importer import probe_recording
 
             return _emit_ok(probe_recording(Path(args.path)))
+        if args.command == "save-partial-recording":
+            from .importer import save_partial_recording
+
+            return _emit_ok(save_partial_recording(Path(args.source), Path(args.workspace),
+                                                   args.expected_sha256, args.reviewer))
         if args.command == "import-recording":
             from .importer import import_recording
 
@@ -247,6 +272,9 @@ def main(argv: list[str] | None = None) -> int:
                 recording_id=args.recording_id,
                 consent_ref=args.consent_ref,
                 protocol_name=args.protocol_name,
+                allow_partial=bool(args.allow_partial),
+                partial_reviewer=args.partial_reviewer,
+                expected_sha256=args.expected_sha256,
             )
             _emit_progress({"event": "progress", "stage": "import", "completed": 2, "total": 2, "message": "Writing immutable canonical FIF"})
             return _emit_ok(res)
@@ -278,6 +306,7 @@ def main(argv: list[str] | None = None) -> int:
                     args.recording_id,
                     config=json.loads(args.config_json),
                     progress_cb=_emit_progress,
+                    save_cleaned=args.save_cleaned,
                 )
             )
         if args.command == "extract-features":

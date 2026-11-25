@@ -7,10 +7,16 @@ param(
 $ErrorActionPreference = "Stop"
 
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
+$ExpectedTargetBase = [System.IO.Path]::GetFullPath((Join-Path $RepoRoot "target")).TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+$RawTargetRoot = if ([System.IO.Path]::IsPathRooted($TargetDir)) { $TargetDir } else { Join-Path $RepoRoot $TargetDir }
+$TargetRoot = [System.IO.Path]::GetFullPath($RawTargetRoot).TrimEnd([System.IO.Path]::DirectorySeparatorChar, [System.IO.Path]::AltDirectorySeparatorChar)
+$TargetPrefix = $ExpectedTargetBase + [System.IO.Path]::DirectorySeparatorChar
+if (-not ($TargetRoot.Equals($ExpectedTargetBase, [System.StringComparison]::OrdinalIgnoreCase) -or $TargetRoot.StartsWith($TargetPrefix, [System.StringComparison]::OrdinalIgnoreCase))) {
+    throw "TargetDir must resolve inside $ExpectedTargetBase (never create sibling build folders outside target/)."
+}
 $TauriConfPath = Join-Path $RepoRoot "apps\desktop\src-tauri\tauri.conf.json"
 $TauriConf = Get-Content $TauriConfPath -Raw | ConvertFrom-Json
 $Version = [string]$TauriConf.version
-$TargetRoot = if ([System.IO.Path]::IsPathRooted($TargetDir)) { $TargetDir } else { Join-Path $RepoRoot $TargetDir }
 
 if (-not $SkipBuild) {
     Push-Location (Join-Path $RepoRoot "apps\desktop")

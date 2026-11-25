@@ -279,15 +279,37 @@ export function AnchoredSpotlightPopover({
 
     let cancelled = false;
     let observer: ResizeObserver | null = null;
+    let mutationObserver: MutationObserver | null = null;
+    let observedTarget: HTMLElement | null = null;
+    let observedPopover: HTMLElement | null = null;
+    let popoverRafScheduled = false;
     let rafId = 0;
+
+    function scheduleMeasure() {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => findAndMeasure(false));
+    }
 
     const findAndMeasure = (ensureVisible: boolean) => {
       if (cancelled) return;
       const el = document.querySelector<HTMLElement>(`[data-onboarding-target="${step.targetId}"]`);
       if (!el) {
+        observedTarget = null;
         setTargetRect(null);
         return;
       }
+
+      if ((el !== observedTarget || (popoverRef.current && popoverRef.current !== observedPopover)) && typeof ResizeObserver !== 'undefined') {
+        observer?.disconnect();
+        observer = new ResizeObserver(scheduleMeasure);
+        observer.observe(el);
+        observer.observe(document.body);
+        if (popoverRef.current) {
+          observer.observe(popoverRef.current);
+          observedPopover = popoverRef.current;
+        }
+      }
+      observedTarget = el;
 
       // Open collapsed <details> ancestors automatically so target is reachable
       let parentDetails = el.closest('details');
@@ -321,7 +343,8 @@ export function AnchoredSpotlightPopover({
       const vw = Math.max(window.innerWidth || 1280, 320);
       const vh = Math.max(window.innerHeight || 720, 320);
       const popW = Math.min(340, vw - 24);
-      const popH = popoverRef.current?.offsetHeight || 200;
+      const measuredPopH = popoverRef.current?.offsetHeight ?? 0;
+      const popH = measuredPopH || 280;
 
       const preferBelow = rect.bottom + 12 + popH <= vh - 12;
       const rawTop = preferBelow ? rect.bottom + 12 : rect.top - popH - 12;
@@ -330,22 +353,28 @@ export function AnchoredSpotlightPopover({
       const clampedLeft = Math.max(12, Math.min(rawLeft, vw - popW - 12));
 
       setCoords({ top: clampedTop, left: clampedLeft });
+
+      // Once the portal mounts <aside ref={popoverRef}>, measure its real offsetHeight immediately
+      if (!measuredPopH && !popoverRafScheduled) {
+        popoverRafScheduled = true;
+        scheduleMeasure();
+      }
     };
 
     findAndMeasure(true);
 
-    const scheduleMeasure = () => {
-      cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => findAndMeasure(false));
-    };
-
     window.addEventListener('resize', scheduleMeasure);
     window.addEventListener('scroll', scheduleMeasure, true);
-    const targetEl = document.querySelector<HTMLElement>(`[data-onboarding-target="${step.targetId}"]`);
-    if (targetEl && typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(scheduleMeasure);
-      observer.observe(targetEl);
-      observer.observe(document.body);
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      mutationObserver = new MutationObserver(() => {
+        const currentEl = document.querySelector<HTMLElement>(
+          `[data-onboarding-target="${step.targetId}"]`,
+        );
+        if (!observedTarget || !observedTarget.isConnected || currentEl !== observedTarget) {
+          scheduleMeasure();
+        }
+      });
+      mutationObserver.observe(document.body, { childList: true, subtree: true });
     }
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -362,6 +391,7 @@ export function AnchoredSpotlightPopover({
       window.removeEventListener('scroll', scheduleMeasure, true);
       window.removeEventListener('keydown', onKeyDown);
       observer?.disconnect();
+      mutationObserver?.disconnect();
     };
   }, [step, onDismissStep]);
 
@@ -391,7 +421,7 @@ export function AnchoredSpotlightPopover({
         }}
       >
         <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#E5484D]">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#F36C70]">
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
             <span>
               Step {step.stepNumber} of {step.totalSteps}

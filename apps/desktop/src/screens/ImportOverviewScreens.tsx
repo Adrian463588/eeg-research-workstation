@@ -13,13 +13,14 @@ import {
 import { ConfirmationDialog } from '../components/WorkstationModals';
 import { EmptyState, MetricCard, PanelCard, QCNotice, SessionHeader, SignalWaveformSvg } from '../components/WorkstationPrimitives';
 import {
-  generateSampleFile,
   hasTauriEventPlugin,
   importRecording,
   isTauriRuntime,
+  openLocalFolder,
   pickEegFile,
   probeFile,
   readSignalWindow,
+  savePartialRecording,
   stageRecordingArchive,
 } from '../lib/ipc';
 import type {
@@ -117,8 +118,12 @@ export function ImportScreen(props: {
   const [probe, setProbe] = useState<ProbeResult | null>(null);
   const [probing, setProbing] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [generatingKind, setGeneratingKind] = useState<'edf' | 'csv' | 'unknown_dat' | null>(null);
   const [importError, setImportError] = useState('');
+  const [partialReview, setPartialReview] = useState(false);
+  const [partialReviewer, setPartialReviewer] = useState('');
+  const [partialApproved, setPartialApproved] = useState(false);
+  const [partialSaving, setPartialSaving] = useState(false);
+  const [partialFolder, setPartialFolder] = useState('');
   const [readOnlyCopy, setReadOnlyCopy] = useState(true);
   const [confirmUnlockOpen, setConfirmUnlockOpen] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
@@ -151,6 +156,9 @@ export function ImportScreen(props: {
       setFolderFiles([]);
     }
     setProbe(null);
+    setPartialReview(false);
+    setPartialApproved(false);
+    setPartialFolder('');
     setShowPreview(false);
     setImportError('');
     setProbing(true);
@@ -228,39 +236,22 @@ export function ImportScreen(props: {
     }
   }
 
-  async function handleGenerateDemoSample(kind: 'edf' | 'csv' | 'unknown_dat') {
-    if (inFlightRef.current || probing || importing) return;
-    setImportError('');
-    setGeneratingKind(kind);
-    try {
-      const res = await generateSampleFile(kind);
-      setSourcePath(res.path);
-      await inspectLocalPath(res.path);
-      pushToast({
-        tone: 'info',
-        title: `Sample ${kind.toUpperCase()} generated`,
-        detail: fileNameFromPath(res.path),
-      });
-    } catch (err) {
-      setImportError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setGeneratingKind(null);
-    }
-  }
-
   const isTabular = Boolean(probe?.requires_mapping);
   const sfreqNum = Number(csvDraft.sfreqHz);
   const sfreqInvalid = isTabular && (!csvDraft.sfreqHz.trim() || !Number.isFinite(sfreqNum) || sfreqNum <= 0);
   const unitInvalid = isTabular && csvDraft.unit === '';
   const channelsInvalid = isTabular && csvDraft.channelColumns.length === 0;
   const csvValid = !isTabular || (!sfreqInvalid && !unitInvalid && !channelsInvalid);
-  const busy = probing || importing || Boolean(generatingKind);
+  const busy = probing || importing || partialSaving;
   const isBlocked = !probe?.supported || !csvValid || busy;
 
+  const integrity = probe?.source_integrity;
+  const headerMismatch = Boolean(probe?.supported && integrity?.status === 'HEADER_COUNT_MISMATCH');
+  const recoverable = integrity?.status === 'RECOVERABLE_PARTIAL' && Boolean(probe?.sha256);
   const probeError =
     probe && !probe.supported
       ? {
-          title: `${probe.error_code ?? 'UNSUPPORTED_FORMAT'} (${probe.format})`,
+          title: recoverable ? 'Incomplete recording · researcher review required' : `${probe.error_code ?? 'UNSUPPORTED_FORMAT'} (${probe.format})`,
           detail: `${probe.message ?? 'File rejected.'} ${probe.remediation ?? ''}`.trim(),
         }
       : probe && isTabular && !csvValid
@@ -269,6 +260,54 @@ export function ImportScreen(props: {
             detail: 'Sampling rate (Hz > 0), amplitude unit, and >= 1 EEG channel column are required before import.',
           }
         : null;
+
+  async function handleSavePartial() {
+    if (!recoverable || !probe?.sha256 || !partialApproved || !partialReviewer.trim() || busy || inFlightRef.current) return;
+    inFlightRef.current = true;
+    setImportError('');
+    setPartialSaving(true);
+    try {
+      const result = await savePartialRecording(sourcePath, probe.sha256, partialReviewer.trim());
+      setPartialFolder(result.folder);
+      setPartialReview(false);
+      setPartialApproved(false);
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPartialSaving(false);
+      inFlightRef.current = false;
+    }
+  }
+
+  async function handleImportPartial() {
+    if (!recoverable || !probe?.sha256 || !partialApproved || !partialReviewer.trim() || busy || inFlightRef.current) return;
+    inFlightRef.current = true;
+    setImportError('');
+    setImporting(true);
+    try {
+      const payload = await importRecording({
+        sourcePath: sourcePath.trim(),
+        participantId: csvDraft.participantId.trim() || 'sub-001',
+        consentRef: csvDraft.consentRef.trim(),
+        allowPartial: true,
+        partialReviewer: partialReviewer.trim(),
+        expectedSha256: probe.sha256,
+      });
+      const imported = buildSessionFromBackendPayload(payload, readOnlyCopy);
+      pushToast({
+        tone: 'info',
+        title: 'Approved partial prefix imported (incomplete source)',
+        detail: `${imported.fileName} · ${integrity?.validated_duration_s ?? imported.durationS} s verified of ${integrity?.declared_duration_s ?? '?'} s declared`,
+      });
+      props.onImportComplete(imported);
+      props.onNavigate('overview');
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setImporting(false);
+      inFlightRef.current = false;
+    }
+  }
 
   async function handleValidateAndImport() {
     if (isBlocked || inFlightRef.current) return;
@@ -323,30 +362,12 @@ export function ImportScreen(props: {
         statusBadge={
           probeError || importError
             ? { label: 'Validation Blocked', tone: 'error' }
-            : probe?.supported
-              ? { label: 'Probe Verified · Ready to Import', tone: 'success' }
-              : { label: 'Immutable Raw Policy ON', tone: 'neutral' }
+            : headerMismatch
+              ? { label: 'Header Notice · Ready to Import', tone: 'warning' }
+              : probe?.supported
+                ? { label: 'Probe Verified · Ready to Import', tone: 'success' }
+                : { label: 'Immutable Raw Policy ON', tone: 'neutral' }
         }
-        secondaryActions={[
-          {
-            label: generatingKind === 'edf' ? 'Generating .edf...' : 'Generate Synthetic Sample (.edf)',
-            onClick: () => { void handleGenerateDemoSample('edf'); },
-            disabled: busy,
-            loading: generatingKind === 'edf',
-          },
-          {
-            label: generatingKind === 'csv' ? 'Generating .csv...' : 'Generate Synthetic Sample (.csv)',
-            onClick: () => { void handleGenerateDemoSample('csv'); },
-            disabled: busy,
-            loading: generatingKind === 'csv',
-          },
-          {
-            label: generatingKind === 'unknown_dat' ? 'Generating .dat...' : 'Test Unknown .dat Binary',
-            onClick: () => { void handleGenerateDemoSample('unknown_dat'); },
-            disabled: busy,
-            loading: generatingKind === 'unknown_dat',
-          },
-        ]}
         primaryAction={{
           label: importing ? 'Importing...' : 'Validate & Import',
           onClick: () => { void handleValidateAndImport(); },
@@ -383,20 +404,61 @@ export function ImportScreen(props: {
           onAction={probe?.supported ? () => { void handleValidateAndImport(); } : undefined}
         />
       )}
-      {probeError && <QCNotice tone="error" title={probeError.title} detail={probeError.detail} />}
-      {probe?.parser_warnings?.map((warning) => (
+      {headerMismatch ? (
         <QCNotice
-          key={warning}
           tone="warning"
-          title="Recording Header Notice"
-          detail={warning}
+          title="Recording duration mismatch"
+          detail={`${integrity?.validated_duration_s ?? '?'} seconds are available from the ${integrity?.declared_duration_s ?? '?'} seconds declared in the file header. Review the incomplete recording before importing.`}
         />
-      ))}
+      ) : (
+        probe?.parser_warnings?.map((warning) => (
+          <QCNotice
+            key={warning}
+            tone="warning"
+            title="Recording Header Notice"
+            detail={warning}
+          />
+        ))
+      )}
+      {probeError && <QCNotice tone="error" title={probeError.title} detail={probeError.detail} />}
+      {integrity && probe && <section className="rounded-xl border border-[#30333C] bg-[#17191E] p-4" aria-label="Recording integrity">
+        <h2 className="font-semibold">{candidateName} <span className="text-sm font-normal text-[#A5A8B1]">· {probe.format.toUpperCase()} · {integrity.status}</span></h2>
+        <p className="mt-1 break-all text-sm text-[#A5A8B1]">{sourcePath}</p>
+        <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+          <div><dt className="text-[#A5A8B1]">Declared duration</dt><dd>{integrity.declared_duration_s == null ? 'Unavailable' : `${integrity.declared_duration_s} s`}</dd></div>
+          <div><dt className="text-[#A5A8B1]">Available validated duration</dt><dd>{integrity.validated_duration_s == null ? 'Unavailable' : `${integrity.validated_duration_s} s`}</dd></div>
+          {integrity.missing_interval_s && <div><dt className="text-[#A5A8B1]">Declared interval absent from the payload</dt><dd>{integrity.missing_interval_s.join('–')} s</dd></div>}
+        </dl>
+        <details className="mt-3 text-sm">
+          <summary className="min-h-11 cursor-pointer py-3 focus-visible:outline-[#F25F63]">Inspect File Details</summary>
+          <p>Records in header {integrity.declared_records === -1 ? 'unknown' : integrity.declared_records ?? 'unavailable'} · Whole records {integrity.records ?? 'unavailable'} · Trailing bytes {integrity.trailing_bytes ?? 'unavailable'}</p>
+          {probe.sha256 && <p className="mt-1 break-all font-mono text-[#A5A8B1]">SHA-256 {probe.sha256}</p>}
+        </details>
+        {!probe.supported && <div className="flex flex-wrap gap-2">
+          <ActionButton disabled={busy} onClick={() => void handleBrowseNative()}>Choose Alternative Recording</ActionButton>
+          <ActionButton disabled={busy} onClick={() => void inspectLocalPath(sourcePath, true)}>Retry Validation</ActionButton>
+          {recoverable && !partialReview && <ActionButton disabled={busy} onClick={() => setPartialReview(true)}>Review Partial Import</ActionButton>}
+        </div>}
+        {partialReview && recoverable && <div className="mt-3 grid gap-2 border-t border-[#30333C] pt-3 text-sm">
+          <p>Approve importing only the verified complete prefix ({integrity.validated_duration_s ?? '?'} s of {integrity.declared_duration_s ?? '?'} s declared) into the research workspace, or save a separate standalone FIF.</p>
+          <label className="grid max-w-sm gap-1">Researcher name<input className="min-h-11 rounded-lg border border-[#434754] bg-[#202229] px-3 focus-visible:outline-[#F25F63]" maxLength={100} value={partialReviewer} disabled={partialSaving || importing} onChange={(event) => setPartialReviewer(event.target.value)} /></label>
+          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={partialApproved} disabled={partialSaving || importing} onChange={(event) => setPartialApproved(event.target.checked)} /> I approve saving only the verified available samples.</label>
+          <div className="flex flex-wrap gap-2">
+            <ActionButton variant="primary" disabled={busy || !partialApproved || !partialReviewer.trim()} loading={importing} loadingLabel="Importing verified prefix…" onClick={() => void handleImportPartial()}>Import Verified Partial Prefix</ActionButton>
+            <ActionButton disabled={busy || !partialApproved || !partialReviewer.trim()} onClick={() => void handleSavePartial()}>{partialSaving ? 'Verifying and saving…' : 'Save Partial Recording'}</ActionButton>
+            <ActionButton disabled={busy} onClick={() => { setPartialReview(false); setPartialApproved(false); }}>Cancel review</ActionButton>
+          </div>
+        </div>}
+        {partialFolder && <div className="mt-3 flex flex-wrap items-center gap-3 text-sm" role="status">
+          <span>Incomplete recording saved separately.</span>
+          <ActionButton onClick={() => void openLocalFolder(partialFolder).catch((err) => setImportError(String(err)))}>Open partial export</ActionButton>
+        </div>}
+      </section>}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="space-y-4 lg:col-span-7">
           <PanelCard
-            title="Raw File Staging & Checksum Verification"
+            title="Recording Details & Source Verification"
             subtitle="Files are probed locally without modification; validated copies are locked in data/raw/ read-only."
             rightSlot={
               <InfoTooltip
@@ -568,16 +630,19 @@ export function ImportScreen(props: {
             </label>
           </PanelCard>
 
-          <PanelCard title="Format Capability Registry" subtitle="Clean adapter routing without silent header guessing">
-            <div className="grid grid-cols-2 gap-2 text-[12px] sm:grid-cols-3">
+          <details className="rounded-xl border border-[#30333C] bg-[#17191E] p-3 text-[12px]">
+            <summary className="min-h-9 cursor-pointer py-1 font-medium text-[#A5A8B1] hover:text-[#F5F5F6] focus-visible:outline-[#F25F63]">
+              Supported Formats & Adapter Capability Registry (6 formats)
+            </summary>
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
               {['EDF / EDF+', 'BDF (BioSemi)', 'BrainVision (.vhdr)', 'EEGLAB (.set)', 'MNE FIF (.fif)', 'Mapped CSV / XLSX'].map((fmt) => (
-                <div key={fmt} className="flex items-center gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2">
+                <div key={fmt} className="flex items-center gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2 text-[#A5A8B1]">
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#45B692]" aria-hidden="true" />
                   <span>{fmt}</span>
                 </div>
               ))}
             </div>
-          </PanelCard>
+          </details>
         </div>
 
         <div className="lg:col-span-5">
@@ -931,6 +996,9 @@ export function OverviewScreen(props: {
         secondaryActions={[
           { label: 'Clear Session', onClick: () => setConfirmClearOpen(true) },
           { label: 'Switch File', onClick: () => props.onNavigate('import') },
+          ...(props.session?.processingRunId && ['edf', 'bdf'].includes(props.session.format)
+            ? [{ label: 'Open Brain Mapping', onClick: () => props.onNavigate('qeeg') }]
+            : []),
         ]}
         primaryAction={{
           label: 'Open Signal Explorer',

@@ -249,6 +249,7 @@ test.describe('Sprint 09 Browser UI/UX Regression (Mocked Tauri IPC)', () => {
   test('passes real Chromium WCAG 2.2 AA & color-contrast checks via axe-core across screens', async ({ page }) => {
     await page.addInitScript(MOCK_TAURI_INIT_SCRIPT);
     await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
     await expect(page.getByText(/session overview/i)).toBeVisible();
     await page.addScriptTag({ path: axeMinPath });
@@ -266,16 +267,17 @@ test.describe('Sprint 09 Browser UI/UX Regression (Mocked Tauri IPC)', () => {
     }
   });
 
-  test('supports DPI scaling 125% & 150%, keyboard navigation, visible focus ring, and prefers-reduced-motion', async ({ browser }) => {
+  test('supports DPI scaling 125% & 150%, keyboard navigation, visible focus ring, and prefers-reduced-motion', async ({ browser, baseURL }) => {
     for (const scale of [1.25, 1.5]) {
       const ctx = await browser.newContext({
+        baseURL,
         viewport: { width: 1280, height: 720 },
         deviceScaleFactor: scale,
         reducedMotion: scale === 1.5 ? 'reduce' : 'no-preference',
       });
       const page = await ctx.newPage();
       await page.addInitScript(MOCK_TAURI_INIT_SCRIPT);
-      await page.goto('http://127.0.0.1:4173/');
+      await page.goto('/');
       await expect(page.getByText(/session overview/i)).toBeVisible();
 
       // Overflow check under DPI scaling

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
@@ -57,6 +57,7 @@ import {
 import { FeatureExplorerScreen, DatasetsLabelsScreen } from './screens/FeatureDatasetScreens';
 import { BatchScreen } from './screens/BatchScreen';
 import { ResearchWorkbenchScreen } from './screens/ResearchWorkbenchScreen';
+import type { QeegSeed } from './screens/QeegScreen';
 import {
   buildSessionFromBackendPayload,
   ImportScreen,
@@ -96,6 +97,7 @@ const ROUTE_ICONS = {
   features: LineChart,
   statistics: BarChart3,
   research: BarChart3,
+  qeeg: Activity,
   datasets: Database,
   models: Cpu,
   results: ShieldCheck,
@@ -103,6 +105,7 @@ const ROUTE_ICONS = {
 } as const;
 
 const ALL_ROUTE_IDS = NAV_ITEMS.map((item) => item.id);
+const QeegScreen = lazy(() => import('./screens/QeegScreen').then(({ QeegScreen }) => ({ default: QeegScreen })));
 
 export default function App() {
   const [activeRoute, setActiveRouteState] = useState<RouteId>(() =>
@@ -111,6 +114,11 @@ export default function App() {
   const [routeHistory, setRouteHistory] = useState<RouteId[]>([]);
   const [batchSeed, setBatchSeed] = useState<{ source: string; key: number }>();
   const [researchSeed, setResearchSeed] = useState<ResearchSeed>();
+  const [qeegSeed, setQeegSeed] = useState<QeegSeed>();
+  const [qeegOpened, setQeegOpened] = useState(activeRoute === 'qeeg');
+  useEffect(() => {
+    if (activeRoute === 'qeeg') setQeegOpened(true);
+  }, [activeRoute]);
   const [requestedResearchTab, setRequestedResearchTab] = useState<
     'Overview' | 'Timeline' | 'Metadata' | 'QC Review' | 'Features' | 'Statistics' | 'Figures & Tables' | 'Report' | null
   >(null);
@@ -616,11 +624,22 @@ export default function App() {
               />
             )}
             <div hidden={activeRoute !== 'batch'}>
+              {batchOnboarding.batchPath && ['COMPLETED', 'COMPLETED_WITH_ERRORS'].includes(batchOnboarding.status) && (
+                <button type="button" className="mb-3 min-h-11 rounded-lg border border-[#434754] px-3 text-sm hover:bg-[#272A34] focus-visible:outline-2 focus-visible:outline-[#F25F63]"
+                  onClick={() => {
+                    setQeegSeed({ source: 'batch', path: batchOnboarding.batchPath!, nonce: Date.now() });
+                    navigateTo('qeeg');
+                  }}>Map batch band power</button>
+              )}
               <BatchScreen
                 initialSource={batchSeed?.source}
                 onRecordRecentStudy={recordRecentStudy}
                 onStateChange={setBatchOnboarding}
                 reportJobState={reportJobState}
+                openQeeg={(batchPath) => {
+                  setQeegSeed({ source: 'batch', path: batchPath, nonce: Date.now() });
+                  navigateTo('qeeg');
+                }}
                 openResearch={(batch, sources, linkedWorkspacePath) => {
                   setResearchSeed({
                     batch,
@@ -642,12 +661,27 @@ export default function App() {
                 onRecordRecentStudy={recordRecentStudy}
                 onStateChange={setResearchOnboarding}
                 reportJobState={reportJobState}
+                openQeeg={(path) => {
+                  setQeegSeed({ source: 'workspace', path, nonce: Date.now() });
+                  navigateTo('qeeg');
+                }}
                 openModels={(snapshot) => {
                   setDatasetSnapshot(snapshot);
                   navigateTo('models');
                 }}
               />
             </div>
+            {qeegOpened && (
+              <div hidden={activeRoute !== 'qeeg'}>
+                <Suspense fallback={<p role="status">Opening QEEG Brain Mapping</p>}>
+                  <QeegScreen
+                    recordingId={session?.processingRunId && ['edf', 'bdf'].includes(session.format) ? session.recordingId : undefined}
+                    seed={qeegSeed}
+                    reportJobState={reportJobState}
+                  />
+                </Suspense>
+              </div>
+            )}
             {activeRoute === 'import' && (
               <ImportScreen
                 session={session}

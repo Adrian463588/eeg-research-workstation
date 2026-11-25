@@ -57,6 +57,10 @@ export async function probeFile(sourcePath: string): Promise<ProbeResult> {
   return invokeBackend<ProbeResult>('probe_file', { sourcePath });
 }
 
+export async function savePartialRecording(sourcePath: string, expectedSha256: string, reviewer: string) {
+  return invokeBackend<{ folder: string; sample_count: number }>('save_partial_recording', { sourcePath, expectedSha256, reviewer });
+}
+
 export async function generateSampleFile(kind: 'edf' | 'csv' | 'unknown_dat'): Promise<{ path: string; kind: string }> {
   return invokeBackend<{ path: string; kind: string }>('generate_sample_file', { kind });
 }
@@ -67,6 +71,9 @@ export async function importRecording(params: {
   consentRef?: string;
   protocolName?: string;
   mappingJson?: string;
+  allowPartial?: boolean;
+  partialReviewer?: string;
+  expectedSha256?: string;
 }): Promise<Record<string, unknown>> {
   return invokeBackend<Record<string, unknown>>('import_recording', params);
 }
@@ -469,4 +476,21 @@ export function trackJobProgress(
   });
 
   return { promise, stop: cleanup };
+}
+
+export async function exportBatchQeeg(payload: {
+  run_id: string;
+  export_dir?: string;
+  as_zip?: boolean;
+  formats?: string[];
+  study_name?: string;
+  items?: number[];
+}): Promise<{
+  status: string;
+  export_dir: string;
+  zip_path: string | null;
+  exported_items_count: number;
+  files_count: number;
+}> {
+  return invokeBackend('export_batch_qeeg', payload);
 }

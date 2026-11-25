@@ -418,6 +418,9 @@ export function FeatureExplorerScreen(props: {
             disabledReason: 'Load Welch PSD from retained epochs first.',
           },
           { label: 'Build Dataset Splits', onClick: () => props.onNavigate('datasets') },
+          ...(props.session?.processingRunId && ['edf', 'bdf'].includes(props.session.format)
+            ? [{ label: 'Open Brain Mapping', onClick: () => props.onNavigate('qeeg') }]
+            : []),
         ]}
         primaryAction={{
           label: running ? 'Extracting...' : 'Export Features (Parquet / CSV)',

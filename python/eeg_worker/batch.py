@@ -26,7 +26,13 @@ from .batch_analysis import (
 from .batch_sources import BatchSources, checked_member, local_path, signature_of
 from .constants import PIPELINE_VERSION
 from .features import extract_features_to_parquet
-from .importer import _load_native_raw, compute_sha256, import_recording
+from .importer import (
+    ImportValidationError,
+    _load_native_raw,
+    compute_sha256,
+    import_recording,
+    require_supported_recording,
+)
 from .preprocess import preprocess_recording
 from .viewer import compute_welch_psd
 
@@ -125,7 +131,17 @@ def _reviewed(request, scan) -> list[dict]:
     return result
 
 
-def _compare_exports(sources, row, selected, temporary):
+def _partial_review_config(request: dict) -> tuple[bool, str]:
+    review = request.get("partial_review")
+    if not isinstance(review, dict) or not review.get("approved"):
+        return False, ""
+    reviewer = str(review.get("reviewer") or "").strip()
+    if not 1 <= len(reviewer) <= 100:
+        raise ValueError("Provide a researcher reviewer name (1–100 characters) to approve partial EDF/BDF processing.")
+    return True, reviewer
+
+
+def _compare_exports(sources, row, selected, temporary, *, allow_partial: bool = False, partial_reviewer: str = ""):
     alternatives = []
     for entry in row["alternatives"]:
         if entry["ref"] == row["selected"]:
@@ -133,6 +149,7 @@ def _compare_exports(sources, row, selected, temporary):
         report = {"source": entry["path"], "status": "UNVERIFIED_ALTERNATE"}
         try:
             other = sources.materialize(entry["ref"], temporary)
+            require_supported_recording(other, allow_partial=allow_partial, partial_reviewer=partial_reviewer)
             left = _load_native_raw(selected, selected.suffix.lower(), preload=False)
             right = _load_native_raw(other, other.suffix.lower(), preload=False)
             same_layout = (left.info["sfreq"] == right.info["sfreq"] and left.n_times == right.n_times
@@ -142,16 +159,27 @@ def _compare_exports(sources, row, selected, temporary):
                 point = min(400, left.n_times)
                 difference = np.max(np.abs(left.get_data(stop=point) - right.get_data(stop=point)))
                 report.update(sampled_max_difference_uv=float(difference * 1e6), samples_compared=point)
+        except ImportValidationError as exc:
+            report.update(status="UNREADABLE_ALTERNATE", detail=str(exc), source_integrity=exc.integrity)
         except (ValueError, OSError, RuntimeError) as exc:
             report.update(status="UNREADABLE_ALTERNATE", detail=str(exc))
         alternatives.append(report)
     return alternatives
 
 
-def _process(source, row, selected, source_hash, stage, workspace, config, batch_id, progress):
+def _process(source, row, selected, source_hash, stage, workspace, config, batch_id, progress, *, allow_partial: bool = False, partial_reviewer: str = ""):
     rec_id = row["id"]
     run_id = f"{batch_id}-{rec_id}"
-    imported = import_recording(selected, workspace, row["participant"], recording_id=rec_id, protocol_name="Unlabeled")
+    imported = import_recording(
+        selected,
+        workspace,
+        row["participant"],
+        recording_id=rec_id,
+        protocol_name="Unlabeled",
+        allow_partial=allow_partial,
+        partial_reviewer=partial_reviewer,
+        expected_sha256=source_hash,
+    )
     if imported["sha256"] != source_hash:
         raise ValueError("Source content changed after review.")
     prep = preprocess_recording(Path(imported["canonical_raw_path"]), stage, rec_id,
@@ -194,15 +222,22 @@ def _process(source, row, selected, source_hash, stage, workspace, config, batch
     _json_write(stage / "qc_raw.json", manifest["qc_summary"])
     _json_write(stage / "qc_clean.json", manifest["cleaned_qc"])
     (stage / "preprocessing_result.json").unlink()
+    partial_review_src = Path(imported["canonical_raw_path"]).parent / "partial_import_review.json"
+    incomplete_source = False
+    if partial_review_src.is_file():
+        shutil.copy2(partial_review_src, stage / "partial_import_review.json")
+        incomplete_source = True
     if compute_sha256(selected) != source_hash:
         raise ValueError("Source checksum changed before publishing.")
     info = {"status": "SUCCEEDED", "recording_id": rec_id, "participant_id": row["participant"],
             "session_id": row["session"], "processing_run_id": run_id, "source_hash": source_hash,
             **{key: row[key] for key in ("study_group", "visit") if key in row},
             "source": row["selected"], "source_folder_note": row["folder"],
-            "alternate_exports": _compare_exports(source, row, selected, workspace), "sfreq_hz": manifest["sfreq_hz"],
+            "alternate_exports": _compare_exports(source, row, selected, workspace, allow_partial=allow_partial, partial_reviewer=partial_reviewer), "sfreq_hz": manifest["sfreq_hz"],
             "duration_s": imported["duration_s"], "source_channels": imported["channels"],
-            "warnings": imported["warnings"], "retained_epochs": manifest["n_retained_epochs"],
+            "warnings": imported["warnings"], "source_integrity": imported["source_integrity"],
+            "incomplete_source": incomplete_source,
+            "retained_epochs": manifest["n_retained_epochs"],
             "rejected_epochs": manifest["n_total_epochs"] - manifest["n_retained_epochs"],
             "feature_rows": len(frame), "feature_channels": channels, "feature_columns": features["feature_columns"]}
     (stage / "report.html").write_text(report_html("Recording descriptives", desc,
@@ -270,7 +305,11 @@ def run_batch(request: dict, progress_cb=None) -> dict:
         config = {"clip_uv": 250 if preset == "strict" else 500, "flatline_uv": .5 if preset == "strict" else .1,
                   "epoch_duration_s": duration, "epoch_overlap": overlap}
         stats = request.get("statistics", {})
-        config_hash = signature_of([config, labels, stats, alignment] if alignment else [config, labels, stats])
+        allow_partial, partial_reviewer = _partial_review_config(request)
+        config_items = [config, labels, stats, alignment] if alignment else [config, labels, stats]
+        if allow_partial:
+            config_items.append({"partial_review": {"approved": True, "reviewer": partial_reviewer}})
+        config_hash = signature_of(config_items)
         if resume and config_hash != saved["config_sha256"]:
             raise ValueError("The preset or verified mapping changed. Start a new batch with the new configuration.")
         root.mkdir(parents=True, exist_ok=bool(resume))
@@ -318,6 +357,7 @@ def run_batch(request: dict, progress_cb=None) -> dict:
                         if digest in hashes:
                             raise ValueError("Identical source already selected in this batch. Review duplicate acquisition.")
                         if output.is_dir():
+                            require_supported_recording(selected, allow_partial=allow_partial, partial_reviewer=partial_reviewer, expected_sha256=digest)
                             result = _checkpoint(output, digest, f"{root.name}-{rec}")
                             if any(result.get(key) != info.get(key) for key in ("study_group", "visit")):
                                 raise ValueError("Study identity differs from the saved recording checkpoint.")
@@ -325,21 +365,30 @@ def run_batch(request: dict, progress_cb=None) -> dict:
                         else:
                             stage = workspace / "publish"
                             result = _process(sources, row, selected, digest, stage, workspace, config, root.name,
-                                              lambda event, pos=ordinal, key=rec: emit(pos, event["stage"], f"{key} · {event['message']}"))
+                                              lambda event, pos=ordinal, key=rec: emit(pos, event["stage"], f"{key} · {event['message']}"),
+                                              allow_partial=allow_partial, partial_reviewer=partial_reviewer)
                             output.parent.mkdir(parents=True, exist_ok=True)
                             stage.rename(output)
                         hashes.add(digest)
                         successful.append({**result, "folder": output.relative_to(root).as_posix()})
                     outcome = {**info, "status": "SUCCEEDED", "retained_epochs": result["retained_epochs"],
-                               "rejected_epochs": result["rejected_epochs"], "feature_rows": result["feature_rows"]}
-                except Exception as exc:  # noqa: BLE001 - isolate a recording failure from the other acquisitions
-                    outcome = {**info, "status": "FAILED", "detail": str(exc)}
+                               "rejected_epochs": result["rejected_epochs"], "feature_rows": result["feature_rows"],
+                               "integrity_status": result.get("source_integrity", {}).get("status", "VALID"),
+                               "incomplete_source": bool(result.get("incomplete_source", False))}
+                except ImportValidationError as exc:
+                    outcome = {**info, "status": "FAILED", "detail": str(exc),
+                               "error_code": exc.code, "source_integrity": exc.integrity,
+                               "integrity_status": (exc.integrity or {}).get("status"),
+                               "incomplete_source": False}
+                except Exception as exc:
+                    outcome = {**info, "status": "FAILED", "detail": str(exc), "incomplete_source": False}
             status(rec, outcome["status"], outcome.get("detail", ""))
             outcomes.append(outcome)
             emit(ordinal + 1, "recorded", f"{rec} · {outcome['status']}")
 
         totals = pd.DataFrame(outcomes, columns=["participant_id", "session_id", "recording_id", "status",
-                                                 "retained_epochs", "rejected_epochs", "feature_rows", "detail"])
+                                                 "retained_epochs", "rejected_epochs", "feature_rows",
+                                                 "integrity_status", "incomplete_source", "detail"])
         totals.to_csv(root / "batch_summary.csv.tmp", index=False)
         os.replace(root / "batch_summary.csv.tmp", root / "batch_summary.csv")
         cohort_name = saved.get("cohort") if resume else None
@@ -365,13 +414,25 @@ def run_batch(request: dict, progress_cb=None) -> dict:
         if not successful:
             cohort = None
         errors = sum(rec["status"] == "FAILED" for rec in outcomes)
+        incomplete_count = sum(bool(rec.get("incomplete_source")) for rec in successful)
+        header_mismatch_count = sum(
+            bool((rec.get("source_integrity") or {}).get("header_count_mismatch"))
+            for rec in successful
+        )
+        approved_partial_count = incomplete_count - header_mismatch_count
         state = ("COMPLETED_WITH_ERRORS" if errors else "COMPLETED") if successful else "FAILED"
-        (root / "batch_report.html.tmp").write_text(report_html("EEG batch results", totals,
-            "Cohort EDA uses participant means. Cross-participant waveform alignment and research labels require separate evidence."),
-            encoding="utf-8")
+        report_note = "Cohort EDA uses participant means. Cross-participant waveform alignment and research labels require separate evidence."
+        if header_mismatch_count:
+            report_note += f" {header_mismatch_count} recording(s) imported with whole-record EDF/BDF header count mismatches (0 trailing bytes; verified complete records preserved)."
+        if approved_partial_count:
+            report_note += f" {approved_partial_count} recording(s) imported as researcher-approved partial prefixes (mid-record tail absent from EDF/BDF source)."
+        (root / "batch_report.html.tmp").write_text(report_html("EEG batch results", totals, report_note), encoding="utf-8")
         os.replace(root / "batch_report.html.tmp", root / "batch_report.html")
         result = {"path": str(root), "state": state, "succeeded": len(successful), "failed": errors,
                   "skipped": len(selections) - len(successful) - errors, "reused": reused, "elapsed_s": round(perf_counter() - started, 2),
+                  "partial_recordings_count": approved_partial_count, "header_mismatch_count": header_mismatch_count,
+                  "incomplete_sources": incomplete_count,
+                  **({"partial_review": {"approved": True, "reviewer": partial_reviewer}} if allow_partial else {}),
                   "cohort": cohort.name if cohort else None, "report": str(root / "batch_report.html"),
                   "records": outcomes, **(summary or {})}
         _json_write(root / "batch_manifest.json", {**manifest, **result})

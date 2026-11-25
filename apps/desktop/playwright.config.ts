@@ -7,7 +7,7 @@ export default defineConfig({
   retries: 0,
   reporter: [['list']],
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: 'http://127.0.0.1:14173',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
@@ -18,8 +18,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run preview -- --port 4173 --host 127.0.0.1',
-    url: 'http://127.0.0.1:4173',
+    command: 'npm run preview -- --port 14173 --host 127.0.0.1',
+    url: 'http://127.0.0.1:14173',
     reuseExistingServer: !process.env.CI,
     timeout: 30000,
   },

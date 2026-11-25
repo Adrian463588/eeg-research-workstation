@@ -2,6 +2,55 @@
 
 All notable changes to the offline **EEG Research Workstation** Windows desktop application are documented here.
 
+## [0.8.0] - 2026-11-25
+
+### Sprint 14 — Batch QEEG Brain Mapping & Bulk Research Export
+
+- **End-to-End Batch QEEG Engine (`python/eeg_worker/qeeg.py`, `tests/test_sprint14_batch_qeeg.py`)**:
+  - Implemented multi-participant QEEG batch execution in `_execute` and `bulk_export` generating BIDS-inspired cohort deliverables: individual participant directories (`participants/<sub_id>/<ses_id>/<rec_id>/`), cohort power table (`cohort_band_power.csv`), descriptive statistics table (`descriptive_statistics.csv`), batch execution summary (`batch_summary.csv`), batch manifest (`batch_qeeg_manifest.json`), and publication-ready multi-page PDF (`batch_report.pdf` via Matplotlib `PdfPages`).
+  - Implemented channel-wise cohort grand-average spectral topographies ($\bar{P}(c, b) = \frac{1}{N}\sum P_i(c, b)$) adhering strictly to biomedical numerical averaging standards without image-level pixel degradation.
+  - Added robust per-participant error isolation ensuring partial failures never terminate cohort processing.
+- **Tauri Rust IPC Export Dispatcher (`apps/desktop/src-tauri/src/qeeg.rs`, `apps/desktop/src-tauri/src/lib.rs`, `ipc.ts`)**:
+  - Added `export_batch_qeeg` IPC command with strict path sandboxing, format filtering (PNG, SVG, PDF, CSV, Parquet, JSON), selective item exports, and native ZIP archive creation via Windows `tar.exe`.
+- **UI/UX Batch Results Explorer & Bulk Export (`BatchResultsExplorer.tsx`, `ExportModal.tsx`, `QeegScreen.tsx`)**:
+  - Built `BatchResultsExplorer` with real-time summary status counters (`Total`, `Mapped`, `Needs Review`, `Failed`), search & filter toolbar, bulk participant selection checkboxes, and 1-click `View Maps` preview switcher.
+  - Built `ExportModal` allowing researchers to customize export formats (PNG, SVG, PDF, CSV, Parquet, JSON), export scope (`All Completed` vs `Selected Participants`), project name, and ZIP archive packaging.
+  - Added batch scope selector (`All batch recordings` vs `Active recording only`) and dynamic batch CTA button in `QeegScreen.tsx`.
+- **Batch Pipeline & Workflow Integration (`BatchScreen.tsx`, `BatchStepPanels.tsx`, `App.tsx`)**:
+  - Added QEEG configuration controls in Batch Step 4 (Processing Configuration) and Step 5 (Review & Start) summary grid.
+  - Added 1-click `View Batch Brain Maps (QEEG)` button in `BatchCompletedPanel` seamlessly navigating researchers from completed preprocessing to batch brain mapping.
+- **Automated Verification & Release**:
+  - Vitest integration tests in `apps/desktop/src/__tests__/batch-qeeg-integration.test.tsx` verifying batch controls, completed batch routing, explorer interactions, export modals, and 0 WCAG 2.2 AA critical/serious violations.
+  - Python tests in `tests/test_sprint14_batch_qeeg.py` verifying file formats, cohort grand averages, descriptive statistics, and multi-page PDF generation.
+  - Archived release installer and portable package into sequential slot `target/28_20261125_v0.8.0_sprint14-batch-qeeg/` matching `SHA256SUMS.txt`.
+
+### Sprint 13 — Unified EEG Analysis Workflow & QEEG UX Hardening
+
+- Unified analysis workflow across Preprocessing, Feature Explorer, and QEEG Brain Mapping with shared analysis state.
+- Implemented selective channel analysis, regional presets (Frontal, Central, Temporal, Parietal, Occipital), and 3-mode spatial degradation (Mode A Full Scalp $\ge 8$ ch, Mode B Regional 4–7 ch, Mode C Sensor-Level $< 4$ ch polar azimuthal nodes).
+- Added passband-aware 30–40 Hz Limited Gamma preset to eliminate false "Unavailable" status when 1–40 Hz cleaning filters are active.
+
+## [0.8.0] - 2026-11-22
+
+### Sprint 12 — QEEG Montage Repair, Interactive Signal Explorer & Brain Movie
+
+- Validate binary EDF/BDF declared data-record counts before import and QEEG (`CORRUPT_SOURCE`). Separate scalp location review (`Review channel positions and reference labels`) from the stored EEG reference and support 1-click `Load reviewed standard 10–20 proposals` with verified sensor subsets (isolating unmapped `Add_lead` channels).
+- Add **EEG32 sub-band preset** (`Delta`, `Theta`, `Alpha1`, `Alpha2`, `Beta1`, `Beta2`) alongside standard 5-band QEEG, canonicalize `settings.bands` by ascending frequency across Rust `serde_json` (`BTreeMap`) IPC boundaries in `python/eeg_worker/qeeg.py::settings_for`, and enforce disjointness + `>= 2/window` Hz frequency-bin bounds.
+- Add waveform-driven interval selection, visual Recording Overview bar, `Channels and QC` (`GOOD/REVIEW/BAD/UNKNOWN` pills with metric tooltips + `Select valid EEG`), time-linked Welch PSD (`Linear` / `Log₁₀` axis toggle), per-band GridSpec topomap formatting without colliding scientific multipliers, optional log power, and reference-checked Raw/Cleaned overlays.
+- Add bounded scalp-power Brain Movie playback (`<= 24` measured windows, fixed color scale) and frame export, butterfly display, single/dual measurement cursors (`~Hz` period estimate), artifact shading, Butterworth band-isolated display traces, STFT spectrogram, keyboard-focusable scrollable trace strip (`tabIndex={0}`), and SciPy Welch/STFT numerical parity tests (`tests/test_sprint12_qeeg.py`) + native WebView2 verification (`scripts/verify-sprint12-native.mjs`).
+- Give scalp maps horizontal color scales, explicit head-edge extrapolation, and percentage-point units for paired relative-power differences. Show electrode markers by default and leave contours off unless requested and supported by the spread in sensor values.
+
+### Batch EEG Import 5-Step Guided Workflow Redesign & Accessibility
+
+- Refactored `BatchScreen.tsx` into modular `apps/desktop/src/components/batch/` wizard (`Step 1` Scan -> `Step 2` Research Overview -> `Step 3` Review Participants compact paginated table with search/filters/bulk folder assignment/Undo -> `Step 4` Configure & Output with progressive disclosure -> `Step 5` Review & Start with blocker jump buttons).
+- Hardened spotlight popover & onboarding contrast for WCAG 2.2 AA compliance (`OnboardingPrimitives.tsx`, `onboarding.ts`) and added `batch-redesign.test.tsx` + `batch-redesign.spec.ts` E2E verification across 30-row flows.
+
+## [0.7.0] - 2026-11-22
+
+- Added QEEG Brain Mapping for cleaned EDF/BDF, completed batches, and Research Workspaces with verified timelines.
+- Added Welch band-power maps, per-channel tables, and matched before/after figures with common limits and signed differences.
+- Added offline figure exports and provenance manifests with montage, preprocessing, QC, settings, and checksums. Numeric tables remain available when electrode geometry cannot support a map.
+
 ## [0.6.0] - 2026-11-22
 
 ### Sprint 10 — Progressive Onboarding, Batch-to-Research Continuity & Bundled PDF User Manual

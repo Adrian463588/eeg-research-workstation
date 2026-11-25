@@ -418,7 +418,7 @@ export function selectActiveSpotlight(
         targetId: 'batch-run-approved',
         title: 'Choose output folder, approve, and run batch',
         description:
-          'Study Group, Measurement Visit, and Condition Mapping are optional for single-group cohorts. Select an Output folder outside the source folder, check Approval, and start batch preprocessing.',
+          'Select an Output folder outside your source folder in Step 4, then advance to Step 5 (Review & Start), check Approval, and click Start Batch Processing.',
         nextPreview: 'Next: Open your linked Research Workspace with 1 click upon completion.',
         route: 'batch',
         prevStepId: 'batch-step-1-resolve',
@@ -512,11 +512,11 @@ export const HELP_TOPICS: HelpTopicContent[] = [
     title: 'Batch Research Guide (Multi-Participant)',
     summary: 'Process dozens of participant folders, ZIP, or RAR bundles in one reproducible pipeline.',
     steps: [
-      'Open Batch EEG -> Browse folder (e.g., Study_Cohort) or ZIP/RAR -> click Scan sources.',
-      'If participants have both .BDF and .EDF files, click Choose BDF (or EDF) for unresolved pairs once to resolve all pairs.',
-      'Optionally exclude non-EEG/empty folders (e.g., sub-empty) or assign Study Group & Visit only when analyzing multi-group cohorts.',
-      'Select a separate Output folder outside the source folder -> check Approve -> click Run approved batch.',
-      'When COMPLETED finishes, verify Succeeded/Skipped counts and click Continue Research to open your linked Research Workspace in 1 click.',
+      'Step 1 (Source): Open Batch EEG -> Browse folder (e.g., Study_Cohort) or ZIP/RAR -> click Scan Recordings.',
+      'Step 2 (Overview): Verify logical recording headers, channels/duration, and skipped companion entries -> click Review Recordings.',
+      'Step 3 (Participants): Resolve duplicate .BDF/.EDF pairs once (manual row choices stay preserved) and optionally assign Study Group & Visit.',
+      'Step 4 (Configure): Select an Output folder outside your source folder and keep Research default (or open Advanced Settings if needed).',
+      'Step 5 (Review & Start): Fix any remaining blockers via jump links, check Approve, click Start Batch Processing, then click Continue Research.',
     ],
     notes: [
       'Leave "Verified condition mapping" empty when using multi-sheet Excel Time Frame files; load those later inside Research Workbench -> Timeline.',

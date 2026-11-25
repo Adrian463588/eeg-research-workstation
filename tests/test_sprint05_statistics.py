@@ -19,23 +19,56 @@ EDF_PATH = Path(os.environ.get("EEG_TEST_EDF", A1 / "EEG32EDFCase" / "0000888.ED
 BDF_PATH = Path(os.environ.get("EEG_TEST_BDF", A1 / "EEG32BDFCase" / "0000888.BDF"))
 
 
-def test_real_a1_edf_and_bdf_32ch_import_and_channel_normalization(tmp_path: Path) -> None:
-    if not EDF_PATH.exists() or not BDF_PATH.exists():
-        pytest.skip("Authorized EDF/BDF reference pair not available on this host")
-
+@pytest.mark.parametrize("pair", ("synthetic", "reference"))
+def test_edf_and_bdf_32ch_import_and_channel_normalization(tmp_path: Path, pair: str) -> None:
+    from edfio import Bdf, BdfSignal, Edf, EdfSignal
     from eeg_worker.features import extract_features_to_parquet
-    from eeg_worker.importer import import_recording, probe_recording
+    from eeg_worker.importer import (
+        ImportValidationError,
+        import_recording,
+        probe_recording,
+    )
 
-    edf_probe = probe_recording(EDF_PATH)
-    bdf_probe = probe_recording(BDF_PATH)
+    edf, bdf = EDF_PATH, BDF_PATH
+    if pair == "reference":
+        if not edf.exists() or not bdf.exists():
+            pytest.skip("Authorized EDF/BDF reference pair not available on this host")
+    else:
+        edf, bdf = tmp_path / "reference.edf", tmp_path / "reference.bdf"
+        names = ["F3-A1", "F4-A2", *(f"Add_lead{i}" for i in range(1, 31))]
+        t = np.arange(2000) / 200
+        for path, container, signal in ((edf, Edf, EdfSignal), (bdf, Bdf, BdfSignal)):
+            container([signal((10 + i / 2) * np.sin(2 * np.pi * 10 * t), 200, label=name,
+                              physical_dimension="uV", physical_range=(-50, 50))
+                       for i, name in enumerate(names)]).write(path)
+
+    edf_probe, bdf_probe = probe_recording(edf), probe_recording(bdf)
+    if pair == "reference" and not (edf_probe["supported"] and bdf_probe["supported"]):
+        for path, probe, width in ((edf, edf_probe, 2), (bdf, bdf_probe, 3)):
+            if probe["supported"]:
+                continue
+            original = path.read_bytes()
+            declared = int(original[236:244])
+            count = int(original[252:256])
+            stride = sum(int(original[256 + 216 * count + i * 8:256 + 216 * count + (i + 1) * 8])
+                         for i in range(count)) * width
+            available, trailing = divmod(len(original) - int(original[184:192]), stride)
+            assert available != declared or trailing
+            assert probe["error_code"] == "CORRUPT_SOURCE"
+            assert f"declares {declared}" in probe["message"] and f"contains {available}" in probe["message"]
+            with pytest.raises(ImportValidationError, match="declares"):
+                import_recording(path, tmp_path / "blocked", "fixture")
+            assert path.read_bytes() == original
+        assert not (tmp_path / "blocked").exists()
+        return
     assert edf_probe["supported"] is True and edf_probe["n_channels"] == 32
     assert bdf_probe["supported"] is True and bdf_probe["n_channels"] == 32
     assert edf_probe["sfreq_hz"] == 200.0 and bdf_probe["sfreq_hz"] == 200.0
     assert edf_probe["channel_names"] == bdf_probe["channel_names"]
 
     ws = tmp_path / "ws"
-    imp_edf = import_recording(EDF_PATH, ws, "sub-a1-edf", recording_id="rec-a1-edf")
-    imp_bdf = import_recording(BDF_PATH, ws, "sub-a1-bdf", recording_id="rec-a1-bdf")
+    imp_edf = import_recording(edf, ws, "sub-a1-edf", recording_id="rec-a1-edf")
+    imp_bdf = import_recording(bdf, ws, "sub-a1-bdf", recording_id="rec-a1-bdf")
     assert len(imp_edf["channels"]) == 32
     assert len(imp_bdf["channels"]) == 32
     assert len(imp_edf["events"]) == 0

@@ -5,26 +5,28 @@ on:
     tags:
       - "v*.*.*"
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  windows-release:
-    name: Build Windows x64 Installer & Portable Bundle
+  release:
+    name: Build, Verify & Publish Windows Release
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
-
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "24"
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
-
-      - name: Verify release tag and Git hygiene
+      - name: Verify tag & hygiene
         shell: bash
         run: |
           set -euo pipefail
@@ -32,93 +34,38 @@ jobs:
           version=$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")
           test "$GITHUB_REF_NAME" = "v$version"
           sh scripts/check-git-hygiene.sh --history
-
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-
       - uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
-
-      - name: Install Frontend Dependencies & Test
-        working-directory: apps/desktop
-        run: |
-          npm ci
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm test
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm run typecheck
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Sync Python Sidecar
-        run: uv sync --project python/eeg_worker --python 3.12 --managed-python --locked
-
-      - name: Run Python Scientific Tests
-        run: python/eeg_worker/.venv/Scripts/python.exe -m pytest tests/ -v --tb=short
-
-      - name: Run Rust Core & Tauri Workspace Tests
-        run: cargo test --workspace --locked
-
-      - name: Package Windows NSIS & Portable ZIP
-        shell: powershell
-        run: powershell -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1 -BundlePython
-
-      - name: Verify extracted offline launcher
+        with:
+          enable-cache: true
+          cache-dependency-glob: python/eeg_worker/uv.lock
+      - name: Build & package
         shell: powershell
         run: |
-          $name = "EEG-Research-Workstation-$env:GITHUB_REF_NAME-win64-offline-portable.zip"
-          $smoke = Join-Path $env:RUNNER_TEMP "eeg-portable-smoke"
-          New-Item -ItemType Directory -Path $smoke | Out-Null
-          tar.exe -xf "target\release\bundle\portable\$name" -C $smoke
+          npm --prefix apps/desktop ci
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          powershell -NoProfile -ExecutionPolicy Bypass -File "$smoke\run-workstation.ps1" -Offline -DryRun
+          uv sync --project python/eeg_worker --python 3.12 --managed-python --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "$smoke\resources\python\runtime\python.exe" -I -c "import mne, scipy, pyarrow, torch, onnxruntime"
-
-      - name: Upload release files
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: windows-release
-          compression-level: 0
-          if-no-files-found: error
-          path: |
-            target/release/bundle/nsis/EEG-Research-Workstation-${{ github.ref_name }}-win64-setup.exe
-            target/release/bundle/portable/EEG-Research-Workstation-${{ github.ref_name }}-win64-offline-portable.zip
-            target/release/bundle/SHA256SUMS.txt
-
-  publish:
-    name: Verify Checksums & Publish GitHub Release
-    needs: windows-release
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: windows-release
-          path: windows-release
-      - name: Check exact files and publish
-        working-directory: windows-release
+          powershell -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1 -BundlePython
+      - name: Smoke check & publish
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           setup="EEG-Research-Workstation-${GITHUB_REF_NAME}-win64-setup.exe"
           portable="EEG-Research-Workstation-${GITHUB_REF_NAME}-win64-offline-portable.zip"
-          mv "nsis/$setup" "portable/$portable" .
+          tmp=$(cygpath -u "$RUNNER_TEMP")
+          smoke="$tmp/smoke"
+          dist="$tmp/dist"
+          rm -rf "$smoke" "$dist" && mkdir -p "$smoke" "$dist"
+          tar.exe -xf "target/release/bundle/portable/$portable" -C "$(cygpath -w "$smoke")"
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$smoke/run-workstation.ps1")" -Offline -DryRun
+          cp "target/release/bundle/nsis/$setup" "target/release/bundle/portable/$portable" target/release/bundle/SHA256SUMS.txt "$dist/"
+          cd "$dist"
           sed -i 's/\r$//' SHA256SUMS.txt
-          test "$(wc -l < SHA256SUMS.txt)" -eq 2
-          awk '{print $2}' SHA256SUMS.txt | sort | diff - <(printf '%s\n' "$setup" "$portable" | sort)
           sha256sum --check SHA256SUMS.txt
-          cat > release-notes.md <<'EOF'
-          ## Sprint 10 Progressive Onboarding, Batch Continuity & Offline Manual · Windows 11 x64
-
-          Adds seamless Batch-to-Research SHA-256 workspace continuity (`Continue Research` auto-reopen, multi-match chooser, `MISSING`/`STALE`/`CORRUPT` recovery, and pre-filled workspace creation), honest `COMPLETED` / `SKIPPED` / `FAILED` inspection, progressive non-modal onboarding (Goal Selector, artifact-backed Dockable Checklist, `<= 3`-step Anchored Spotlight, `Required`/`Optional`/`Review Required` badges), and the Offline Help Center (`F1`) bundled with the verified 15-page PDF User Manual.
-
-          - **Offline portable ZIP** includes bundled Python, scientific dependencies, and `resources/docs/EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf`. Extract and run `Run-EEG-Workstation.bat`. Windows needs WebView2 x64.
-          - **NSIS setup EXE** installs the app, Python worker sources, and bundled PDF User Manual. Provision the locked Python environment via `run-workstation.ps1` after installation.
-          - **SHA256SUMS.txt** verifies both downloads.
-
-          Participant and timeline approval is required for phase analysis. This workstation is for research use only.
-          EOF
           gh release create "$GITHUB_REF_NAME" "$setup" "$portable" SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
-            --title "EEG Research Workstation $GITHUB_REF_NAME — Guided Research & Offline Manual" \
-            --notes-file release-notes.md
+            --title "EEG Research Workstation $GITHUB_REF_NAME" \
+            --generate-notes

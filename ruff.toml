@@ -1,0 +1,9 @@
+line-length = 88
+
+[lint]
+ignore = [
+    "E501",    # Line too long
+    "BLE001",  # Do not catch blind exception `Exception`
+    "S110",    # try-except-pass detected
+    "RUF046",  # Redundant int cast
+]
