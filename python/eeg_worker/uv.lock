@@ -87,12 +87,13 @@ wheels = [
 
 [[package]]
 name = "braindecode"
-version = "2.0.0"
+version = "2.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "docstring-inheritance" },
     { name = "einops" },
     { name = "h5py" },
+    { name = "jinja2" },
     { name = "joblib" },
     { name = "mne" },
     { name = "mne-bids" },
@@ -104,9 +105,9 @@ dependencies = [
     { name = "torchinfo" },
     { name = "wfdb" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/2f/59/0906473c1846f269fcd4f45f459c2dac22061839e17224edf8c94bc0fbb0/braindecode-2.0.0.tar.gz", hash = "sha256:14bb2155a20b243522e2ff7c097d8464cbe7f0e1484f60ff2c0b8d72bc036628", size = 934813, upload-time = "2026-11-02T19:54:10.708Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/cc/a1/f1816869134cb7f5b3c9fcfa400dd93a21c10ded9d2448c7a1c4b1ac4f71/braindecode-2.1.0.tar.gz", hash = "sha256:7f0946047dec061d425ec148141b697bc7d896271ff859e5e1bd9b9bc3ed2ee1", size = 1179876, upload-time = "2026-11-23T18:23:18.209Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4b/57/6cec41b92bf4b28879894f632cab822a24c79d27d240ce2dce1b2017844e/braindecode-2.0.0-py3-none-any.whl", hash = "sha256:0e5e40281a9dff796ac4adec6c960338be5a27ed3ec245ff4c0c1948a88f7b68", size = 927804, upload-time = "2026-11-02T19:54:08.904Z" },
+    { url = "https://files.pythonhosted.org/packages/2d/05/90b59d2df07edc22411e24930dddd3236f92968a733976dcd4f04c4343eb/braindecode-2.1.0-py3-none-any.whl", hash = "sha256:a1ae06050e2ccc9133288ae7d8553a2fadc1475d24f31790d1e3013d83cff65a", size = 1149955, upload-time = "2026-11-23T18:23:16.685Z" },
 ]
 
 [[package]]
