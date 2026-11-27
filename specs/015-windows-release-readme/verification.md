@@ -1,22 +1,19 @@
-# Verification Record — Spec 015: Windows v0.8.0 Release & README
+# Verification Record — Spec 015: Windows v0.8.0 Release, Direct-Run Target & README
 
-## 1. Local Code, Packaging & Clean-Sandbox Checks (2026-11-27)
+## 1. Local Code, Packaging & Direct-Run Checks (2026-11-27)
 
 | Check | Command / Action | Result | Notes |
 | --- | --- | --- | --- |
-| Self-contained build | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1 -BundlePython` | **PASS** | Produced `EEG-Research-Workstation-v0.8.0-win64-setup.exe` (`371.32 MiB`) and `EEG-Research-Workstation-v0.8.0-win64-offline-portable.zip` (`381.92 MiB`) + `SHA256SUMS.txt` |
-| Silent NSIS install | `EEG-Research-Workstation-v0.8.0-win64-setup.exe /S /D=D:\SEMESTER13\EEGPROJECT\target\tmp-clean-install` | **PASS** | `NSIS_EXIT=0`; silently unpacked Python `3.12` runtime (`resources\python\runtime\python.exe`) and deleted temporary `.tar.gz` |
-| Isolated PATH runtime | `python.exe -u -m eeg_worker health` with `PATH=C:\Windows\System32;C:\Windows` and no `EEG_WORKSPACE_ROOT` | **PASS** | `SIDECAR_EXIT=0`; verified `mne 1.13.2`, `scipy 1.18.1`, `torch 2.15.0+cpu`, `braindecode 2.0.0`, `onnxruntime 1.32.0` |
-| Installed desktop startup | Launch `eeg-research-workstation.exe` inside isolated PATH | **PASS** | `APP_HAS_EXITED=False`; created local `database\research.sqlite` without terminal steps |
-| Silent NSIS uninstall | `uninstall.exe /S _?=...` | **PASS** | Removed installed binary and 32,779 runtime files (`RUNTIME_AFTER_UNINSTALL=False`, `EXE_AFTER_UNINSTALL=False`) |
-| Portable offline bundle | Extract `-offline-portable.zip` + run `run-workstation.ps1 -Offline -DryRun` under stripped `PATH` | **PASS** | `PORTABLE_DRYRUN_EXIT=0`, `BAT_HAS_BYPASS=True`, `PORTABLE_SIDECAR_EXIT=0` |
-| Python lint & tests | `ruff check python/eeg_worker tests/ --ignore E501` & `pytest tests/ -q` | **PASS** | `All checks passed!`; `110 passed` |
-| Frontend typecheck & Vitest | `npm --prefix apps/desktop run typecheck` & `npm test` | **PASS** | `tsc --noEmit` exit `0`; `9` files, `46 passed` |
-| Rust workspace tests | `cargo test --workspace --locked --quiet` | **PASS** | `16 passed` (`4` Tauri unit + `12` core integration tests) |
-| Offline User Manual PDF | `node scripts/build-user-manual-pdf.mjs` | **PASS** | Generated `v0.8.0` `EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf` (`1241.7 KiB`) |
-| Clean blank Windows VM (no WebView2) | Isolated VM test lacking preinstalled WebView2 x64 | **NOT RUN** | `webviewInstallMode = downloadBootstrapper (silent: true)` compiled into NSIS; host has WebView2 `157.0.4341.60`; CI `.github/workflows/release.yml` runs NSIS `/S` + portable checks on ephemeral `windows-latest` VM |
+| Spec Kit prerequisite gate | `powershell -NoProfile -ExecutionPolicy Bypass -File .specify/scripts/powershell/check-prerequisites.ps1 -Json -RequireSpec -RequireTasks -IncludeTasks` | **PASS** | Resolved `specs/015-windows-release-readme` with `tasks.md` |
+| Packaging contract tests (RED -> GREEN) | `uv run --project python/eeg_worker --locked pytest tests/test_packaging_release_contract.py -q` | **PASS** | `2 failed` before implementation; `4 passed` after changes |
+| Self-contained build + Milestone 30 | `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1 -BundlePython -ArchiveMilestone verified-release` | **PASS** | Rebuilt `target/release/eeg-research-workstation.exe` (`13,824,512` B), synced `resources/` (`docs`, `eeg_worker`, `runtime`), cleaned `bundle/` (`EEG-Research-Workstation-v0.8.0-win64-setup.exe` `389,361,063` B, `-offline-portable.zip` `400,468,314` B, `SHA256SUMS.txt`), and created `target/30_20261127_v0.8.0_verified-release/release/` with direct `.exe` + `resources/` + `bundle/` |
+| PDF Manual SHA-256 parity | Compare `docs/manual/EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf`, `target/release/resources/docs/...`, and `target/30_.../release/resources/docs/...` | **PASS** | Identical SHA-256 `64608661386CA594D321EFF3747356552C221015825390ACA47FF4B3C9853E1D` |
+| Direct executable launch (isolated PATH) | Run `run-workstation.ps1 -Offline -DryRun`, `python.exe -u -m eeg_worker health --fast`, and launch `target/30_20261127_v0.8.0_verified-release/release/eeg-research-workstation.exe` with `PATH` stripped of Python/`uv` | **PASS** | `ARCH_EXE_HAS_EXITED=False`, `ARCH_DB_CREATED=True`; `health` returned `status: "ok"`, `python 3.12.13`, `mne 1.13.2`, `torch 2.15.0`, `onnxruntime 1.32.0` |
+| Silent NSIS install & uninstall | `EEG-Research-Workstation-v0.8.0-win64-setup.exe /S /D=...` -> `eeg_worker health --fast` -> `uninstall.exe /S` | **PASS** | `NSIS_INSTALL_EXIT=0`; installed sidecar `health` returned `status: "ok"`; `NSIS_UNINSTALL_EXIT=0` |
+| Full verification suite | `ruff check`, `npm run typecheck`, `npm test`, `cargo test --workspace --locked`, `pytest tests/ -q`, `check-git-hygiene.sh --history` | **PASS** | `ruff`: 0 issues; `tsc --noEmit`: 0 errors; Vitest: `9` files / `46` passed; Cargo: `16` passed; Pytest: `114` passed; Git hygiene: `PASS` |
+| Clean blank Windows VM (no WebView2) | Isolated VM test lacking preinstalled Microsoft Edge WebView2 x64 | **NOT RUN** | `webviewInstallMode = downloadBootstrapper (silent: true)` compiled into NSIS; host has WebView2 `157.0.4341.60` |
 
-## 2. GitHub Release & Remote Synchronization
+## 2. GitHub Merge, Branch Hygiene & Release Synchronization
 
-- Branch `main` synchronized cleanly with `0.8.0` across `README.md`, `CHANGELOG.md`, `apps/desktop/package.json`, `package-lock.json`, `apps/desktop/src-tauri/Cargo.toml`, `apps/desktop/src-tauri/tauri.conf.json`, `docs/manual/USER_MANUAL.md`, and `docs/setup/packaging-offline.md`.
-- Tagged `v0.8.0` and published via `.github/workflows/release.yml` (`EEG-Research-Workstation-v0.8.0-win64-setup.exe`, `EEG-Research-Workstation-v0.8.0-win64-offline-portable.zip`, `SHA256SUMS.txt`).
+- Committed on `codex/release-target-exe-sdd` -> PR -> squash-merged into `main`.
+- Tagged `v0.8.0` on `main` HEAD and published via `.github/workflows/release.yml` (`--clobber` idempotent release upload).
