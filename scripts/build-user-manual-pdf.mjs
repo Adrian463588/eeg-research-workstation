@@ -366,10 +366,10 @@ const fullHtml = `<!doctype html>
 <body>
   <section class="cover">
     <div>
-      <span class="cover-badge">Offline Research Documentation · v0.6.0</span>
+      <span class="cover-badge">Offline Research Documentation · v0.8.0</span>
       <h1>EEG Research Workstation<br/>User Manual</h1>
       <p class="cover-sub">
-        Complete end-to-end reference for single-recording inspection, multi-participant Batch EEG processing, Research Workbench quality control, Excel Time Frame alignment, participant-level EDA &amp; ANOVA, and ONNX parity verification on Windows 11 x64.
+        Complete end-to-end reference for single-recording inspection, multi-participant Batch EEG processing, Research Workbench quality control, Excel Time Frame alignment, QEEG Brain Mapping, participant-level EDA &amp; ANOVA, and ONNX parity verification on Windows 11 x64.
       </p>
       <div class="cover-box">
         RESEARCH CLASSIFICATION ONLY — NOT FOR CLINICAL OR MEDICAL DIAGNOSIS.<br/>
@@ -378,7 +378,7 @@ const fullHtml = `<!doctype html>
     </div>
     <div class="cover-meta">
       <span>Stack: Tauri v2 · React 19 · Rust · Python 3.12 / MNE / ORT</span>
-      <span>Release v0.6.0 · GPL-3.0-only</span>
+      <span>Release v0.8.0 · GPL-3.0-only</span>
     </div>
   </section>
   <main class="content">
@@ -397,7 +397,7 @@ try {
     printBackground: true,
     displayHeaderFooter: true,
     headerTemplate:
-      '<div style="font-size:8px;color:#667085;width:100%;padding:0 16mm;display:flex;justify-content:space-between;font-family:Segoe UI,Arial,sans-serif;"><span>EEG Research Workstation v0.6.0 — User Manual</span><span>Offline Non-Diagnostic Research Scope</span></div>',
+      '<div style="font-size:8px;color:#667085;width:100%;padding:0 16mm;display:flex;justify-content:space-between;font-family:Segoe UI,Arial,sans-serif;"><span>EEG Research Workstation v0.8.0 — User Manual</span><span>Offline Non-Diagnostic Research Scope</span></div>',
     footerTemplate:
       '<div style="font-size:8px;color:#667085;width:100%;padding:0 16mm;display:flex;justify-content:space-between;font-family:Segoe UI,Arial,sans-serif;"><span>Local &amp; Confidential Research Use</span><span>Page <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>',
     margin: { top: '20mm', bottom: '20mm', left: '16mm', right: '16mm' },

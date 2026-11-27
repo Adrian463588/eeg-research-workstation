@@ -840,7 +840,7 @@ export function SettingsScreen(props: {
           <div className="space-y-3 text-[12px]">
             <div className="rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5">
               <p className="font-semibold text-[#F5F5F6]">
-                EEG Research Workstation Manual (v{manualInfo?.version ?? '0.6.0'})
+                EEG Research Workstation Manual (v{manualInfo?.version ?? '0.8.0'})
               </p>
               <p className="font-mono-tech mt-1 break-all text-[11px] text-[#A5A8B1]">
                 {manualInfo

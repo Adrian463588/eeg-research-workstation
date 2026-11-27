@@ -18,56 +18,7 @@ $TauriConfPath = Join-Path $RepoRoot "apps\desktop\src-tauri\tauri.conf.json"
 $TauriConf = Get-Content $TauriConfPath -Raw | ConvertFrom-Json
 $Version = [string]$TauriConf.version
 
-if (-not $SkipBuild) {
-    Push-Location (Join-Path $RepoRoot "apps\desktop")
-    try {
-        npm run typecheck
-        if ($LASTEXITCODE -ne 0) { throw "npm run typecheck failed" }
-        npm run build
-        if ($LASTEXITCODE -ne 0) { throw "npm run build failed" }
-
-        $hasCargoTauri = $false
-        try {
-            $null = cargo tauri --version 2>$null
-            if ($LASTEXITCODE -eq 0) { $hasCargoTauri = $true }
-        }
-        catch {
-            $hasCargoTauri = $false
-        }
-
-        Push-Location (Join-Path $RepoRoot "apps\desktop\src-tauri")
-        $PreviousTargetDir = $env:CARGO_TARGET_DIR
-        try {
-            $tauriArgs = @("build", "--bundles", "nsis", "--ci", "--no-sign")
-            if ($TargetDir -ne "target") {
-                $env:CARGO_TARGET_DIR = $TargetRoot
-            }
-            if ($hasCargoTauri) {
-                & cargo tauri @tauriArgs
-            }
-            else {
-                & npx --yes "@tauri-apps/cli@2.12.6" @tauriArgs
-            }
-            if ($LASTEXITCODE -ne 0) {
-                throw "tauri build failed with exit code $LASTEXITCODE"
-            }
-        }
-        finally {
-            $env:CARGO_TARGET_DIR = $PreviousTargetDir
-            Pop-Location
-        }
-    }
-    finally {
-        Pop-Location
-    }
-}
-
 $ReleaseDir = Join-Path $TargetRoot "release"
-$ExePath = Join-Path $ReleaseDir "eeg-research-workstation.exe"
-if (-not (Test-Path $ExePath)) {
-    throw "Release binary not found at $ExePath"
-}
-
 $BundleDir = Join-Path $ReleaseDir "bundle"
 $PortableRoot = Join-Path $BundleDir "portable"
 $Flavor = if ($BundlePython) { "-offline" } else { "" }
@@ -85,17 +36,8 @@ if (Test-Path $StageDir) {
 New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "resources\python\eeg_worker") | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "resources\docs") | Out-Null
 
-$ManualPdfPath = Join-Path $RepoRoot "docs\manual\EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf"
-if (-not (Test-Path $ManualPdfPath)) {
-    throw "Bundled offline User Manual PDF missing: $ManualPdfPath"
-}
-
-Copy-Item $ExePath (Join-Path $StageDir "eeg-research-workstation.exe")
-Copy-Item (Join-Path $RepoRoot "python\eeg_worker\*.py") (Join-Path $StageDir "resources\python\eeg_worker\")
-Copy-Item (Join-Path $RepoRoot "python\eeg_worker\pyproject.toml") (Join-Path $StageDir "resources\python\eeg_worker\")
-Copy-Item (Join-Path $RepoRoot "python\eeg_worker\uv.lock") (Join-Path $StageDir "resources\python\eeg_worker\")
-Copy-Item $ManualPdfPath (Join-Path $StageDir "resources\docs\EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf")
-Copy-Item (Join-Path $RepoRoot "scripts\run-workstation.ps1") (Join-Path $StageDir "run-workstation.ps1")
+$NsisRuntimeTarGz = $null
+$BundleConfigPath = $null
 
 if ($BundlePython) {
     $Worker = Join-Path $RepoRoot "python\eeg_worker"
@@ -123,7 +65,110 @@ if ($BundlePython) {
     Copy-RuntimeTree (Join-Path $Worker ".venv\Lib\site-packages") (Join-Path $Runtime "Lib\site-packages") @("__pycache__")
     & (Join-Path $Runtime "python.exe") -I -c "import sys, mne, scipy, pyarrow, torch, onnxruntime; from pathlib import Path; assert Path(sys.prefix) == Path(sys.executable).parent"
     if ($LASTEXITCODE -ne 0) { throw "Bundled scientific Python failed its import check." }
+
+    if (-not $SkipBuild) {
+        New-Item -ItemType Directory -Force -Path $ReleaseDir | Out-Null
+        $NsisRuntimeTarGz = Join-Path $ReleaseDir "python-runtime.tar.gz"
+        if (Test-Path -LiteralPath $NsisRuntimeTarGz) {
+            Remove-Item -LiteralPath $NsisRuntimeTarGz -Force
+        }
+        Write-Host "[EEG Workstation] Packing compressed Python 3.12 runtime for NSIS installer..."
+        & tar.exe -czf $NsisRuntimeTarGz -C $Runtime .
+        if ($LASTEXITCODE -ne 0) { throw "Failed to compress Python runtime archive for NSIS." }
+
+        $BundleConfigPath = Join-Path $ReleaseDir "tauri.bundle-python.json"
+        $TarForward = $NsisRuntimeTarGz.Replace('\', '/')
+        $HooksForward = (Join-Path $RepoRoot "apps\desktop\src-tauri\nsis\hooks.nsh").Replace('\', '/')
+        $Overlay = @{
+            bundle = @{
+                resources = @{
+                    "$TarForward" = "resources/python/python-runtime.tar.gz"
+                }
+                windows = @{
+                    nsis = @{
+                        compression = "none"
+                        installerHooks = $HooksForward
+                    }
+                }
+            }
+        } | ConvertTo-Json -Depth 6
+        [System.IO.File]::WriteAllText($BundleConfigPath, $Overlay, [System.Text.UTF8Encoding]::new($false))
+    }
 }
+
+try {
+    if (-not $SkipBuild) {
+        Push-Location (Join-Path $RepoRoot "apps\desktop")
+        try {
+            npm run typecheck
+            if ($LASTEXITCODE -ne 0) { throw "npm run typecheck failed" }
+            npm run build
+            if ($LASTEXITCODE -ne 0) { throw "npm run build failed" }
+
+            $hasCargoTauri = $false
+            try {
+                $null = cargo tauri --version 2>$null
+                if ($LASTEXITCODE -eq 0) { $hasCargoTauri = $true }
+            }
+            catch {
+                $hasCargoTauri = $false
+            }
+
+            Push-Location (Join-Path $RepoRoot "apps\desktop\src-tauri")
+            $PreviousTargetDir = $env:CARGO_TARGET_DIR
+            try {
+                $tauriArgs = @("build", "--bundles", "nsis", "--ci", "--no-sign")
+                if ($BundleConfigPath) {
+                    $tauriArgs += @("--config", $BundleConfigPath)
+                }
+                if ($TargetDir -ne "target") {
+                    $env:CARGO_TARGET_DIR = $TargetRoot
+                }
+                if ($hasCargoTauri) {
+                    & cargo tauri @tauriArgs
+                }
+                else {
+                    & npx --yes "@tauri-apps/cli@2.12.6" @tauriArgs
+                }
+                if ($LASTEXITCODE -ne 0) {
+                    throw "tauri build failed with exit code $LASTEXITCODE"
+                }
+            }
+            finally {
+                $env:CARGO_TARGET_DIR = $PreviousTargetDir
+                Pop-Location
+            }
+        }
+        finally {
+            Pop-Location
+        }
+    }
+}
+finally {
+    if ($NsisRuntimeTarGz -and (Test-Path -LiteralPath $NsisRuntimeTarGz)) {
+        Remove-Item -LiteralPath $NsisRuntimeTarGz -Force -ErrorAction SilentlyContinue
+    }
+    if ($BundleConfigPath -and (Test-Path -LiteralPath $BundleConfigPath)) {
+        Remove-Item -LiteralPath $BundleConfigPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
+$ExePath = Join-Path $ReleaseDir "eeg-research-workstation.exe"
+if (-not (Test-Path $ExePath)) {
+    throw "Release binary not found at $ExePath"
+}
+
+$ManualPdfPath = Join-Path $RepoRoot "docs\manual\EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf"
+if (-not (Test-Path $ManualPdfPath)) {
+    throw "Bundled offline User Manual PDF missing: $ManualPdfPath"
+}
+
+Copy-Item $ExePath (Join-Path $StageDir "eeg-research-workstation.exe")
+Copy-Item (Join-Path $RepoRoot "python\eeg_worker\*.py") (Join-Path $StageDir "resources\python\eeg_worker\")
+Copy-Item (Join-Path $RepoRoot "python\eeg_worker\pyproject.toml") (Join-Path $StageDir "resources\python\eeg_worker\")
+Copy-Item (Join-Path $RepoRoot "python\eeg_worker\uv.lock") (Join-Path $StageDir "resources\python\eeg_worker\")
+Copy-Item $ManualPdfPath (Join-Path $StageDir "resources\docs\EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf")
+Copy-Item (Join-Path $RepoRoot "scripts\run-workstation.ps1") (Join-Path $StageDir "run-workstation.ps1")
 
 $LauncherOptions = if ($BundlePython) { " -Offline" } else { "" }
 
@@ -131,7 +176,7 @@ $BatContent = @"
 @echo off
 setlocal
 cd /d "%~dp0"
-powershell -NoProfile -File "%~dp0run-workstation.ps1"$LauncherOptions
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0run-workstation.ps1"$LauncherOptions
 if errorlevel 1 (
   echo.
   echo Launch failed. See error message above.
@@ -141,7 +186,7 @@ if errorlevel 1 (
 Set-Content -Path (Join-Path $StageDir "Run-EEG-Workstation.bat") -Value $BatContent -Encoding Ascii
 
 $RuntimeNotes = if ($BundlePython) {
-    "  - Python and the locked scientific runtime are included. WebView2 x64 must already be installed."
+    "  - Python and the locked scientific runtime are included. Microsoft Edge WebView2 x64 must already be installed."
 } else {
     "  - First launch can provision the locked Python runtime using uv and an internet connection."
 }
@@ -151,9 +196,9 @@ EEG Research Workstation v$Version (Windows x64 Offline)
 
 1-Click Start:
 --------------
-Double-click Run-EEG-Workstation.bat
+Double-click Run-EEG-Workstation.bat (or eeg-research-workstation.exe)
 $RuntimeNotes
-  - Subsequent launches start immediately.
+  - Zero manual terminal setup required.
 
 Research Notice: RESEARCH CLASSIFICATION ONLY - NOT FOR CLINICAL OR MEDICAL DIAGNOSIS.
 "@
