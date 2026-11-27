@@ -14,7 +14,7 @@
 | Frontend typecheck & Vitest | `npm --prefix apps/desktop run typecheck` & `npm test` | **PASS** | `tsc --noEmit` exit `0`; `9` files, `46 passed` |
 | Rust workspace tests | `cargo test --workspace --locked --quiet` | **PASS** | `16 passed` (`4` Tauri unit + `12` core integration tests) |
 | Offline User Manual PDF | `node scripts/build-user-manual-pdf.mjs` | **PASS** | Generated `v0.8.0` `EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf` (`1241.7 KiB`) |
-| Clean blank Windows VM (no WebView2) | Isolated VM test lacking preinstalled WebView2 x64 | **NOT RUN** | `webviewInstallMode = downloadBootstrapper (silent: true)` compiled into NSIS; host already has WebView2 `157.0.4341.60` |
+| Clean blank Windows VM (no WebView2) | Isolated VM test lacking preinstalled WebView2 x64 | **NOT RUN** | `webviewInstallMode = downloadBootstrapper (silent: true)` compiled into NSIS; host has WebView2 `157.0.4341.60`; CI `.github/workflows/release.yml` runs NSIS `/S` + portable checks on ephemeral `windows-latest` VM |
 
 ## 2. GitHub Release & Remote Synchronization
 

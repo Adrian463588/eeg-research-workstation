@@ -57,10 +57,19 @@ jobs:
           portable="EEG-Research-Workstation-${GITHUB_REF_NAME}-win64-offline-portable.zip"
           tmp=$(cygpath -u "$RUNNER_TEMP")
           smoke="$tmp/smoke"
+          nsis_smoke="$tmp/nsis-install"
           dist="$tmp/dist"
-          rm -rf "$smoke" "$dist" && mkdir -p "$smoke" "$dist"
-          tar.exe -xf "target/release/bundle/portable/$portable" -C "$(cygpath -w "$smoke")"
-          powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$smoke/run-workstation.ps1")" -Offline -DryRun
+          rm -rf "$smoke" "$nsis_smoke" "$dist" && mkdir -p "$smoke" "$dist"
+          win_tar="$(cygpath -u "${SYSTEMROOT:-C:/Windows}")/System32/tar.exe"
+          smoke_win="$(cygpath -w "$smoke")"
+          nsis_win="$(cygpath -w "$nsis_smoke")"
+          "$win_tar" -xf "target/release/bundle/portable/$portable" -C "$smoke_win"
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$smoke_win\\run-workstation.ps1" -Offline -DryRun
+          powershell -NoProfile -Command "Start-Process -Wait -FilePath 'target/release/bundle/nsis/$setup' -ArgumentList \"/S /D=$nsis_win\""
+          test -f "$nsis_smoke/eeg-research-workstation.exe"
+          test -f "$nsis_smoke/resources/python/runtime/python.exe"
+          MSYS_NO_PATHCONV=1 PATH="/c/Windows/System32:/c/Windows" PYTHONPATH="$nsis_win\\resources\\python" PYTHONNOUSERSITE=1 \
+            "$nsis_smoke/resources/python/runtime/python.exe" -u -m eeg_worker health --fast
           cp "target/release/bundle/nsis/$setup" "target/release/bundle/portable/$portable" target/release/bundle/SHA256SUMS.txt "$dist/"
           cd "$dist"
           sed -i 's/\r$//' SHA256SUMS.txt
