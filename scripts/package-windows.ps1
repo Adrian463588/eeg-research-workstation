@@ -1,7 +1,8 @@
 param(
     [switch]$SkipBuild,
     [switch]$BundlePython,
-    [string]$TargetDir = "target"
+    [string]$TargetDir = "target",
+    [string]$ArchiveMilestone = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -14,6 +15,7 @@ $TargetPrefix = $ExpectedTargetBase + [System.IO.Path]::DirectorySeparatorChar
 if (-not ($TargetRoot.Equals($ExpectedTargetBase, [System.StringComparison]::OrdinalIgnoreCase) -or $TargetRoot.StartsWith($TargetPrefix, [System.StringComparison]::OrdinalIgnoreCase))) {
     throw "TargetDir must resolve inside $ExpectedTargetBase (never create sibling build folders outside target/)."
 }
+
 $TauriConfPath = Join-Path $RepoRoot "apps\desktop\src-tauri\tauri.conf.json"
 $TauriConf = Get-Content $TauriConfPath -Raw | ConvertFrom-Json
 $Version = [string]$TauriConf.version
@@ -21,82 +23,209 @@ $Version = [string]$TauriConf.version
 $ReleaseDir = Join-Path $TargetRoot "release"
 $BundleDir = Join-Path $ReleaseDir "bundle"
 $PortableRoot = Join-Path $BundleDir "portable"
+$TmpRoot = Join-Path $TargetRoot "tmp"
+$StageRoot = Join-Path $TmpRoot "portable-stage"
 $Flavor = if ($BundlePython) { "-offline" } else { "" }
-$StageDir = Join-Path $PortableRoot "EEG-Research-Workstation-v$Version-win64$Flavor"
+$StageDir = Join-Path $StageRoot "EEG-Research-Workstation-v$Version-win64$Flavor"
 
-if (Test-Path $StageDir) {
-    $ResolvedStage = (Resolve-Path -LiteralPath $StageDir).Path
-    $ResolvedPortable = (Resolve-Path -LiteralPath $PortableRoot).Path
-    if ((Split-Path -Parent $ResolvedStage) -ne $ResolvedPortable -or
-            ((Get-Item -LiteralPath $ResolvedStage).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-        throw "Portable staging path must be a regular directory under $ResolvedPortable"
+function Invoke-RobocopyMirror {
+    param(
+        [Parameter(Mandatory = $true)][string]$Source,
+        [Parameter(Mandatory = $true)][string]$Destination,
+        [string[]]$ExcludedDirectories = @()
+    )
+    New-Item -ItemType Directory -Force -Path $Destination | Out-Null
+    $rcArgs = @($Source, $Destination, "/MIR", "/XJ", "/R:1", "/W:1", "/NFL", "/NDL", "/NJH", "/NJS", "/NP")
+    if ($ExcludedDirectories.Count -gt 0) {
+        $rcArgs += @("/XD") + $ExcludedDirectories
     }
-    Remove-Item -LiteralPath $ResolvedStage -Recurse -Force
+    & robocopy @rcArgs | Out-Null
+    $code = $LASTEXITCODE
+    $global:LASTEXITCODE = 0
+    if ($code -ge 8) {
+        throw "Failed to mirror '$Source' -> '$Destination' (robocopy exit $code)."
+    }
 }
-New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "resources\python\eeg_worker") | Out-Null
-New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "resources\docs") | Out-Null
+
+function Sync-WorkstationResources {
+    param(
+        [Parameter(Mandatory = $true)][string]$Destination,
+        [Parameter(Mandatory = $true)][string]$ExePath,
+        [Parameter(Mandatory = $true)][string]$RepoRootPath,
+        [Parameter(Mandatory = $true)][string]$ManualPdfPath,
+        [Parameter(Mandatory = $true)][string]$AppVersion,
+        [switch]$OfflineRuntime,
+        [string]$RuntimeSource = ""
+    )
+
+    $WorkerDest = Join-Path $Destination "resources\python\eeg_worker"
+    $DocsDest = Join-Path $Destination "resources\docs"
+    New-Item -ItemType Directory -Force -Path $WorkerDest | Out-Null
+    New-Item -ItemType Directory -Force -Path $DocsDest | Out-Null
+
+    Get-ChildItem -LiteralPath $WorkerDest -Filter "*.py" -File -ErrorAction SilentlyContinue | Remove-Item -Force
+    Copy-Item (Join-Path $RepoRootPath "python\eeg_worker\*.py") $WorkerDest -Force
+    Copy-Item (Join-Path $RepoRootPath "python\eeg_worker\pyproject.toml") $WorkerDest -Force
+    Copy-Item (Join-Path $RepoRootPath "python\eeg_worker\uv.lock") $WorkerDest -Force
+    Copy-Item -LiteralPath $ManualPdfPath -Destination (Join-Path $DocsDest "EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf") -Force
+    Copy-Item (Join-Path $RepoRootPath "scripts\run-workstation.ps1") (Join-Path $Destination "run-workstation.ps1") -Force
+
+    $DestExe = Join-Path $Destination "eeg-research-workstation.exe"
+    $ResolvedSourceExe = [System.IO.Path]::GetFullPath($ExePath)
+    $ResolvedDestExe = [System.IO.Path]::GetFullPath($DestExe)
+    if (-not $ResolvedSourceExe.Equals($ResolvedDestExe, [System.StringComparison]::OrdinalIgnoreCase)) {
+        Copy-Item -LiteralPath $ResolvedSourceExe -Destination $ResolvedDestExe -Force
+    }
+
+    $LauncherOptions = if ($OfflineRuntime) { " -Offline" } else { "" }
+    $BatContent = @"
+@echo off
+setlocal
+cd /d "%~dp0"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0run-workstation.ps1"$LauncherOptions
+if errorlevel 1 (
+  echo.
+  echo Launch failed. See error message above.
+  pause
+)
+"@
+    Set-Content -Path (Join-Path $Destination "Run-EEG-Workstation.bat") -Value $BatContent -Encoding Ascii
+
+    $RuntimeNotes = if ($OfflineRuntime) {
+        "  - Python and the locked scientific runtime are included. Microsoft Edge WebView2 x64 must already be installed."
+    } else {
+        "  - First launch can provision the locked Python runtime using uv and an internet connection."
+    }
+    $QuickStart = @"
+EEG Research Workstation v$AppVersion (Windows x64 Offline)
+======================================================
+
+1-Click Start:
+--------------
+Double-click Run-EEG-Workstation.bat (or eeg-research-workstation.exe)
+$RuntimeNotes
+  - Zero manual terminal setup required.
+
+Research Notice: RESEARCH CLASSIFICATION ONLY - NOT FOR CLINICAL OR MEDICAL DIAGNOSIS.
+"@
+    Set-Content -Path (Join-Path $Destination "README-QUICKSTART.txt") -Value $QuickStart -Encoding Utf8
+
+    $RuntimeDest = Join-Path $Destination "resources\python\runtime"
+    if ($RuntimeSource) {
+        $ResolvedRuntimeSrc = [System.IO.Path]::GetFullPath($RuntimeSource)
+        $ResolvedRuntimeDest = [System.IO.Path]::GetFullPath($RuntimeDest)
+        if (-not $ResolvedRuntimeSrc.Equals($ResolvedRuntimeDest, [System.StringComparison]::OrdinalIgnoreCase)) {
+            Invoke-RobocopyMirror -Source $ResolvedRuntimeSrc -Destination $ResolvedRuntimeDest -ExcludedDirectories @("__pycache__")
+        }
+    }
+    elseif (Test-Path -LiteralPath $RuntimeDest) {
+        Remove-Item -LiteralPath $RuntimeDest -Recurse -Force
+    }
+}
+
+function Archive-MilestoneSnapshot {
+    param(
+        [Parameter(Mandatory = $true)][string]$TargetRootPath,
+        [Parameter(Mandatory = $true)][string]$SourceReleaseDir,
+        [Parameter(Mandatory = $true)][string]$AppVersion,
+        [Parameter(Mandatory = $true)][string]$MilestoneName
+    )
+
+    $Sanitized = $MilestoneName.Trim().ToLowerInvariant()
+    if ($Sanitized -notmatch '^[a-z0-9][a-z0-9-]*$') {
+        throw "ArchiveMilestone must match ^[a-z0-9][a-z0-9-]*$ (got '$MilestoneName')."
+    }
+
+    $MaxSlot = 0
+    Get-ChildItem -LiteralPath $TargetRootPath -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+        if ($_.Name -match '^(\d{2,})_') {
+            $Num = [int]$Matches[1]
+            if ($Num -gt $MaxSlot) { $MaxSlot = $Num }
+        }
+    }
+    $NextSlot = ($MaxSlot + 1).ToString("00")
+    $DateStamp = (Get-Date).ToString("yyyyMMdd")
+    $ArchiveDir = Join-Path $TargetRootPath "${NextSlot}_${DateStamp}_v${AppVersion}_${Sanitized}"
+    $ArchiveRelease = Join-Path $ArchiveDir "release"
+    New-Item -ItemType Directory -Force -Path $ArchiveRelease | Out-Null
+
+    foreach ($RootFile in @("eeg-research-workstation.exe", "Run-EEG-Workstation.bat", "run-workstation.ps1", "README-QUICKSTART.txt")) {
+        $Src = Join-Path $SourceReleaseDir $RootFile
+        if (Test-Path -LiteralPath $Src -PathType Leaf) {
+            Copy-Item -LiteralPath $Src -Destination (Join-Path $ArchiveRelease $RootFile) -Force
+        }
+    }
+    Invoke-RobocopyMirror -Source (Join-Path $SourceReleaseDir "resources") -Destination (Join-Path $ArchiveRelease "resources") -ExcludedDirectories @("__pycache__")
+    Invoke-RobocopyMirror -Source (Join-Path $SourceReleaseDir "bundle") -Destination (Join-Path $ArchiveRelease "bundle")
+
+    Write-Host "Milestone archive: $ArchiveDir"
+    return $ArchiveDir
+}
+
+if (Test-Path -LiteralPath $StageDir) {
+    Remove-Item -LiteralPath $StageDir -Recurse -Force
+}
+New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
+New-Item -ItemType Directory -Force -Path $TmpRoot | Out-Null
+New-Item -ItemType Directory -Force -Path $PortableRoot | Out-Null
 
 $NsisRuntimeTarGz = $null
 $BundleConfigPath = $null
-
-if ($BundlePython) {
-    $Worker = Join-Path $RepoRoot "python\eeg_worker"
-    $Python = Join-Path $Worker ".venv\Scripts\python.exe"
-    if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
-        throw "Build the locked local Python environment before bundling."
-    }
-    & uv sync --project $Worker --locked --offline --check
-    if ($LASTEXITCODE -ne 0) { throw "Installed Python dependencies do not match uv.lock." }
-    $Base = & $Python -I -c "import sys; print(sys.base_prefix)"
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $Base "python312.dll") -PathType Leaf)) {
-        throw "The locked Windows CPython 3.12 runtime is unavailable."
-    }
-    $Runtime = Join-Path $StageDir "resources\python\runtime"
-    New-Item -ItemType Directory -Path $Runtime | Out-Null
-    foreach ($Name in @("python.exe", "python3.dll", "python312.dll", "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE.txt")) {
-        Copy-Item -LiteralPath (Join-Path $Base $Name) -Destination $Runtime
-    }
-    function Copy-RuntimeTree($Source, $Destination, $ExcludedDirectories) {
-        & robocopy $Source $Destination /E /XJ /R:1 /W:1 /NFL /NDL /NJH /NJS /NP /XD @ExcludedDirectories | Out-Null
-        if ($LASTEXITCODE -ge 8) { throw "Failed to copy the Python runtime directory." }
-    }
-    Copy-RuntimeTree (Join-Path $Base "DLLs") (Join-Path $Runtime "DLLs") @("__pycache__")
-    Copy-RuntimeTree (Join-Path $Base "Lib") (Join-Path $Runtime "Lib") @("__pycache__", "site-packages")
-    Copy-RuntimeTree (Join-Path $Worker ".venv\Lib\site-packages") (Join-Path $Runtime "Lib\site-packages") @("__pycache__")
-    & (Join-Path $Runtime "python.exe") -I -c "import sys, mne, scipy, pyarrow, torch, onnxruntime; from pathlib import Path; assert Path(sys.prefix) == Path(sys.executable).parent"
-    if ($LASTEXITCODE -ne 0) { throw "Bundled scientific Python failed its import check." }
-
-    if (-not $SkipBuild) {
-        New-Item -ItemType Directory -Force -Path $ReleaseDir | Out-Null
-        $NsisRuntimeTarGz = Join-Path $ReleaseDir "python-runtime.tar.gz"
-        if (Test-Path -LiteralPath $NsisRuntimeTarGz) {
-            Remove-Item -LiteralPath $NsisRuntimeTarGz -Force
-        }
-        Write-Host "[EEG Workstation] Packing compressed Python 3.12 runtime for NSIS installer..."
-        & tar.exe -czf $NsisRuntimeTarGz -C $Runtime .
-        if ($LASTEXITCODE -ne 0) { throw "Failed to compress Python runtime archive for NSIS." }
-
-        $BundleConfigPath = Join-Path $ReleaseDir "tauri.bundle-python.json"
-        $TarForward = $NsisRuntimeTarGz.Replace('\', '/')
-        $HooksForward = (Join-Path $RepoRoot "apps\desktop\src-tauri\nsis\hooks.nsh").Replace('\', '/')
-        $Overlay = @{
-            bundle = @{
-                resources = @{
-                    "$TarForward" = "resources/python/python-runtime.tar.gz"
-                }
-                windows = @{
-                    nsis = @{
-                        compression = "none"
-                        installerHooks = $HooksForward
-                    }
-                }
-            }
-        } | ConvertTo-Json -Depth 6
-        [System.IO.File]::WriteAllText($BundleConfigPath, $Overlay, [System.Text.UTF8Encoding]::new($false))
-    }
-}
+$BundledRuntimeStage = ""
 
 try {
+    if ($BundlePython) {
+        $Worker = Join-Path $RepoRoot "python\eeg_worker"
+        $Python = Join-Path $Worker ".venv\Scripts\python.exe"
+        if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
+            throw "Build the locked local Python environment before bundling."
+        }
+        & uv sync --project $Worker --locked --offline --check
+        if ($LASTEXITCODE -ne 0) { throw "Installed Python dependencies do not match uv.lock." }
+        $Base = & $Python -I -c "import sys; print(sys.base_prefix)"
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $Base "python312.dll") -PathType Leaf)) {
+            throw "The locked Windows CPython 3.12 runtime is unavailable."
+        }
+        $BundledRuntimeStage = Join-Path $StageDir "resources\python\runtime"
+        New-Item -ItemType Directory -Force -Path $BundledRuntimeStage | Out-Null
+        foreach ($Name in @("python.exe", "python3.dll", "python312.dll", "vcruntime140.dll", "vcruntime140_1.dll", "LICENSE.txt")) {
+            Copy-Item -LiteralPath (Join-Path $Base $Name) -Destination $BundledRuntimeStage -Force
+        }
+        Invoke-RobocopyMirror -Source (Join-Path $Base "DLLs") -Destination (Join-Path $BundledRuntimeStage "DLLs") -ExcludedDirectories @("__pycache__")
+        Invoke-RobocopyMirror -Source (Join-Path $Base "Lib") -Destination (Join-Path $BundledRuntimeStage "Lib") -ExcludedDirectories @("__pycache__", "site-packages")
+        Invoke-RobocopyMirror -Source (Join-Path $Worker ".venv\Lib\site-packages") -Destination (Join-Path $BundledRuntimeStage "Lib\site-packages") -ExcludedDirectories @("__pycache__")
+        & (Join-Path $BundledRuntimeStage "python.exe") -I -c "import sys, mne, scipy, pyarrow, torch, onnxruntime; from pathlib import Path; assert Path(sys.prefix) == Path(sys.executable).parent"
+        if ($LASTEXITCODE -ne 0) { throw "Bundled scientific Python failed its import check." }
+
+        if (-not $SkipBuild) {
+            $NsisRuntimeTarGz = Join-Path $TmpRoot "python-runtime.tar.gz"
+            if (Test-Path -LiteralPath $NsisRuntimeTarGz) {
+                Remove-Item -LiteralPath $NsisRuntimeTarGz -Force
+            }
+            Write-Host "[EEG Workstation] Packing compressed Python 3.12 runtime for NSIS installer..."
+            & tar.exe -czf $NsisRuntimeTarGz -C $BundledRuntimeStage .
+            if ($LASTEXITCODE -ne 0) { throw "Failed to compress Python runtime archive for NSIS." }
+
+            $BundleConfigPath = Join-Path $TmpRoot "tauri.bundle-python.json"
+            $TarForward = $NsisRuntimeTarGz.Replace('\', '/')
+            $HooksForward = (Join-Path $RepoRoot "apps\desktop\src-tauri\nsis\hooks.nsh").Replace('\', '/')
+            $Overlay = @{
+                bundle = @{
+                    resources = @{
+                        "$TarForward" = "resources/python/python-runtime.tar.gz"
+                    }
+                    windows = @{
+                        nsis = @{
+                            compression = "none"
+                            installerHooks = $HooksForward
+                        }
+                    }
+                }
+            } | ConvertTo-Json -Depth 6
+            [System.IO.File]::WriteAllText($BundleConfigPath, $Overlay, [System.Text.UTF8Encoding]::new($false))
+        }
+    }
+
     if (-not $SkipBuild) {
         Push-Location (Join-Path $RepoRoot "apps\desktop")
         try {
@@ -143,6 +272,60 @@ try {
             Pop-Location
         }
     }
+
+    $ExePath = Join-Path $ReleaseDir "eeg-research-workstation.exe"
+    if (-not (Test-Path -LiteralPath $ExePath -PathType Leaf)) {
+        throw "Release binary not found at $ExePath"
+    }
+
+    $ManualPdfPath = Join-Path $RepoRoot "docs\manual\EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf"
+    if (-not (Test-Path -LiteralPath $ManualPdfPath -PathType Leaf)) {
+        throw "Bundled offline User Manual PDF missing: $ManualPdfPath"
+    }
+
+    Sync-WorkstationResources -Destination $StageDir -ExePath $ExePath -RepoRootPath $RepoRoot -ManualPdfPath $ManualPdfPath -AppVersion $Version -OfflineRuntime:$BundlePython -RuntimeSource $BundledRuntimeStage
+    Sync-WorkstationResources -Destination $ReleaseDir -ExePath $ExePath -RepoRootPath $RepoRoot -ManualPdfPath $ManualPdfPath -AppVersion $Version -OfflineRuntime:$BundlePython -RuntimeSource $BundledRuntimeStage
+
+    Get-ChildItem -LiteralPath $PortableRoot -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+    $PortableZip = Join-Path $PortableRoot "EEG-Research-Workstation-v$Version-win64$Flavor-portable.zip"
+    & tar.exe -a -cf $PortableZip -C $StageDir .
+    if ($LASTEXITCODE -ne 0) { throw "Failed to create the portable ZIP." }
+
+    $NsisDir = Join-Path $BundleDir "nsis"
+    $RawInstaller = Join-Path $NsisDir "$($TauriConf.productName)_${Version}_x64-setup.exe"
+    $CleanSetupExe = [System.IO.Path]::GetFullPath((Join-Path $NsisDir "EEG-Research-Workstation-v$Version-win64-setup.exe"))
+    if (Test-Path -LiteralPath $RawInstaller -PathType Leaf) {
+        Move-Item -LiteralPath $RawInstaller -Destination $CleanSetupExe -Force
+    }
+    if (-not (Test-Path -LiteralPath $CleanSetupExe -PathType Leaf)) {
+        throw "NSIS installer for version $Version was not found."
+    }
+    Get-ChildItem -LiteralPath $NsisDir -File -ErrorAction SilentlyContinue |
+        Where-Object { -not ([System.IO.Path]::GetFullPath($_.FullName)).Equals($CleanSetupExe, [System.StringComparison]::OrdinalIgnoreCase) } |
+        Remove-Item -Force
+
+    $ChecksumsPath = Join-Path $BundleDir "SHA256SUMS.txt"
+    $Checksums = @()
+    foreach ($Artifact in @($PortableZip, $CleanSetupExe)) {
+        if ($Artifact -and (Test-Path -LiteralPath $Artifact -PathType Leaf)) {
+            $Stream = [System.IO.File]::OpenRead($Artifact)
+            $Hasher = [System.Security.Cryptography.SHA256]::Create()
+            try { $Hash = [BitConverter]::ToString($Hasher.ComputeHash($Stream)).Replace('-', '').ToLowerInvariant() }
+            finally { $Hasher.Dispose(); $Stream.Dispose() }
+            $Name = Split-Path -Leaf $Artifact
+            $Checksums += "$Hash  $Name"
+        }
+    }
+    Set-Content -Path $ChecksumsPath -Value $Checksums -Encoding Ascii
+
+    if ($ArchiveMilestone) {
+        $null = Archive-MilestoneSnapshot -TargetRootPath $TargetRoot -SourceReleaseDir $ReleaseDir -AppVersion $Version -MilestoneName $ArchiveMilestone
+    }
+
+    Write-Host "Direct executable: $ExePath"
+    Write-Host "Setup installer:   $CleanSetupExe"
+    Write-Host "Portable bundle:   $PortableZip"
+    Write-Host "SHA256SUMS:        $ChecksumsPath"
 }
 finally {
     if ($NsisRuntimeTarGz -and (Test-Path -LiteralPath $NsisRuntimeTarGz)) {
@@ -151,88 +334,7 @@ finally {
     if ($BundleConfigPath -and (Test-Path -LiteralPath $BundleConfigPath)) {
         Remove-Item -LiteralPath $BundleConfigPath -Force -ErrorAction SilentlyContinue
     }
-}
-
-$ExePath = Join-Path $ReleaseDir "eeg-research-workstation.exe"
-if (-not (Test-Path $ExePath)) {
-    throw "Release binary not found at $ExePath"
-}
-
-$ManualPdfPath = Join-Path $RepoRoot "docs\manual\EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf"
-if (-not (Test-Path $ManualPdfPath)) {
-    throw "Bundled offline User Manual PDF missing: $ManualPdfPath"
-}
-
-Copy-Item $ExePath (Join-Path $StageDir "eeg-research-workstation.exe")
-Copy-Item (Join-Path $RepoRoot "python\eeg_worker\*.py") (Join-Path $StageDir "resources\python\eeg_worker\")
-Copy-Item (Join-Path $RepoRoot "python\eeg_worker\pyproject.toml") (Join-Path $StageDir "resources\python\eeg_worker\")
-Copy-Item (Join-Path $RepoRoot "python\eeg_worker\uv.lock") (Join-Path $StageDir "resources\python\eeg_worker\")
-Copy-Item $ManualPdfPath (Join-Path $StageDir "resources\docs\EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf")
-Copy-Item (Join-Path $RepoRoot "scripts\run-workstation.ps1") (Join-Path $StageDir "run-workstation.ps1")
-
-$LauncherOptions = if ($BundlePython) { " -Offline" } else { "" }
-
-$BatContent = @"
-@echo off
-setlocal
-cd /d "%~dp0"
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0run-workstation.ps1"$LauncherOptions
-if errorlevel 1 (
-  echo.
-  echo Launch failed. See error message above.
-  pause
-)
-"@
-Set-Content -Path (Join-Path $StageDir "Run-EEG-Workstation.bat") -Value $BatContent -Encoding Ascii
-
-$RuntimeNotes = if ($BundlePython) {
-    "  - Python and the locked scientific runtime are included. Microsoft Edge WebView2 x64 must already be installed."
-} else {
-    "  - First launch can provision the locked Python runtime using uv and an internet connection."
-}
-$QuickStart = @"
-EEG Research Workstation v$Version (Windows x64 Offline)
-======================================================
-
-1-Click Start:
---------------
-Double-click Run-EEG-Workstation.bat (or eeg-research-workstation.exe)
-$RuntimeNotes
-  - Zero manual terminal setup required.
-
-Research Notice: RESEARCH CLASSIFICATION ONLY - NOT FOR CLINICAL OR MEDICAL DIAGNOSIS.
-"@
-Set-Content -Path (Join-Path $StageDir "README-QUICKSTART.txt") -Value $QuickStart -Encoding Utf8
-
-$PortableZip = Join-Path $PortableRoot "EEG-Research-Workstation-v$Version-win64$Flavor-portable.zip"
-if (Test-Path $PortableZip) {
-    Remove-Item -Force $PortableZip
-}
-& tar.exe -a -cf $PortableZip -C $StageDir .
-if ($LASTEXITCODE -ne 0) { throw "Failed to create the portable ZIP." }
-
-$NsisDir = Join-Path $BundleDir "nsis"
-$RawInstaller = Join-Path $NsisDir "$($TauriConf.productName)_${Version}_x64-setup.exe"
-if (-not (Test-Path -LiteralPath $RawInstaller -PathType Leaf)) {
-    throw "NSIS installer for version $Version was not found."
-}
-$CleanSetupExe = Join-Path $NsisDir "EEG-Research-Workstation-v$Version-win64-setup.exe"
-Copy-Item -LiteralPath $RawInstaller -Destination $CleanSetupExe -Force
-
-$ChecksumsPath = Join-Path $BundleDir "SHA256SUMS.txt"
-$Checksums = @()
-foreach ($Artifact in @($PortableZip, $CleanSetupExe)) {
-    if ($Artifact -and (Test-Path $Artifact)) {
-        $Stream = [System.IO.File]::OpenRead($Artifact)
-        $Hasher = [System.Security.Cryptography.SHA256]::Create()
-        try { $Hash = [BitConverter]::ToString($Hasher.ComputeHash($Stream)).Replace('-', '').ToLowerInvariant() }
-        finally { $Hasher.Dispose(); $Stream.Dispose() }
-        $Name = Split-Path -Leaf $Artifact
-        $Checksums += "$Hash  $Name"
+    if (Test-Path -LiteralPath $StageDir) {
+        Remove-Item -LiteralPath $StageDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
-Set-Content -Path $ChecksumsPath -Value $Checksums -Encoding Ascii
-
-Write-Host "Setup installer: $CleanSetupExe"
-Write-Host "Portable bundle: $PortableZip"
-Write-Host "SHA256SUMS:      $ChecksumsPath"
