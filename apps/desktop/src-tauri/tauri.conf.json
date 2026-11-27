@@ -36,7 +36,8 @@
     },
     "windows": {
       "webviewInstallMode": {
-        "type": "skip"
+        "type": "downloadBootstrapper",
+        "silent": true
       }
     },
     "icon": [

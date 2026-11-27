@@ -1,6 +1,6 @@
 # EEG Research Workstation — Offline User Manual
 
-**Version:** `0.6.0`  
+**Version:** `0.8.0`  
 **Platform:** Windows 11 x64 (`Tauri v2` · `React 19` · `Rust Core` · `Python 3.12 / MNE / ONNX Runtime`)  
 **Scope Notice:** **RESEARCH CLASSIFICATION ONLY — NOT FOR CLINICAL OR MEDICAL DIAGNOSIS.**
 
@@ -65,14 +65,15 @@ Every screen shares a consistent navigation shell:
 
 ## 3. Installation and Offline Runtime
 
-### Option A — Offline Portable Bundle (`EEG-Research-Workstation-v0.6.0-win64-offline-portable.zip`)
-1. Extract the `.zip` archive to a writable local folder (e.g., `D:\Tools\EEG-Workstation`).
-2. Double-click **`Run-EEG-Workstation.bat`**.
-3. The portable bundle includes the compiled Windows executable (`eeg-research-workstation.exe`), bundled Python `3.12` + `mne`, `scipy`, `statsmodels`, `pyarrow`, `scikit-learn`, `torch`, `braindecode`, `onnxruntime`, and this PDF manual (`resources/docs/EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf`). Zero internet connection is required. Microsoft Edge WebView2 x64 Runtime must be present on Windows 11.
+### Option A — Windows Installer (`EEG-Research-Workstation-v0.8.0-win64-setup.exe`)
+1. Double-click **`EEG-Research-Workstation-v0.8.0-win64-setup.exe`** and follow the setup wizard (`Next -> Install`).
+2. The installer bundles the desktop executable, locked Python `3.12` scientific runtime (`mne`, `scipy`, `statsmodels`, `pyarrow`, `scikit-learn`, `torch`, `braindecode`, `onnxruntime`), and offline PDF manual (`resources/docs/EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf`), and configures WebView2 automatically if missing. No manual terminal steps are required.
+3. Launch **EEG Research Workstation** from the Desktop or Start Menu shortcut.
 
-### Option B — Windows Installer (`EEG-Research-Workstation-v0.6.0-win64-setup.exe`)
-1. Run the installer wizard and launch `run-workstation.ps1` in the installation folder on first launch to provision the locked Python `.venv` environment.
-2. Subsequent launches work offline with zero network calls.
+### Option B — Offline Portable Bundle (`EEG-Research-Workstation-v0.8.0-win64-offline-portable.zip`)
+1. Extract the `.zip` archive to a writable local folder (e.g., `D:\Tools\EEG-Workstation`).
+2. Double-click **`Run-EEG-Workstation.bat`** (or **`eeg-research-workstation.exe`**).
+3. Zero internet connection is required once Microsoft Edge WebView2 x64 Runtime is present on Windows 11.
 
 ---
 
@@ -260,4 +261,4 @@ Every export exposes **`Open Folder`** and **`Copy Path`** controls and records 
 - **`ABSTAIN`:** Safe non-prediction state emitted by ONNX verification when inputs violate channel layout or quality constraints.
 - **`NOT_ESTIMABLE`:** Honest statistical output returned when sample completeness, level count, or variance requirements are unmet.
 
-**Application Version:** `v0.6.0` · **Onboarding Contract Version:** `1.0.0` · **License:** `GPL-3.0-only`
+**Application Version:** `v0.8.0` · **Onboarding Contract Version:** `1.0.0` · **License:** `GPL-3.0-only`

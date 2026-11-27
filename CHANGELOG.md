@@ -2,7 +2,14 @@
 
 All notable changes to the offline **EEG Research Workstation** Windows desktop application are documented here.
 
-## [0.8.0] - 2026-11-25
+## [0.8.0] - 2026-11-27
+
+### Self-Contained Windows Installer & Release Alignment
+
+- **Self-Contained NSIS Setup (`scripts/package-windows.ps1`, `apps/desktop/src-tauri/nsis/hooks.nsh`, `tauri.conf.json`)**:
+  - Bundled the locked Python 3.12 scientific runtime (`python-runtime.tar.gz`) directly inside `EEG-Research-Workstation-v0.8.0-win64-setup.exe` with silent `NSIS_HOOK_POSTINSTALL` extraction into `resources/python/runtime/` and clean `NSIS_HOOK_PREUNINSTALL` removal, eliminating manual terminal setup.
+  - Enabled `webviewInstallMode = "downloadBootstrapper"` (silent) so clean Windows installations without Microsoft Edge WebView2 install it automatically during setup while Windows 11 skips network downloads.
+  - Updated `Run-EEG-Workstation.bat` in `EEG-Research-Workstation-v0.8.0-win64-offline-portable.zip` to pass `-ExecutionPolicy Bypass` so offline portable launches work on fresh Windows installs without terminal configuration.
 
 ### Sprint 14 — Batch QEEG Brain Mapping & Bulk Research Export
 
@@ -22,15 +29,12 @@ All notable changes to the offline **EEG Research Workstation** Windows desktop 
 - **Automated Verification & Release**:
   - Vitest integration tests in `apps/desktop/src/__tests__/batch-qeeg-integration.test.tsx` verifying batch controls, completed batch routing, explorer interactions, export modals, and 0 WCAG 2.2 AA critical/serious violations.
   - Python tests in `tests/test_sprint14_batch_qeeg.py` verifying file formats, cohort grand averages, descriptive statistics, and multi-page PDF generation.
-  - Archived release installer and portable package into sequential slot `target/28_20261125_v0.8.0_sprint14-batch-qeeg/` matching `SHA256SUMS.txt`.
 
 ### Sprint 13 — Unified EEG Analysis Workflow & QEEG UX Hardening
 
 - Unified analysis workflow across Preprocessing, Feature Explorer, and QEEG Brain Mapping with shared analysis state.
 - Implemented selective channel analysis, regional presets (Frontal, Central, Temporal, Parietal, Occipital), and 3-mode spatial degradation (Mode A Full Scalp $\ge 8$ ch, Mode B Regional 4–7 ch, Mode C Sensor-Level $< 4$ ch polar azimuthal nodes).
 - Added passband-aware 30–40 Hz Limited Gamma preset to eliminate false "Unavailable" status when 1–40 Hz cleaning filters are active.
-
-## [0.8.0] - 2026-11-22
 
 ### Sprint 12 — QEEG Montage Repair, Interactive Signal Explorer & Brain Movie
 
