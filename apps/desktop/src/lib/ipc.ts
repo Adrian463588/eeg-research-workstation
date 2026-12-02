@@ -61,10 +61,6 @@ export async function savePartialRecording(sourcePath: string, expectedSha256: s
   return invokeBackend<{ folder: string; sample_count: number }>('save_partial_recording', { sourcePath, expectedSha256, reviewer });
 }
 
-export async function generateSampleFile(kind: 'edf' | 'csv' | 'unknown_dat'): Promise<{ path: string; kind: string }> {
-  return invokeBackend<{ path: string; kind: string }>('generate_sample_file', { kind });
-}
-
 export async function importRecording(params: {
   sourcePath: string;
   participantId: string;
@@ -155,12 +151,37 @@ export async function upsertSubjectLabel(params: {
   return invokeBackend<number>('upsert_subject_label', params);
 }
 
-export async function startSyntheticStudyJob(nSubjects = 6): Promise<JobAccepted> {
-  return invokeBackend<JobAccepted>('start_synthetic_study_job', { nSubjects });
+export async function buildDatasetSnapshot(
+  strategy = 'loso',
+  targetName?: string,
+  taskType: 'binary' | 'multiclass' | 'regression' = 'binary',
+): Promise<DatasetSnapshotOutcome> {
+  return invokeBackend('build_dataset_snapshot', { strategy, targetName, taskType });
 }
 
-export async function buildDatasetSnapshot(strategy = 'loso', synthetic = false): Promise<DatasetSnapshotOutcome> {
-  return invokeBackend('build_dataset_snapshot', { strategy, synthetic });
+export async function inspectLabelFile(path: string): Promise<import('../types/eeg').LabelFileInspection> {
+  return invokeBackend('inspect_label_file', { path });
+}
+
+export async function importParticipantLabels(params: {
+  labelPath: string;
+  participantCol: string;
+  targetCol: string;
+  taskType: 'binary' | 'multiclass' | 'regression';
+  sessionCol?: string;
+  recordingCol?: string;
+  conditionCol?: string;
+  thresholdCutoff?: number;
+}): Promise<import('../types/eeg').LabelImportResult> {
+  return invokeBackend('import_participant_labels', params);
+}
+
+export async function listParticipantTargets(targetName?: string): Promise<import('../types/eeg').ParticipantTargetRow[]> {
+  return invokeBackend('list_participant_targets', { targetName });
+}
+
+export async function clearParticipantTarget(recordingId: string, targetName: string): Promise<void> {
+  return invokeBackend('clear_participant_target', { recordingId, targetName });
 }
 
 export async function loadLatestDatasetSnapshot(): Promise<DatasetSnapshotOutcome | null> {
@@ -493,4 +514,86 @@ export async function exportBatchQeeg(payload: {
   files_count: number;
 }> {
   return invokeBackend('export_batch_qeeg', payload);
+}
+
+export async function probeOllamaRuntime(): Promise<import('../types/eeg').OllamaRuntimeStatus> {
+  return invokeBackend('probe_ollama_runtime');
+}
+
+export async function startOllamaRuntime(approved: boolean): Promise<{ started: boolean; version?: string }> {
+  return invokeBackend('start_ollama_runtime', { approved });
+}
+
+export async function installOllamaOfficial(approved: boolean): Promise<Record<string, unknown>> {
+  return invokeBackend('install_ollama_official', { approved });
+}
+
+export async function pullOllamaModel(model: string, approved: boolean): Promise<JobAccepted> {
+  return invokeBackend('pull_ollama_model', { model, approved });
+}
+
+export async function saveOllamaCloudKey(apiKey: string): Promise<{ stored: boolean; masked: string }> {
+  return invokeBackend('save_ollama_cloud_key', { apiKey });
+}
+
+export async function deleteOllamaCloudKey(): Promise<{ deleted: boolean }> {
+  return invokeBackend('delete_ollama_cloud_key');
+}
+
+export async function buildAiEvidencePacket(scope: Record<string, unknown>): Promise<import('../types/eeg').EvidencePacketDto> {
+  return invokeBackend('build_ai_evidence_packet', { scope });
+}
+
+export async function retrieveEegKnowledge(payload: {
+  query: string;
+  stage?: string;
+  feature_keys?: string[];
+  topic?: string;
+  top_k?: number;
+}): Promise<import('../types/eeg').RetrievedKbBundle> {
+  return invokeBackend('retrieve_eeg_knowledge', { payload });
+}
+
+export async function runAiAssistantChat(request: {
+  request_id?: string;
+  session_id?: string;
+  title?: string;
+  prompt: string;
+  mode: 'local' | 'cloud';
+  model: string;
+  use_rag?: boolean;
+  consent_approved: boolean;
+  evidence_packet: import('../types/eeg').EvidencePacketDto;
+  history?: Array<{ role: string; content: string }>;
+}): Promise<import('../types/eeg').AiChatOutcome> {
+  return invokeBackend('run_ai_assistant_chat', { request });
+}
+
+export async function cancelAiChat(): Promise<boolean> {
+  return invokeBackend('cancel_ai_chat');
+}
+
+export async function listAiSessions(): Promise<import('../types/eeg').AiSessionRow[]> {
+  return invokeBackend('list_ai_sessions');
+}
+
+export async function loadAiSession(sessionId: string): Promise<import('../types/eeg').AiSessionBundle | null> {
+  return invokeBackend('load_ai_session', { sessionId });
+}
+
+export async function deleteAiSession(sessionId: string): Promise<void> {
+  return invokeBackend('delete_ai_session', { sessionId });
+}
+
+export async function exportAiSession(sessionId: string): Promise<{ markdown_path: string; json_path: string }> {
+  return invokeBackend('export_ai_session', { sessionId });
+}
+
+export async function listenAiTokens(
+  onToken: (payload: { request_id: string; session_id: string; token: string }) => void,
+): Promise<() => void> {
+  if (!hasTauriEventPlugin()) return () => {};
+  return listen<{ request_id: string; session_id: string; token: string }>('ai-token', (event) => {
+    onToken(event.payload);
+  });
 }

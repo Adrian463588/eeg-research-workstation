@@ -44,7 +44,7 @@ import {
 } from '../components/qeeg/qeegTypes';
 import { exportBatchQeeg, invokeBackend, isTauriRuntime, trackJobProgress } from '../lib/ipc';
 import type { ActiveJobSummary } from '../lib/workspaceCache';
-import type { SpotlightStepSpec } from '../types/eeg';
+import type { AssistantContextSeed, SpotlightStepSpec } from '../types/eeg';
 import { InteractiveQeeg } from './InteractiveQeeg';
 import { BatchResultsExplorer } from '../components/qeeg/BatchResultsExplorer';
 import { ExportModal } from '../components/qeeg/ExportModal';
@@ -112,10 +112,12 @@ export function QeegScreen({
   recordingId,
   seed,
   reportJobState,
+  onInterpretResults,
 }: {
   recordingId?: string;
   seed?: QeegSeed;
   reportJobState?: (slotKey: string, summary: ActiveJobSummary | null) => void;
+  onInterpretResults?: (ctxSeed: AssistantContextSeed) => void;
 }) {
   const [source, setSource] = useState<Source>();
   const [changingSource, setChangingSource] = useState(false);
@@ -1438,6 +1440,58 @@ export function QeegScreen({
                     title="Open linked signal explorer"
                   >
                     Signal Explorer
+                  </button>
+                )}
+
+                {onInterpretResults && preview && preview.rows.length > 0 && (
+                  <button
+                    type="button"
+                    className={ACTION_CLS + ' !min-h-9 !py-1 text-xs'}
+                    onClick={() => {
+                      const bandSummaryUv2: Record<string, number> = {};
+                      const bandSummaryRel: Record<string, number> = {};
+                      const unavailableBands: string[] = [];
+                      for (const bandName of ['delta', 'theta', 'alpha', 'beta', 'gamma']) {
+                        const elig = preview.band_eligibility?.[bandName];
+                        if (elig && elig.code === 'OUTSIDE_EFFECTIVE_PASSBAND') {
+                          unavailableBands.push(bandName);
+                          continue;
+                        }
+                        const matched = preview.rows.filter(
+                          (row) => row.band.toLowerCase() === bandName && typeof row.absolute_uv2 === 'number',
+                        );
+                        if (matched.length > 0) {
+                          bandSummaryUv2[bandName] =
+                            matched.reduce((acc, row) => acc + (row.absolute_uv2 ?? 0), 0) / matched.length;
+                          const relMatched = matched.filter((row) => typeof row.relative_percent === 'number');
+                          if (relMatched.length > 0) {
+                            bandSummaryRel[bandName] =
+                              relMatched.reduce((acc, row) => acc + (row.relative_percent ?? 0), 0) / relMatched.length;
+                          }
+                        }
+                      }
+                      const ident = preview.montage_summary?.identity;
+                      const resolvedRecId = ident?.recording_id ?? selected?.recording_id;
+                      onInterpretResults({
+                        scopeKey: `qeeg:${resolvedRecId ?? 'active'}`,
+                        recordingId: resolvedRecId,
+                        participantId: ident?.participant_id ?? undefined,
+                        sessionId: ident?.session_id ?? undefined,
+                        analysisKind: 'qeeg_topomap',
+                        label: ident ? `${ident.participant_id} / ${ident.session_id} QEEG` : 'QEEG Topographic Analysis',
+                        autoPrompt: 'Interpret these QEEG band powers, spectral ratios, and any unavailable frequency bands using verified EV-* references.',
+                        qeegSummary: {
+                          band_summary_uv2: bandSummaryUv2,
+                          band_summary_rel_pct: bandSummaryRel,
+                          unavailable_bands: unavailableBands,
+                          n_channels_mapped: preview.montage_summary?.mapped_count,
+                          passband_hz: preview.montage_summary?.passband_hz ?? inspection?.passband_hz,
+                        },
+                        nonce: Date.now(),
+                      });
+                    }}
+                  >
+                    Interpret results
                   </button>
                 )}
 

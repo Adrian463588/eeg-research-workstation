@@ -2,6 +2,34 @@
 
 All notable changes to the offline **EEG Research Workstation** Windows desktop application are documented here.
 
+## [0.9.0] - 2026-12-01
+
+### Sprint 16 — GelombangAI: Evidence-Based EEG Interpretation & Health Research Screening
+
+- **Canonical Evidence Schema & Validated Seed Knowledge Bank (`schemas/EEG_EVIDENCE.schema.json`, `knowledge/eeg/EEG_KNOWLEDGE_BANK.json`, `knowledge_rag.py`)**:
+  - Defined immutable EEG Evidence Snapshot JSON contract (`raw`, `cleaned`, `preprocessed`) capturing `snapshot_id`, `source_sha256`, `parent_processing_ids`, `protocol`, `psd_settings`, `bands`, `qc`, provenance-backed `features`, and explicit `unavailable_sections`/`limitations`.
+  - Added SQLite FTS5 (`porter unicode61`) + BM25 bilingual EN/ID retrieval across 8 verified primary sources (`R01`–`R08`) and 13 seed cards (`KB-001`–`KB-013`, preserving `pending_domain_review` flags and surfacing contradictory caveats for frontal alpha asymmetry & classifier evaluation).
+- **Stage-Aware Snapshot Engine, Structured Local RAG & EEGMAT Pilot (`evidence_adapter.py`, `ai_assistant.py`, `ollama_service.py`, `eegmat_pilot.py`, `cli.py`)**:
+  - Added `resolve_evidence_snapshot` (MNE + SciPy Welch + QC scan) with traversal/UNC rejection, strict JSON Schema + Pydantic `validate_structured_rag_response` (`think: false`, `num_ctx: 4096`), 1-retry repair, and deterministic evidence-only offline fallback.
+  - Added participant-grouped `StratifiedGroupKFold` EEGMAT cognitive workload classifier pilot (`evaluate_eegmat_cohort`) with per-fold imputation/scaling, 1,000-resample participant bootstrap CIs, dummy baseline comparison, and CPU ONNX parity check (`<= 1e-5`).
+- **Tauri IPC, Resources Bundling & GelombangAI UI (`ai.rs`, `lib.rs`, `tauri.conf.json`, `package-windows.ps1`, `AssistantScreen.tsx`, `SignalPreprocessScreens.tsx`, `ResearchWorkbenchScreen.tsx`)**:
+  - Wired `build_ai_evidence_packet`, `retrieve_eeg_knowledge`, `run_ai_assistant_chat`, and `export_ai_session` with sandboxed recording lookup, KB/schema packaging, stage pill, Evidence Table, Sources Drawer (`Pending Domain Review`), Method & Provenance drawer, and starter prompts.
+
+### Sprint 15 — EEG AI Research Assistant & Competition Readiness
+
+- **Production UI Cleanup & Navigation Hardening (`App.tsx`, `fixtures.ts`, `lib.rs`, `tauri.conf.json`)**:
+  - Removed developer synthetic sample/cohort generators from production UI and Tauri IPC (`generate_sample_file`, `create_and_import_sample`, `start_synthetic_study_job`), keeping scientific test fixtures strictly inside backend unit tests.
+  - Simplified sidebar labels (eliminating numeric prefixes), relocated `Help & Manual` cleanly to sidebar footer, removed IPC status banners and internal `INV-*`/`SQLite` implementation jargon, added `AI Research Assistant`, and lowered minimum window width to `1024x680`.
+- **Flexible Datasets, Label Audit & Multi-Target Snapshots (`labels_import.py`, `dataset.py`, `003_sprint15_datasets_ai.sql`, `FeatureDatasetScreens.tsx`)**:
+  - Added CSV/Excel participant label inspection & import with matched/unmatched/duplicate/missing audit summaries and downloadable `label_audit.csv`.
+  - Added support for custom `binary`, `multiclass`, and continuous `regression` research targets (`participant_targets`), `StratifiedGroupKFold` splitting, participant-scoped session identifiers (`_scoped_session_id`), and exploratory unlabeled QEEG/EDA workflows.
+- **Leakage-Free Modeling, Regression & Results Dashboard (`trainer.py`, `onnx_export.py`, `infer.py`, `reports.py`, `ModelsResultsSettingsScreens.tsx`)**:
+  - Moved `SimpleImputer(strategy="median")` + `StandardScaler()` strictly inside per-fold sklearn pipelines; added continuous regression estimators (`ridge`, `svr_rbf`, `random_forest_reg`) with ONNX parity verification (`<= 1e-5`).
+  - Added full epoch-level and participant-level metrics (`Accuracy`, `Precision`, `Recall`, `Macro F1`, `ROC-AUC`, `Brier`, `ECE`, `MAE`, `RMSE`, `R²`, `Pearson r`), dynamic `C x C` confusion matrices, `CleanEEGNet` train-only validation split with early stopping & loss curves, and real out-of-fold report exports.
+- **Local-First Ollama Runtime, DPAPI Secrets & Evidence-Grounded AI Assistant (`secrets.py`, `ollama_service.py`, `evidence_adapter.py`, `ai_assistant.py`, `ai.rs`, `AssistantScreen.tsx`)**:
+  - Added loopback Ollama discovery (`127.0.0.1:11434`), RTX-VRAM quantized fit guidance, strict separation of local GGUF vs `:cloud`/`-cloud` tags, approval-gated daemon start/installer/model pulls, Win32 DPAPI encrypted Cloud key storage, opt-in redacted-context Cloud consent, and zero silent fallback.
+  - Implemented read-only SHA-256 `EvidencePacket` grounding (`EV-*` citation IDs, `unavailable` field guards, stale revision detection, prompt-injection sanitization, post-generation numeric/citation/non-diagnostic validation with 1-retry repair), persistent SQLite chat history, Markdown/JSON export, and 1-click `Interpret results` workflows from QEEG, Feature Explorer, Statistics & EDA, and Model Results.
+
 ## [0.8.0] - 2026-11-27
 
 ### Self-Contained Windows Installer & Release Alignment

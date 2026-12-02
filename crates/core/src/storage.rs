@@ -10,6 +10,7 @@ use thiserror::Error;
 
 const INIT_SQL: &str = include_str!("../migrations/001_init.sql");
 const STATISTICS_SQL: &str = include_str!("../migrations/002_statistics_eda.sql");
+const SPRINT15_SQL: &str = include_str!("../migrations/003_sprint15_datasets_ai.sql");
 
 const SPRINT04_EXT_SQL: &str = r#"
 CREATE TABLE IF NOT EXISTS subject_labels (
@@ -280,6 +281,7 @@ impl ResearchDb {
         conn.execute_batch(INIT_SQL)?;
         conn.execute_batch(SPRINT04_EXT_SQL)?;
         conn.execute_batch(STATISTICS_SQL)?;
+        conn.execute_batch(SPRINT15_SQL)?;
         Ok(Self { conn })
     }
 
@@ -316,7 +318,11 @@ impl ResearchDb {
             | "statistics_channel_pairs"
             | "statistics_tests"
             | "statistics_assumptions"
-            | "statistics_artifacts" => table,
+            | "statistics_artifacts"
+            | "dataset_label_imports"
+            | "participant_targets"
+            | "ai_sessions"
+            | "ai_messages" => table,
             _ => return Err(CoreStorageError::InvalidTable(table.to_string())),
         };
         let sql = format!("SELECT COUNT(*) FROM {valid}");
@@ -1141,6 +1147,246 @@ impl ResearchDb {
             artifacts,
         }))
     }
+
+    pub fn record_label_import_and_targets(
+        &mut self,
+        import_row: &LabelImportInput,
+        targets: &[ParticipantTargetInput],
+    ) -> Result<(), CoreStorageError> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO dataset_label_imports (id, source_path, source_sha256, target_column, task_type, matched_count, unmatched_count, duplicate_count, audit_json, imported_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                import_row.id,
+                import_row.source_path,
+                import_row.source_sha256,
+                import_row.target_column,
+                import_row.task_type,
+                import_row.matched_count,
+                import_row.unmatched_count,
+                import_row.duplicate_count,
+                import_row.audit_json,
+                import_row.imported_at,
+            ],
+        )?;
+        for t in targets {
+            tx.execute(
+                "INSERT INTO participant_targets (id, recording_id, participant_id, session_id, target_name, task_type, raw_value, numeric_value, class_label, condition_name, label_source, threshold_rule, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                 ON CONFLICT(recording_id, target_name) DO UPDATE SET
+                    task_type = excluded.task_type,
+                    raw_value = excluded.raw_value,
+                    numeric_value = excluded.numeric_value,
+                    class_label = excluded.class_label,
+                    condition_name = excluded.condition_name,
+                    label_source = excluded.label_source,
+                    threshold_rule = excluded.threshold_rule,
+                    updated_at = excluded.updated_at",
+                params![
+                    t.id,
+                    t.recording_id,
+                    t.participant_id,
+                    t.session_id,
+                    t.target_name,
+                    t.task_type,
+                    t.raw_value,
+                    t.numeric_value,
+                    t.class_label,
+                    t.condition_name,
+                    t.label_source,
+                    t.threshold_rule,
+                    t.updated_at,
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn list_participant_targets(&self, target_name: Option<&str>) -> Result<Vec<ParticipantTargetRow>, CoreStorageError> {
+        let mut out = Vec::new();
+        let sql = if target_name.is_some() {
+            "SELECT id, recording_id, participant_id, session_id, target_name, task_type, raw_value, numeric_value, class_label, condition_name, label_source, threshold_rule, updated_at
+             FROM participant_targets WHERE target_name = ?1 ORDER BY participant_id ASC, rowid ASC"
+        } else {
+            "SELECT id, recording_id, participant_id, session_id, target_name, task_type, raw_value, numeric_value, class_label, condition_name, label_source, threshold_rule, updated_at
+             FROM participant_targets ORDER BY participant_id ASC, rowid ASC"
+        };
+        let mut stmt = self.conn.prepare(sql)?;
+        let map_row = |r: &rusqlite::Row<'_>| -> rusqlite::Result<ParticipantTargetRow> {
+            Ok(ParticipantTargetRow {
+                id: r.get(0)?,
+                recording_id: r.get(1)?,
+                participant_id: r.get(2)?,
+                session_id: r.get(3)?,
+                target_name: r.get(4)?,
+                task_type: r.get(5)?,
+                raw_value: r.get(6)?,
+                numeric_value: r.get(7)?,
+                class_label: r.get(8)?,
+                condition_name: r.get(9)?,
+                label_source: r.get(10)?,
+                threshold_rule: r.get(11)?,
+                updated_at: r.get(12)?,
+            })
+        };
+        if let Some(name) = target_name {
+            for r in stmt.query_map(params![name], map_row)? {
+                out.push(r?);
+            }
+        } else {
+            for r in stmt.query_map([], map_row)? {
+                out.push(r?);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn clear_participant_target(&self, recording_id: &str, target_name: &str) -> Result<(), CoreStorageError> {
+        self.conn.execute(
+            "DELETE FROM participant_targets WHERE recording_id = ?1 AND target_name = ?2",
+            params![recording_id, target_name],
+        )?;
+        Ok(())
+    }
+
+    pub fn upsert_ai_session(&self, input: &AiSessionInput) -> Result<(), CoreStorageError> {
+        self.conn.execute(
+            "INSERT INTO ai_sessions (id, title, scope_key, workspace_path, recording_id, participant_id, session_id, analysis_revision, model_name, execution_mode, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+             ON CONFLICT(id) DO UPDATE SET
+                title = excluded.title,
+                scope_key = excluded.scope_key,
+                analysis_revision = excluded.analysis_revision,
+                model_name = excluded.model_name,
+                execution_mode = excluded.execution_mode,
+                updated_at = excluded.updated_at",
+            params![
+                input.id,
+                input.title,
+                input.scope_key,
+                input.workspace_path,
+                input.recording_id,
+                input.participant_id,
+                input.session_id,
+                input.analysis_revision,
+                input.model_name,
+                input.execution_mode,
+                input.created_at,
+                input.updated_at,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn append_ai_message(&self, input: &AiMessageInput) -> Result<(), CoreStorageError> {
+        self.conn.execute(
+            "INSERT INTO ai_messages (id, session_id, role, status, raw_prompt, response_markdown, structured_json, evidence_packet_sha256, scope_key, model_name, execution_mode, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            params![
+                input.id,
+                input.session_id,
+                input.role,
+                input.status,
+                input.raw_prompt,
+                input.response_markdown,
+                input.structured_json,
+                input.evidence_packet_sha256,
+                input.scope_key,
+                input.model_name,
+                input.execution_mode,
+                input.created_at,
+            ],
+        )?;
+        self.conn.execute(
+            "UPDATE ai_sessions SET updated_at = ?2 WHERE id = ?1",
+            params![input.session_id, input.created_at],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_ai_sessions(&self) -> Result<Vec<AiSessionRow>, CoreStorageError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, title, scope_key, workspace_path, recording_id, participant_id, session_id, analysis_revision, model_name, execution_mode, created_at, updated_at
+             FROM ai_sessions ORDER BY updated_at DESC, rowid DESC LIMIT 60",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(AiSessionRow {
+                id: r.get(0)?,
+                title: r.get(1)?,
+                scope_key: r.get(2)?,
+                workspace_path: r.get(3)?,
+                recording_id: r.get(4)?,
+                participant_id: r.get(5)?,
+                session_id: r.get(6)?,
+                analysis_revision: r.get(7)?,
+                model_name: r.get(8)?,
+                execution_mode: r.get(9)?,
+                created_at: r.get(10)?,
+                updated_at: r.get(11)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
+    }
+
+    pub fn load_ai_session(&self, session_id: &str) -> Result<Option<(AiSessionRow, Vec<AiMessageRow>)>, CoreStorageError> {
+        let session = self
+            .conn
+            .query_row(
+                "SELECT id, title, scope_key, workspace_path, recording_id, participant_id, session_id, analysis_revision, model_name, execution_mode, created_at, updated_at
+                 FROM ai_sessions WHERE id = ?1",
+                params![session_id],
+                |r| {
+                    Ok(AiSessionRow {
+                        id: r.get(0)?,
+                        title: r.get(1)?,
+                        scope_key: r.get(2)?,
+                        workspace_path: r.get(3)?,
+                        recording_id: r.get(4)?,
+                        participant_id: r.get(5)?,
+                        session_id: r.get(6)?,
+                        analysis_revision: r.get(7)?,
+                        model_name: r.get(8)?,
+                        execution_mode: r.get(9)?,
+                        created_at: r.get(10)?,
+                        updated_at: r.get(11)?,
+                    })
+                },
+            )
+            .optional()?;
+        let Some(session) = session else {
+            return Ok(None);
+        };
+        let mut stmt = self.conn.prepare(
+            "SELECT id, session_id, role, status, raw_prompt, response_markdown, structured_json, evidence_packet_sha256, scope_key, model_name, execution_mode, created_at
+             FROM ai_messages WHERE session_id = ?1 ORDER BY rowid ASC",
+        )?;
+        let msgs = stmt
+            .query_map(params![session_id], |r| {
+                Ok(AiMessageRow {
+                    id: r.get(0)?,
+                    session_id: r.get(1)?,
+                    role: r.get(2)?,
+                    status: r.get(3)?,
+                    raw_prompt: r.get(4)?,
+                    response_markdown: r.get(5)?,
+                    structured_json: r.get(6)?,
+                    evidence_packet_sha256: r.get(7)?,
+                    scope_key: r.get(8)?,
+                    model_name: r.get(9)?,
+                    execution_mode: r.get(10)?,
+                    created_at: r.get(11)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Some((session, msgs)))
+    }
+
+    pub fn delete_ai_session(&self, session_id: &str) -> Result<(), CoreStorageError> {
+        self.conn.execute("DELETE FROM ai_sessions WHERE id = ?1", params![session_id])?;
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1200,4 +1446,116 @@ pub struct StatisticsRunBundle {
     pub correlation_json: String,
     pub test_result_json: String,
     pub artifacts: Vec<StatisticsArtifactRow>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LabelImportInput {
+    pub id: String,
+    pub source_path: String,
+    pub source_sha256: String,
+    pub target_column: String,
+    pub task_type: String,
+    pub matched_count: i64,
+    pub unmatched_count: i64,
+    pub duplicate_count: i64,
+    pub audit_json: String,
+    pub imported_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParticipantTargetInput {
+    pub id: String,
+    pub recording_id: String,
+    pub participant_id: String,
+    pub session_id: String,
+    pub target_name: String,
+    pub task_type: String,
+    pub raw_value: String,
+    pub numeric_value: Option<f64>,
+    pub class_label: Option<String>,
+    pub condition_name: Option<String>,
+    pub label_source: String,
+    pub threshold_rule: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParticipantTargetRow {
+    pub id: String,
+    pub recording_id: String,
+    pub participant_id: String,
+    pub session_id: String,
+    pub target_name: String,
+    pub task_type: String,
+    pub raw_value: String,
+    pub numeric_value: Option<f64>,
+    pub class_label: Option<String>,
+    pub condition_name: Option<String>,
+    pub label_source: String,
+    pub threshold_rule: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiSessionInput {
+    pub id: String,
+    pub title: String,
+    pub scope_key: String,
+    pub workspace_path: String,
+    pub recording_id: String,
+    pub participant_id: String,
+    pub session_id: String,
+    pub analysis_revision: String,
+    pub model_name: String,
+    pub execution_mode: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiSessionRow {
+    pub id: String,
+    pub title: String,
+    pub scope_key: String,
+    pub workspace_path: String,
+    pub recording_id: String,
+    pub participant_id: String,
+    pub session_id: String,
+    pub analysis_revision: String,
+    pub model_name: String,
+    pub execution_mode: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiMessageInput {
+    pub id: String,
+    pub session_id: String,
+    pub role: String,
+    pub status: String,
+    pub raw_prompt: String,
+    pub response_markdown: String,
+    pub structured_json: String,
+    pub evidence_packet_sha256: String,
+    pub scope_key: String,
+    pub model_name: String,
+    pub execution_mode: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AiMessageRow {
+    pub id: String,
+    pub session_id: String,
+    pub role: String,
+    pub status: String,
+    pub raw_prompt: String,
+    pub response_markdown: String,
+    pub structured_json: String,
+    pub evidence_packet_sha256: String,
+    pub scope_key: String,
+    pub model_name: String,
+    pub execution_mode: String,
+    pub created_at: String,
 }

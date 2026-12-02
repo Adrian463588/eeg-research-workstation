@@ -151,6 +151,141 @@ const MOCK_TAURI_INIT_SCRIPT = () => {
         };
       }
       if (cmd === 'list_statistics_runs') return [];
+      if (cmd === 'list_participant_targets') return [];
+      if (cmd === 'probe_ollama_runtime') {
+        return {
+          status: 'running',
+          installed: true,
+          version: '0.40.19',
+          hardware: { gpu_name: 'RTX 2060', vram_mib: 6144, ram_gb: 39.36 },
+          local_models: [
+            { name: 'gemma4:e4b', runtime: 'local', size_bytes: 6_580_000_000, size_gb: 6.58, vram_fit: 'fits_vram_tight', digest: 'dc35e8d9c606' },
+            { name: 'gemma4:e2b', runtime: 'local', size_bytes: 4_590_000_000, size_gb: 4.59, vram_fit: 'fits_vram', digest: 'e2b123456789' },
+          ],
+          cloud_models: [],
+          running_models: ['gemma4:e4b'],
+          recommended_local: [],
+          cloud_key_configured: false,
+        };
+      }
+      if (cmd === 'list_ai_sessions') return [];
+      if (cmd === 'build_ai_evidence_packet') {
+        const features = [
+          {
+            id: 'EV-QEEG-ALPHA-ABS',
+            name: 'alpha_abs_uv2',
+            metric: 'alpha_abs_uv2',
+            value: 14.5,
+            unit: 'uV^2',
+            artifact_ref: 'qeeg_metrics.json',
+            source_artifact: 'qeeg_metrics.json',
+            section: 'qeeg',
+            method: { engine: 'qeeg_topomap', scale: 'independent' },
+          },
+          {
+            id: 'EV-PSD-GAMMA',
+            name: 'gamma_band_status',
+            metric: 'gamma_band_status',
+            value: 'unavailable',
+            unit: 'status',
+            artifact_ref: 'canonical_raw.fif',
+            source_artifact: 'canonical_raw.fif',
+            section: 'psd',
+            method: { engine: 'mne_scipy', stage: 'preprocessed' },
+          },
+        ];
+        return {
+          schema_version: '1.0',
+          snapshot_id: 'snap-preprocessed-e2e1',
+          source_sha256: 'a'.repeat(64),
+          stage: 'preprocessed',
+          evidence_packet_sha256: 'e'.repeat(64),
+          snapshot_sha256: 'e'.repeat(64),
+          analysis_revision: 'r'.repeat(64),
+          scope: { scope_key: 'recording:rec-e2e-1', recording_id: 'rec-e2e-1', analysis_kind: 'qeeg' },
+          protocol: { sampling_hz: 256, reference: 'linked_ear_or_mastoid', channels: ['Fp1', 'Fp2', 'F3', 'F4'], condition: 'rest', montage: 'standard_1020' },
+          qc: { status: 'pass', usable_seconds: 30, bad_channels: ['F3'], warnings: [] },
+          features,
+          refs: features,
+          limitations: ['RESEARCH ONLY — NO CLINICAL OR MEDICAL DIAGNOSIS.'],
+          unavailable_sections: ['models'],
+          untrusted_notes_filtered: false,
+        };
+      }
+      if (cmd === 'retrieve_eeg_knowledge') {
+        return {
+          kb_sha256: 'b'.repeat(64),
+          kb_status: 'seed_unreviewed_pending_domain_review',
+          retrieval_engine: 'sqlite_fts5_bm25',
+          sufficient_relevance: true,
+          pending_review_present: true,
+          cards: [
+            {
+              id: 'KB-004',
+              topic: 'qeeg',
+              title: 'Absolute Spectral Band Power',
+              text_id: 'Absolute power reflects PSD integral across band passband bounds.',
+              limitations_id: 'Bands outside the cleaning passband remain unavailable.',
+              review_status: 'pending_domain_review',
+              source_ids: ['R01'],
+              score: 3.1,
+              review_notice: 'Pending domain expert review',
+            },
+          ],
+          cited_sources: [{ id: 'R01', title: 'MNE-Python Time-Frequency & PSD Docs', url: 'https://mne.tools/stable/', trust_tier: 'T1_peer_reviewed_or_official' }],
+          cited_source_ids: ['R01'],
+          query_tokens: ['brain', 'map'],
+        };
+      }
+      if (cmd === 'run_ai_assistant_chat') {
+        const retrievedKb = {
+          kb_sha256: 'b'.repeat(64),
+          kb_status: 'seed_unreviewed_pending_domain_review',
+          retrieval_engine: 'sqlite_fts5_bm25',
+          sufficient_relevance: true,
+          pending_review_present: true,
+          cards: [
+            {
+              id: 'KB-004',
+              topic: 'qeeg',
+              title: 'Absolute Spectral Band Power',
+              text_id: 'Absolute power reflects PSD integral across band passband bounds.',
+              limitations_id: 'Bands outside the cleaning passband remain unavailable.',
+              review_status: 'pending_domain_review',
+              source_ids: ['R01'],
+              score: 3.1,
+              review_notice: 'Pending domain expert review',
+            },
+          ],
+          cited_sources: [{ id: 'R01', title: 'MNE-Python Time-Frequency & PSD Docs', url: 'https://mne.tools/stable/', trust_tier: 'T1_peer_reviewed_or_official' }],
+          cited_source_ids: ['R01'],
+        };
+        const structured = {
+          status: 'limited',
+          summary: 'Verified alpha power 14.5 uV^2 [EV-QEEG-ALPHA-ABS] with Gamma unavailable outside cleaning passband [EV-PSD-GAMMA].',
+          findings: [
+            { text: 'Alpha absolute power measured at 14.5 uV^2.', evidence_ids: ['EV-QEEG-ALPHA-ABS'], source_ids: ['R01'] },
+            { text: 'Gamma 30-45 Hz status is unavailable outside cleaning passband.', evidence_ids: ['EV-PSD-GAMMA'], source_ids: ['R01'] },
+          ],
+          limitations: ['RESEARCH ONLY — NO CLINICAL OR MEDICAL DIAGNOSIS.'],
+          next_research_steps: ['Inspect cleaned passband configuration before comparing Gamma power.'],
+        };
+        return {
+          session_id: 'ai-ses-e2e-1',
+          user_message_id: 'msg-u-1',
+          assistant_message_id: 'msg-a-1',
+          response_markdown: '### Findings (`limited`)\n\n- Alpha power is 14.5 uV^2 [EV-QEEG-ALPHA-ABS] [R01].',
+          cited_evidence_ids: ['EV-QEEG-ALPHA-ABS', 'EV-PSD-GAMMA'],
+          cited_source_ids: ['R01'],
+          evidence_packet_sha256: 'e'.repeat(64),
+          structured,
+          retrieved_kb: retrievedKb,
+          fallback_used: false,
+          repair_retried: false,
+          model: 'gemma4:e4b',
+          model_digest: 'dc35e8d9c606',
+        };
+      }
       if (cmd === 'start_eda_correlation_job') return { job_id: 'job-e2e-eda', status: 'queued' };
       if (cmd === 'get_job_status') {
         return {
@@ -201,38 +336,40 @@ const MOCK_TAURI_INIT_SCRIPT = () => {
 };
 
 const ALL_NAV_LABELS = [
-  /^01\s*import/i,
-  /^batch eeg/i,
-  /^02\s*overview/i,
-  /^03\s*signal explorer/i,
-  /^04\s*preprocessing/i,
-  /^05\s*feature explorer/i,
-  /^06\s*statistics/i,
-  /^research workbench/i,
-  /^07\s*datasets/i,
-  /^08\s*models/i,
-  /^09\s*results/i,
-  /^10\s*settings/i,
+  /^Import EEG$/i,
+  /^Batch EEG$/i,
+  /^Overview$/i,
+  /^Signal Explorer$/i,
+  /^Preprocessing$/i,
+  /^Feature Explorer$/i,
+  /^Statistics & EDA$/i,
+  /^Research Workbench$/i,
+  /^Datasets & Labels$/i,
+  /^Model Training$/i,
+  /^Model Results$/i,
+  /^AI Research Assistant$/i,
+  /^Settings$/i,
 ];
 
 test.describe('Sprint 09 Browser UI/UX Regression (Mocked Tauri IPC)', () => {
-  test('renders all 12 screens with zero horizontal overflow at 1280x720, 1440x900, and 1920x1080', async ({ page }) => {
+  test('renders all screens with zero horizontal overflow at 1024x768, 1280x720, 1440x900, and 1920x1080', async ({ page }) => {
     await page.addInitScript(MOCK_TAURI_INIT_SCRIPT);
 
     for (const vp of [
+      { width: 1024, height: 768 },
       { width: 1280, height: 720 },
       { width: 1440, height: 900 },
       { width: 1920, height: 1080 },
     ]) {
       await page.setViewportSize(vp);
       await page.goto('/');
-      if (await page.getByRole('button', { name: /^02\s*overview/i }).isVisible()) {
-        await page.getByRole('button', { name: /^02\s*overview/i }).click();
+      if (await page.getByRole('button', { name: /^Overview$/i }).isVisible()) {
+        await page.getByRole('button', { name: /^Overview$/i }).click();
       }
       await expect(page.getByText(/session overview/i)).toBeVisible();
 
       for (const label of ALL_NAV_LABELS) {
-        const navBtn = page.getByRole('button', { name: label });
+        const navBtn = page.getByRole('navigation', { name: /primary navigation/i }).getByRole('button', { name: label });
         const startMs = Date.now();
         await navBtn.click();
         const clickToPaintMs = Date.now() - startMs;
@@ -255,7 +392,7 @@ test.describe('Sprint 09 Browser UI/UX Regression (Mocked Tauri IPC)', () => {
     await page.addScriptTag({ path: axeMinPath });
 
     for (const label of ALL_NAV_LABELS) {
-      await page.getByRole('button', { name: label }).click();
+      await page.getByRole('navigation', { name: /primary navigation/i }).getByRole('button', { name: label }).click();
       const violations = await page.evaluate(async () => {
         const win = window as unknown as {
           axe: { run: (el: Element) => Promise<{ violations: Array<{ id: string; impact: string; help: string; nodes: unknown[] }> }> };
@@ -294,8 +431,8 @@ test.describe('Sprint 09 Browser UI/UX Regression (Mocked Tauri IPC)', () => {
       });
       expect(hasFocusRing).toBe(true);
 
-      await page.getByRole('button', { name: /^01\s*import/i }).click();
-      await expect(page.getByRole('navigation', { name: /breadcrumb/i })).toContainText('01 Import');
+      await page.getByRole('button', { name: /^Import EEG$/i }).click();
+      await expect(page.getByRole('navigation', { name: /breadcrumb/i })).toContainText('Import EEG');
       await page.keyboard.press('Alt+ArrowLeft');
       await expect(page.getByText(/session overview/i)).toBeVisible();
 
@@ -309,5 +446,42 @@ test.describe('Sprint 09 Browser UI/UX Regression (Mocked Tauri IPC)', () => {
 
       await ctx.close();
     }
+  });
+
+  test('renders Sprint 16 GelombangAI Evidence Table, Sources Drawer & passes WCAG 2.2 AA', async ({ page }) => {
+    await page.addInitScript(MOCK_TAURI_INIT_SCRIPT);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await page.getByRole('navigation', { name: /primary navigation/i }).getByRole('button', { name: /^AI Research Assistant$/i }).click();
+
+    await expect(page.getByText(/GelombangAI/i).first()).toBeVisible();
+    await expect(page.getByText('preprocessed', { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: /Explain this brain map/i }).click();
+    await page.getByRole('button', { name: /Send message/i }).click();
+    await expect(page.getByText(/Alpha power is 14\.5/i)).toBeVisible();
+
+    const evBtn = page.getByRole('button', { name: /Evidence table/i });
+    await evBtn.click();
+    await expect(page.getByRole('table').getByRole('button', { name: 'EV-QEEG-ALPHA-ABS', exact: true })).toBeVisible();
+    await expect(page.getByRole('table').getByRole('button', { name: 'EV-PSD-GAMMA', exact: true })).toBeVisible();
+
+    const srcBtn = page.getByRole('button', { name: /Sources/i });
+    await srcBtn.click();
+    await expect(page.getByText(/Pending Domain Review/i).first()).toBeVisible();
+    await expect(page.getByText(/KB-004/i).first()).toBeVisible();
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    await page.addScriptTag({ path: axeMinPath });
+    const violations = await page.evaluate(async () => {
+      const win = window as unknown as {
+        axe: { run: (el: Element) => Promise<{ violations: Array<{ id: string; impact: string }> }> };
+      };
+      const res = await win.axe.run(document.body);
+      return res.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+    });
+    expect(violations).toEqual([]);
   });
 });

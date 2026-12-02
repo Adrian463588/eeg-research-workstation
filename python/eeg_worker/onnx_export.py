@@ -41,16 +41,25 @@ def export_model_and_verify_parity(
     if meta["track"] == "classical_ml":
         with Path(meta["model_artifact_path"]).open("rb") as fh:
             pipe = pickle.load(fh)
-        clf = pipe.named_steps["clf"]
         n_features = int(ref_sample.shape[1])
-        onnx_model = convert_sklearn(
-            pipe,
-            initial_types=[("float_input", FloatTensorType([None, n_features]))],
-            options={type(clf): {"zipmap": False}},
-            target_opset=18,
-        )
+        is_regression = meta.get("task_type") == "regression"
+        if is_regression:
+            onnx_model = convert_sklearn(
+                pipe,
+                initial_types=[("float_input", FloatTensorType([None, n_features]))],
+                target_opset=18,
+            )
+            ort_output_index = 0
+        else:
+            clf = pipe.named_steps["clf"]
+            onnx_model = convert_sklearn(
+                pipe,
+                initial_types=[("float_input", FloatTensorType([None, n_features]))],
+                options={type(clf): {"zipmap": False}},
+                target_opset=18,
+            )
+            ort_output_index = 1  # probabilities tensor
         onnx_path.write_bytes(onnx_model.SerializeToString())
-        ort_output_index = 1  # probabilities tensor
     else:
         n_ch = len(meta["channel_order"])
         n_samples = int(meta["epoch_samples"])
@@ -79,7 +88,7 @@ def export_model_and_verify_parity(
     session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
     input_name = session.get_inputs()[0].name
     ort_outs = session.run(None, {input_name: ref_sample})
-    ort_values = np.asarray(ort_outs[ort_output_index], dtype=np.float32)
+    ort_values = np.asarray(ort_outs[ort_output_index], dtype=np.float32).reshape(ref_outputs.shape)
     max_abs_diff = float(np.max(np.abs(ref_outputs - ort_values)))
 
     if parity_tolerance < 0.0 or max_abs_diff > parity_tolerance:
@@ -98,6 +107,7 @@ def export_model_and_verify_parity(
         "created_at": datetime.now(UTC).isoformat(),
         "track": meta["track"],
         "algorithm": meta["algorithm"],
+        "task_type": meta.get("task_type", "binary"),
         "input_shape": meta["input_shape"],
         "channel_order": meta["channel_order"],
         "sfreq_hz": meta["sfreq_hz"],

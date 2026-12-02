@@ -160,6 +160,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_ds.add_argument("--records-json", required=True)
     p_ds.add_argument("--output-dir", required=True)
     p_ds.add_argument("--strategy", default="loso")
+    p_ds.add_argument("--task-type", default="binary")
+    p_ds.add_argument("--target-name", default="participant_classification")
+
+    p_linsp = sub.add_parser("inspect-label-file")
+    p_linsp.add_argument("--path", required=True)
+
+    p_limp = sub.add_parser("import-labels")
+    p_limp.add_argument("--payload-json", required=True)
 
     p_tr = sub.add_parser("train")
     p_tr.add_argument("--manifest", required=True)
@@ -212,6 +220,28 @@ def build_parser() -> argparse.ArgumentParser:
     p_srep = sub.add_parser("export-stats-report")
     p_srep.add_argument("--payload-json", required=True)
 
+    sub.add_parser("probe-ollama")
+    p_start_ol = sub.add_parser("start-ollama")
+    p_start_ol.add_argument("--approved", action="store_true")
+    p_inst_ol = sub.add_parser("install-ollama")
+    p_inst_ol.add_argument("--approved", action="store_true")
+    p_pull_ol = sub.add_parser("pull-ollama")
+    p_pull_ol.add_argument("--model", required=True)
+    p_pull_ol.add_argument("--approved", action="store_true")
+    p_save_key = sub.add_parser("save-ollama-key")
+    p_save_key.add_argument("--payload-json", required=True)
+    sub.add_parser("delete-ollama-key")
+    p_ev = sub.add_parser("build-evidence")
+    p_ev.add_argument("--payload-json", required=True)
+    p_snap = sub.add_parser("resolve-snapshot")
+    p_snap.add_argument("--payload-json", required=True)
+    p_kb = sub.add_parser("retrieve-knowledge")
+    p_kb.add_argument("--payload-json", required=True)
+    p_eegmat = sub.add_parser("run-eegmat-pilot")
+    p_eegmat.add_argument("--payload-json", required=True)
+    p_chat = sub.add_parser("assistant-chat")
+    p_chat.add_argument("--payload-json", required=True)
+
     return parser
 
 
@@ -219,6 +249,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     from .importer import ImportValidationError
+    from .ollama_service import ApprovalRequiredError, OllamaRuntimeError
 
     try:
         if args.command == "batch-scan":
@@ -342,10 +373,25 @@ def main(argv: list[str] | None = None) -> int:
 
             _emit_progress({"event": "progress", "stage": "dataset", "completed": 1, "total": 2, "message": "Enforcing participant_id grouping prior to window splits"})
             records = json.loads(Path(args.records_json).read_text(encoding="utf-8"))
-            snap = build_dataset_snapshot(records, Path(args.output_dir), split_strategy=args.strategy)
+            snap = build_dataset_snapshot(
+                records,
+                Path(args.output_dir),
+                split_strategy=args.strategy,
+                task_type=args.task_type,
+                target_name=args.target_name,
+            )
             audit = verify_subject_disjoint_folds(snap["manifest_path"])
             _emit_progress({"event": "progress", "stage": "dataset", "completed": 2, "total": 2, "message": "Zero-leakage fold audit completed"})
             return _emit_ok({**snap, "audit": audit})
+        if args.command == "inspect-label-file":
+            from .labels_import import inspect_label_table
+
+            return _emit_ok(inspect_label_table(Path(args.path)))
+        if args.command == "import-labels":
+            from .labels_import import match_and_audit_labels
+
+            payload = json.loads(Path(args.payload_json).read_text(encoding="utf-8"))
+            return _emit_ok(match_and_audit_labels(**payload))
         if args.command == "train":
             from .trainer import train_model
 
@@ -480,8 +526,91 @@ def main(argv: list[str] | None = None) -> int:
             payload = json.loads(Path(args.payload_json).read_text(encoding="utf-8"))
             out_dir = Path(payload.pop("output_dir"))
             return _emit_ok(export_statistics_bundle(out_dir, payload))
+        if args.command == "probe-ollama":
+            from .ollama_service import probe_ollama_runtime
+
+            return _emit_ok(probe_ollama_runtime())
+        if args.command == "start-ollama":
+            from .ollama_service import start_ollama_daemon
+
+            return _emit_ok(start_ollama_daemon(approved=args.approved))
+        if args.command == "install-ollama":
+            from .ollama_service import install_ollama_official
+
+            return _emit_ok(install_ollama_official(approved=args.approved))
+        if args.command == "pull-ollama":
+            from .ollama_service import pull_ollama_model
+
+            def on_pull(ev: dict[str, Any]) -> None:
+                _emit_progress(ev.get("pct"), ev.get("status", "pulling"), int(ev.get("completed") or 0), max(1, int(ev.get("total") or 1)))
+
+            return _emit_ok(pull_ollama_model(args.model, approved=args.approved, progress_cb=on_pull))
+        if args.command == "save-ollama-key":
+            from .secrets import save_secret
+
+            payload = json.loads(Path(args.payload_json).read_text(encoding="utf-8"))
+            return _emit_ok(save_secret("ollama_cloud_api_key", str(payload.get("api_key") or "")))
+        if args.command == "delete-ollama-key":
+            from .secrets import delete_secret
+
+            return _emit_ok({"deleted": delete_secret("ollama_cloud_api_key")})
+        if args.command == "build-evidence":
+            from .evidence_adapter import build_evidence_packet
+
+            payload = json.loads(Path(args.payload_json).read_text(encoding="utf-8"))
+            return _emit_ok(build_evidence_packet(**payload))
+        if args.command == "resolve-snapshot":
+            from .evidence_adapter import resolve_evidence_snapshot
+
+            payload = json.loads(Path(args.payload_json).read_text(encoding="utf-8"))
+            return _emit_ok(resolve_evidence_snapshot(**payload))
+        if args.command == "retrieve-knowledge":
+            from .knowledge_rag import retrieve_knowledge
+
+            payload = json.loads(Path(args.payload_json).read_text(encoding="utf-8"))
+            return _emit_ok(retrieve_knowledge(**payload))
+        if args.command == "run-eegmat-pilot":
+            from .eegmat_pilot import evaluate_eegmat_cohort
+
+            payload = json.loads(Path(args.payload_json).read_text(encoding="utf-8"))
+            return _emit_ok(evaluate_eegmat_cohort(**payload))
+        if args.command == "assistant-chat":
+            from .ai_assistant import run_evidence_rag_assistant, run_grounded_assistant
+
+            payload = json.loads(Path(args.payload_json).read_text(encoding="utf-8"))
+            if payload.get("use_rag") or payload.get("snapshot"):
+                snap = payload.get("snapshot") or payload.get("evidence_packet")
+                return _emit_ok(
+                    run_evidence_rag_assistant(
+                        prompt=str(payload.get("prompt") or ""),
+                        snapshot=snap,
+                        mode=str(payload.get("mode") or "local"),
+                        model=str(payload.get("model") or "gemma4:e4b"),
+                        model_digest=payload.get("model_digest"),
+                        history=payload.get("history"),
+                        consent_approved=bool(payload.get("consent_approved", False)),
+                        api_key=payload.get("api_key"),
+                        base_url=payload.get("base_url"),
+                    )
+                )
+
+            token_count = 0
+
+            def on_token(tok: str) -> None:
+                nonlocal token_count
+                token_count += 1
+                print(
+                    json.dumps({"event": "progress", "stage": "ai_token", "completed": token_count, "total": token_count + 1, "message": tok}),
+                    flush=True,
+                )
+
+            return _emit_ok(run_grounded_assistant(**payload, on_token=on_token))
     except ImportValidationError as exc:
         return _emit_error(exc.code, exc.message, exc.remediation)
+    except ApprovalRequiredError as exc:
+        return _emit_error("APPROVAL_REQUIRED", str(exc))
+    except OllamaRuntimeError as exc:
+        return _emit_error(exc.code, str(exc))
     except (OSError, ValueError, RuntimeError, KeyError) as exc:
         return _emit_error("WORKER_ERROR", str(exc))
     return 0

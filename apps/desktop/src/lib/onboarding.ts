@@ -330,13 +330,13 @@ export function deriveWorkflowState(input: DeriveWorkflowInputs): DerivedWorkflo
   } else if (!preprocessed) {
     singleNext = {
       label: 'Run Signal Cleaning & Epoching',
-      detail: 'Inspect signals in Explorer or proceed directly to 04 Preprocessing.',
+      detail: 'Inspect signals in Explorer or proceed directly to Preprocessing.',
       route: 'preprocess',
     };
   } else if (!featuresExtracted) {
     singleNext = {
       label: 'Extract Welch PSD & Features',
-      detail: 'Compute band powers, Hjorth, and FAA features in 05 Feature Explorer.',
+      detail: 'Compute band powers, Hjorth, and FAA features in Feature Explorer.',
       route: 'features',
     };
   } else {
@@ -494,17 +494,17 @@ export interface HelpTopicContent {
 export const HELP_TOPICS: HelpTopicContent[] = [
   {
     id: 'single',
-    title: 'Single Recording Guide (01–09)',
+    title: 'Single Recording Guide',
     summary: 'Analyze one EDF, BDF, VHDR, SET, FIF, CSV, or XLSX recording interactively.',
     steps: [
-      '01 Import: Drag and drop a recording (or click Browse Native File) -> verify headers and SHA-256 lock -> click Validate & Import.',
-      '02 Overview & 03 Signal Explorer: Inspect traces (µV), toggle bad channels, switch montage (CAR / Bipolar), or mark event intervals.',
-      '04 Preprocessing: Run deterministic 7-step MNE cleaning (Auto-QC, 50 Hz notch, 1–40 Hz bandpass, CAR, EOG-gated FastICA, epoching).',
-      '05 Feature Explorer & 06 Statistics: Compute Welch PSD, Apache Parquet features, 32x32 correlations, and eligible one-sample tests.',
-      '07 Datasets -> 08 Models -> 09 Results: Label >= 2 participants (LOSO 0 shared subjects) to train SVM/RF/LDA/EEGNet and verify ONNX parity.',
+      'Import EEG: Drag and drop a recording (or click Browse Native File) -> verify headers and SHA-256 lock -> click Validate & Import.',
+      'Overview & Signal Explorer: Inspect traces (µV), toggle bad channels, switch montage (CAR / Bipolar), or mark event intervals.',
+      'Preprocessing: Run deterministic 7-step MNE cleaning (Auto-QC, 50 Hz notch, bandpass, CAR, EOG-gated FastICA, epoching).',
+      'Feature Explorer & Statistics & EDA: Compute Welch PSD, Apache Parquet features, 32x32 correlations, and eligible participant tests.',
+      'Datasets & Labels -> Model Training -> Model Results: Label >= 2 participants (LOSO 0 shared subjects) to train ML/EEGNet and verify ONNX parity.',
     ],
     notes: [
-      '02..07 screens read single recordings saved in the local SQLite database, separate from Batch outputs.',
+      'Single-recording screens read imported sessions saved in the local workspace ledger, separate from Batch outputs.',
     ],
   },
   {
@@ -562,7 +562,7 @@ export const HELP_TOPICS: HelpTopicContent[] = [
       'Supervised Training requires verified participant-disjoint labels (LOSO / GroupKFold with 0 shared subjects) and ONNX parity max_abs_diff <= 1e-5.',
     ],
     notes: [
-      'Research Classification Only — Not for clinical or medical diagnosis (INV-07).',
+      'Research Classification Only — Not for clinical or medical diagnosis.',
     ],
   },
   {

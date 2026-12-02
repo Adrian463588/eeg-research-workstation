@@ -101,13 +101,23 @@ def export_research_report(
     if pipeline_params:
         pdf_lines.append(f"Pipeline Params: {json.dumps(pipeline_params, sort_keys=True)}")
     for key, label in (
+        ("task_type", "Task type"),
         ("split_strategy", "Cross-validation"),
-        ("macro_f1", "Macro F1"),
+        ("accuracy", "Accuracy"),
         ("balanced_accuracy", "Balanced accuracy"),
+        ("precision_macro", "Precision (macro)"),
+        ("recall_macro", "Recall (macro)"),
+        ("macro_f1", "Macro F1"),
+        ("roc_auc", "ROC-AUC"),
+        ("brier_score", "Brier score"),
         ("ece", "ECE"),
+        ("mae", "MAE"),
+        ("rmse", "RMSE"),
+        ("r2", "R^2"),
+        ("pearson_r", "Pearson r"),
         ("confusion_matrix", "Confusion matrix"),
     ):
-        if key in loso_metrics:
+        if key in loso_metrics and loso_metrics[key] is not None and loso_metrics[key] != []:
             pdf_lines.append(f"{label}: {loso_metrics[key]}")
     pdf_lines.append(f"Total Predictions Logged: {len(predictions)}")
     for pred in predictions[:12]:

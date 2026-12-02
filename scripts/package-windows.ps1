@@ -59,14 +59,20 @@ function Sync-WorkstationResources {
     )
 
     $WorkerDest = Join-Path $Destination "resources\python\eeg_worker"
+    $KnowledgeDest = Join-Path $Destination "resources\knowledge\eeg"
+    $SchemaDest = Join-Path $Destination "resources\schemas"
     $DocsDest = Join-Path $Destination "resources\docs"
     New-Item -ItemType Directory -Force -Path $WorkerDest | Out-Null
+    New-Item -ItemType Directory -Force -Path $KnowledgeDest | Out-Null
+    New-Item -ItemType Directory -Force -Path $SchemaDest | Out-Null
     New-Item -ItemType Directory -Force -Path $DocsDest | Out-Null
 
     Get-ChildItem -LiteralPath $WorkerDest -Filter "*.py" -File -ErrorAction SilentlyContinue | Remove-Item -Force
     Copy-Item (Join-Path $RepoRootPath "python\eeg_worker\*.py") $WorkerDest -Force
     Copy-Item (Join-Path $RepoRootPath "python\eeg_worker\pyproject.toml") $WorkerDest -Force
     Copy-Item (Join-Path $RepoRootPath "python\eeg_worker\uv.lock") $WorkerDest -Force
+    Copy-Item -LiteralPath (Join-Path $RepoRootPath "knowledge\eeg\EEG_KNOWLEDGE_BANK.json") (Join-Path $KnowledgeDest "EEG_KNOWLEDGE_BANK.json") -Force
+    Copy-Item -LiteralPath (Join-Path $RepoRootPath "schemas\EEG_EVIDENCE.schema.json") (Join-Path $SchemaDest "EEG_EVIDENCE.schema.json") -Force
     Copy-Item -LiteralPath $ManualPdfPath -Destination (Join-Path $DocsDest "EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf") -Force
     Copy-Item (Join-Path $RepoRootPath "scripts\run-workstation.ps1") (Join-Path $Destination "run-workstation.ps1") -Force
 

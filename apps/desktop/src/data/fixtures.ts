@@ -15,19 +15,20 @@ export const CHANNEL_PALETTE = [
 ];
 
 export const NAV_ITEMS: NavConfigItem[] = [
-  { id: 'import', code: '01', label: '01 Import', group: 'Workspace' },
+  { id: 'import', code: '', label: 'Import EEG', group: 'Workspace' },
   { id: 'batch', code: '', label: 'Batch EEG', group: 'Workspace' },
-  { id: 'overview', code: '02', label: '02 Overview', group: 'Workspace' },
-  { id: 'explorer', code: '03', label: '03 Signal Explorer', group: 'Workspace' },
-  { id: 'preprocess', code: '04', label: '04 Preprocessing', group: 'Workspace' },
-  { id: 'features', code: '05', label: '05 Feature Explorer', group: 'Workspace' },
-  { id: 'statistics', code: '06', label: '06 Statistics & EDA', group: 'Workspace' },
+  { id: 'overview', code: '', label: 'Overview', group: 'Workspace' },
+  { id: 'explorer', code: '', label: 'Signal Explorer', group: 'Workspace' },
+  { id: 'preprocess', code: '', label: 'Preprocessing', group: 'Workspace' },
+  { id: 'features', code: '', label: 'Feature Explorer', group: 'Workspace' },
+  { id: 'statistics', code: '', label: 'Statistics & EDA', group: 'Workspace' },
   { id: 'research', code: '', label: 'Research Workbench', group: 'Research & AI' },
   { id: 'qeeg', code: '', label: 'QEEG Brain Mapping', group: 'Research & AI' },
-  { id: 'datasets', code: '07', label: '07 Datasets & Labels', group: 'Research & AI' },
-  { id: 'models', code: '08', label: '08 Models', group: 'Research & AI' },
-  { id: 'results', code: '09', label: '09 Results', group: 'Research & AI' },
-  { id: 'settings', code: '10', label: '10 Settings', group: 'System' },
+  { id: 'datasets', code: '', label: 'Datasets & Labels', group: 'Research & AI' },
+  { id: 'models', code: '', label: 'Model Training', group: 'Research & AI' },
+  { id: 'results', code: '', label: 'Model Results', group: 'Research & AI' },
+  { id: 'assistant', code: '', label: 'AI Research Assistant', group: 'Research & AI' },
+  { id: 'settings', code: '', label: 'Settings', group: 'System' },
 ];
 
 export const INITIAL_PIPELINE_STEPS: PipelineStepItem[] = [
