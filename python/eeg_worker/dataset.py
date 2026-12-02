@@ -9,19 +9,35 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from sklearn.model_selection import GroupKFold, LeaveOneGroupOut
+from sklearn.model_selection import GroupKFold, LeaveOneGroupOut, StratifiedGroupKFold
 
 
 class LeakageGuardError(ValueError):
     """Raised whenever dataset splitting attempts to break subject-disjoint grouping."""
 
 
-def validate_training_classes(labels: np.ndarray, train_indices: list[int] | np.ndarray, fold: int) -> None:
-    if set(labels[train_indices]) != {0, 1}:
+def validate_training_classes(
+    labels: np.ndarray,
+    train_indices: list[int] | np.ndarray,
+    fold: int,
+    task_type: str = "binary",
+) -> None:
+    sub = labels[train_indices]
+    if task_type == "regression":
+        finite = sub[np.isfinite(sub)]
+        if finite.size < 2 or float(np.std(finite)) <= 1e-8:
+            raise LeakageGuardError(
+                f"Training fold {fold} has constant or insufficient numeric target values for regression."
+            )
+        return
+    distinct = set(sub.tolist())
+    if task_type == "binary" and distinct != {0, 1}:
         raise LeakageGuardError(
             f"Training fold {fold} must contain both classes (0 and 1). "
             "For LOSO, each class must be represented by at least two distinct labeled participants."
         )
+    if len(distinct) < 2:
+        raise LeakageGuardError(f"Training fold {fold} requires at least two distinct classes.")
 
 ROW_KEYS = ["participant_id", "session_id", "recording_id", "epoch_index", "label"]
 FEATURE_METADATA = set(ROW_KEYS) | {"channel", "protocol_stage", "condition", "window_start_s", "window_end_s",
@@ -32,6 +48,16 @@ LABELS_REQUIRED = "BLOCKED — LABELS REQUIRED"
 def preprocessing_signature(manifest):
     return {key: manifest.get(key) for key in ("pipeline_version", "effective_passband_hz",
                                               "notch_applied_hz", "reference_applied", "config")}
+
+
+def _scoped_session_id(part_id: str, raw_session: Any) -> str:
+    """Scope BIDS/shared session labels (e.g. 'ses-01') to participant_id so distinct subjects do not collide."""
+    raw = str(raw_session or "").strip()
+    if not raw:
+        return f"ses-{part_id}"
+    if raw == f"ses-{part_id}" or raw.startswith(f"{part_id}/"):
+        return raw
+    return f"{part_id}/{raw}"
 
 
 def _aggregate_epoch_features(rec: dict[str, Any], channels: list[str], epoch_count: int) -> pd.DataFrame:
@@ -50,8 +76,9 @@ def _aggregate_epoch_features(rec: dict[str, Any], channels: list[str], epoch_co
     wide = rows.pivot(index="epoch_index", columns="channel", values=numeric).sort_index()
     wide.columns = [f"{channel}__{feature}" for feature, channel in wide.columns]
     wide = wide.fillna(0.0).reset_index()
-    return wide.assign(participant_id=part_id, session_id=str(rec.get("session_id") or f"ses-{part_id}"),
-                       recording_id=rec_id, label=rec["epoch_labels"] if "epoch_labels" in rec else int(rec["label"]))
+    return wide.assign(participant_id=part_id, session_id=_scoped_session_id(part_id, rec.get("session_id")),
+                       recording_id=rec_id,
+                       label=rec["epoch_labels"] if "epoch_labels" in rec else rec["label"])
 
 
 def dataset_digest(features_path: Path, tensor_path: Path) -> str:
@@ -70,21 +97,36 @@ def build_dataset_snapshot(
     group_before_windowing: bool = True,
     k_folds: int = 5,
     phase_labels: list[str] | None = None,
+    task_type: str = "binary",
+    target_name: str = "participant_classification",
 ) -> dict[str, Any]:
     """Assemble versioned ML/DL snapshot and strictly group subjects BEFORE window splits."""
     if not group_before_windowing:
         raise LeakageGuardError(
-            "INV-04 violation: splitting overlapping epochs before grouping by participant_id is forbidden."
+            "Participant-disjoint guard violation: splitting overlapping epochs before grouping by participant_id is forbidden."
         )
     if not records:
         raise ValueError("Cannot build dataset snapshot from empty records list.")
-    if split_strategy not in {"loso", "group_kfold"} or (split_strategy == "group_kfold" and int(k_folds) < 2):
-        raise ValueError("Choose LOSO or Group K-Fold with at least two folds.")
+    if task_type not in {"binary", "multiclass", "regression", "verified_experimental_phase"}:
+        raise ValueError(f"Unsupported task_type '{task_type}'.")
+    if split_strategy not in {"loso", "group_kfold", "stratified_group_kfold"} or (
+        split_strategy in {"group_kfold", "stratified_group_kfold"} and int(k_folds) < 2
+    ):
+        raise ValueError("Choose LOSO, Group K-Fold, or Stratified Group K-Fold with at least two folds.")
+    if split_strategy == "stratified_group_kfold" and task_type == "regression":
+        raise ValueError("StratifiedGroupKFold applies to classification targets; use LOSO or GroupKFold for regression.")
     if phase_labels is not None and (len(phase_labels) != 2 or len(set(phase_labels)) != 2 or any(not label for label in phase_labels)):
         raise ValueError("Select two distinct approved experimental phases.")
-    if phase_labels is None and any(rec.get("label") not in (0, 1) or "epoch_labels" in rec for rec in records):
-        raise LeakageGuardError(LABELS_REQUIRED)
-    labels_by_subject: dict[str, int] = {}
+    if phase_labels is None:
+        if any("epoch_labels" in rec for rec in records):
+            raise LeakageGuardError(LABELS_REQUIRED)
+        for rec in records:
+            val = rec.get("label")
+            if val is None or (isinstance(val, float) and not np.isfinite(val)):
+                raise LeakageGuardError(LABELS_REQUIRED)
+            if task_type == "binary" and val not in (0, 1):
+                raise LeakageGuardError(LABELS_REQUIRED)
+    labels_by_subject: dict[str, Any] = {}
     recording_ids: set[str] = set()
 
     out_dir = Path(output_dir)
@@ -145,17 +187,18 @@ def build_dataset_snapshot(
     if len(unique_subjects) < 2:
         raise LeakageGuardError("At least 2 distinct participants are required for subject-disjoint splits.")
 
-    splitter = (
-        LeaveOneGroupOut()
-        if split_strategy == "loso"
-        else GroupKFold(n_splits=min(int(k_folds), len(unique_subjects)))
-    )
+    if split_strategy == "loso":
+        splitter = LeaveOneGroupOut()
+    elif split_strategy == "stratified_group_kfold":
+        splitter = StratifiedGroupKFold(n_splits=min(int(k_folds), len(unique_subjects)))
+    else:
+        splitter = GroupKFold(n_splits=min(int(k_folds), len(unique_subjects)))
 
     folds: list[dict[str, Any]] = []
     dummy_x = np.zeros((len(all_df), 1), dtype=np.float32)
     y = all_df["label"].to_numpy()
     for fold_idx, (train_idx, test_idx) in enumerate(splitter.split(dummy_x, y, groups=groups)):
-        validate_training_classes(y, train_idx, fold_idx + 1)
+        validate_training_classes(y, train_idx, fold_idx + 1, task_type=task_type)
         train_subs = sorted(set(groups[train_idx].tolist()))
         test_subs = sorted(set(groups[test_idx].tolist()))
         train_sess = sorted(set(all_df.iloc[train_idx]["session_id"].tolist()))
@@ -187,6 +230,8 @@ def build_dataset_snapshot(
     manifest = {
         "dataset_sha256": dataset_sha256,
         "split_strategy": split_strategy,
+        "task_type": task_type,
+        "target": target_name,
         "group_before_windowing": True,
         "n_subjects": len(unique_subjects),
         "n_epochs": len(all_df),
@@ -199,7 +244,11 @@ def build_dataset_snapshot(
         "features_table_path": str(features_path),
         "epochs_tensor_path": str(tensor_path),
         "folds": folds,
-        "class_balance": {str(k): int(v) for k, v in all_df["label"].value_counts().items()},
+        "class_balance": (
+            {"mean": round(float(all_df["label"].mean()), 4), "sd": round(float(all_df["label"].std(ddof=1)) if len(all_df) > 1 else 0.0, 4)}
+            if task_type == "regression"
+            else {str(k): int(v) for k, v in all_df["label"].value_counts().items()}
+        ),
     }
     if phase_labels is not None:
         manifest.update(target="verified_experimental_phase", label_map=dict(enumerate(phase_labels)))
@@ -212,6 +261,8 @@ def build_dataset_snapshot(
         "dataset_sha256": dataset_sha256,
         "n_folds": len(folds),
         "n_subjects": len(unique_subjects),
+        "task_type": task_type,
+        "target": target_name,
     }
 
 
@@ -219,13 +270,21 @@ def audit_folds(manifest: dict[str, Any], rows: pd.DataFrame) -> dict[str, Any]:
     """Resolve membership against the actual row indices used by the trainer."""
     folds = manifest["folds"]
     n_rows = len(rows)
+    task_type = manifest.get("task_type", "binary")
+    valid_labels = (
+        np.isfinite(rows["label"].to_numpy(dtype=float)).all()
+        if task_type == "regression"
+        else rows["label"].nunique() >= 2
+        if task_type == "multiclass"
+        else set(rows["label"]) == {0, 1}
+    )
     membership_ok = (len(folds) >= 2 and manifest.get("group_before_windowing") is True
-                     and manifest.get("split_strategy") in {"loso", "group_kfold"}
+                     and manifest.get("split_strategy") in {"loso", "group_kfold", "stratified_group_kfold"}
                      and not rows[ROW_KEYS].isna().any().any()
                      and not rows.duplicated(["recording_id", "epoch_index"]).any()
                      and (manifest.get("target") == "verified_experimental_phase"
                           or rows.groupby("participant_id")["label"].nunique().eq(1).all())
-                     and set(rows["label"]) == {0, 1})
+                     and valid_labels)
     coverage = np.zeros(n_rows, dtype=np.int64)
     shared_subjects = 0
     shared_sessions = 0

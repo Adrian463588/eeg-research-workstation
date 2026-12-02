@@ -385,7 +385,7 @@ export function ImportScreen(props: {
 
       <ConfirmationDialog
         open={confirmUnlockOpen}
-        title="Raw Read-Only Protection Safeguard (INV-01)"
+        title="Read-Only Raw File Protection Safeguard"
         description="Unchecking read-only protection weakens immutability checks on source EEG files. Recommended to keep read-only copy ON."
         confirmLabel="Disable Read-Only"
         onCancel={() => setConfirmUnlockOpen(false)}
@@ -463,7 +463,7 @@ export function ImportScreen(props: {
             rightSlot={
               <InfoTooltip
                 label="Raw file immutability policy"
-                content="INV-01 copies source files into data/raw/ with read-only permissions and records their SHA-256 digest before parsing."
+                content="Copies source files into data/raw/ with read-only permissions and records their SHA-256 digest before parsing."
               />
             }
           >
@@ -626,7 +626,7 @@ export function ImportScreen(props: {
                 className="h-4 w-4 accent-[#E5484D]"
               />
               <Lock className="h-3.5 w-3.5 text-[#45B692]" aria-hidden="true" />
-              <span>Copy raw source to data/raw/ with read-only permissions (INV-01)</span>
+              <span>Copy raw source to data/raw/ with read-only permissions</span>
             </label>
           </PanelCard>
 
@@ -903,7 +903,7 @@ export function OverviewScreen(props: {
           />
         )}
         {props.recordingsList.length > 0 && (
-          <PanelCard title="Saved SQLite Recordings" subtitle="Reopen an existing offline workspace recording">
+          <PanelCard title="Saved Recordings" subtitle="Reopen an existing offline workspace recording">
             <div className="flex flex-wrap gap-2">
               {props.recordingsList.map((r) => (
                 <ActionButton
@@ -1030,7 +1030,7 @@ export function OverviewScreen(props: {
       <ConfirmationDialog
         open={confirmClearOpen}
         title="Clear active session?"
-        description="Clearing the loaded view resets workspace navigation to Empty State without deleting saved SQLite records or data/raw files."
+        description="Clearing the loaded view resets workspace navigation to Empty State without deleting saved study records or data/raw files."
         confirmLabel="Confirm Clear"
         onCancel={() => setConfirmClearOpen(false)}
         onConfirm={() => {
@@ -1104,7 +1104,7 @@ export function OverviewScreen(props: {
         <MetricCard
           label="Events Logged"
           value={`${props.session.events.length}`}
-          sublabel="SQLite protocol markers"
+          sublabel="Protocol markers"
           accent={props.session.events.length > 0 ? 'default' : 'warning'}
         />
       </div>

@@ -34,16 +34,16 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(screen.getByRole('button', { name: /04\s*preprocessing/i }));
+    await user.click(screen.getByRole('button', { name: /^Preprocessing$/i }));
     expect(document.body.textContent).not.toContain('342 / 360 (95.0%)');
     expect(document.body.textContent).not.toContain('[342, 8, 1024]');
     expect(document.body.textContent).not.toContain('-41.8 dB');
 
-    await user.click(screen.getByRole('button', { name: /08\s*models/i }));
+    await user.click(screen.getByRole('button', { name: /^Model Training$/i }));
     expect(document.body.textContent).not.toContain('0.824');
     expect(screen.getByRole('button', { name: /train model/i })).toBeDisabled();
 
-    await user.click(screen.getByRole('button', { name: /09\s*results/i }));
+    await user.click(screen.getByRole('button', { name: /^Model Results$/i }));
     expect(document.body.textContent).not.toContain('83.1%');
     expect(document.body.textContent).not.toContain('3.2e-7');
     expect(screen.getByText(/RESEARCH CLASSIFICATION ONLY — NOT FOR CLINICAL OR MEDICAL DIAGNOSIS/i)).toBeInTheDocument();
@@ -135,7 +135,7 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     });
 
     render(<App />);
-    await user.click(screen.getByRole('button', { name: /01\s*import/i }));
+    await user.click(screen.getByRole('button', { name: /^Import EEG$/i }));
 
     await user.type(screen.getByRole('textbox', { name: /local eeg file path/i }), '"D:/A1"');
     await user.click(screen.getByRole('button', { name: /^probe$/i }));
@@ -183,7 +183,7 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
       expect(p.getAttribute('d') || '').not.toMatch(/\bZ$/);
     }
     expect(screen.getByText(/4 \/ 4/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /03\s*signal explorer/i }));
+    await user.click(screen.getByRole('button', { name: /^Signal Explorer$/i }));
     fireEvent.change(screen.getByRole('slider', { name: /timeline scrubber/i }), { target: { value: '2' } });
     await waitFor(() => expect(requestedOffsets).toContain(2));
     expect(await screen.findByText(/window: 2\.0 s – 12\.0 s/i)).toBeInTheDocument();
@@ -289,7 +289,7 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
       expect(screen.getByText(/session overview/i)).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /04\s*preprocessing/i }));
+    await user.click(screen.getByRole('button', { name: /^Preprocessing$/i }));
     await user.click(screen.getByRole('button', { name: /run auto-cleaning/i }));
 
     await waitFor(() => {
@@ -297,8 +297,8 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     });
     expect(document.body.textContent).not.toContain('68%');
 
-    await user.click(screen.getByRole('button', { name: /02\s*overview/i }));
-    await user.click(screen.getByRole('button', { name: /04\s*preprocessing/i }));
+    await user.click(screen.getByRole('button', { name: /^Overview$/i }));
+    await user.click(screen.getByRole('button', { name: /^Preprocessing$/i }));
     expect(screen.getByRole('status')).toHaveTextContent('Step 3 · Bandpass');
     expect(screen.getByRole('button', { name: /running/i })).toBeDisabled();
 
@@ -401,16 +401,16 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText(/session overview/i)).toBeInTheDocument());
 
-    await user.click(screen.getByRole('button', { name: /03\s*signal explorer/i }));
+    await user.click(screen.getByRole('button', { name: /^Signal Explorer$/i }));
     await user.click(screen.getByRole('button', { name: /toggle f3 quality/i }));
     await waitFor(() => expect(calls).toContain('set_channel_bad'));
 
-    await user.click(screen.getByRole('button', { name: /09\s*results/i }));
+    await user.click(screen.getByRole('button', { name: /^Model Results$/i }));
     expect(screen.getByText('0.912')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /simulate channel mismatch/i }));
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/ABSTAIN/));
 
-    await user.click(screen.getByRole('button', { name: /10\s*settings/i }));
+    await user.click(screen.getByRole('button', { name: /^Settings$/i }));
     await user.click(screen.getByRole('button', { name: /backup sqlite db/i }));
     await waitFor(() => expect(calls).toContain('backup_sqlite_db'));
   });
@@ -522,7 +522,7 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText(/session overview/i)).toBeInTheDocument());
 
-    await user.click(screen.getByRole('button', { name: /05\s*feature explorer/i }));
+    await user.click(screen.getByRole('button', { name: /^Feature Explorer$/i }));
     await waitFor(() => expect(calls).toContain('compute_psd'));
     expect(psdSources).toEqual(['data/processed/rec-f1/epochs_clean-epo.fif']);
     expect(screen.getByText(/14\.500 µV²/i)).toBeInTheDocument();
@@ -538,20 +538,20 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     await user.click(screen.getByRole('button', { name: /parquet schema/i }));
     expect(screen.getByText('rms_uv')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /07\s*datasets & labels/i }));
+    await user.click(screen.getByRole('button', { name: /^Datasets & Labels$/i }));
     await user.click(screen.getByRole('button', { name: /build dataset snapshot/i }));
     await waitFor(() => {
       expect(calls).toContain('build_dataset_snapshot');
       expect(screen.getByText(/0 shared subjects across 4 folds/i)).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: /08\s*models/i }));
+    await user.click(screen.getByRole('button', { name: /^Model Training$/i }));
     expect(screen.getByRole('button', { name: /train model/i })).toBeEnabled();
 
-    await user.click(screen.getByRole('button', { name: /02\s*overview/i }));
+    await user.click(screen.getByRole('button', { name: /^Overview$/i }));
     await user.selectOptions(screen.getByRole('combobox', { name: /switch saved recording/i }), 'rec-raw');
     await screen.findByText(/session overview · raw\.edf/i);
-    await user.click(screen.getByRole('button', { name: /05\s*feature explorer/i }));
+    await user.click(screen.getByRole('button', { name: /^Feature Explorer$/i }));
     expect(screen.getByRole('button', { name: /export features/i })).toBeDisabled();
     expect(screen.queryByRole('img', { name: /welch psd/i })).not.toBeInTheDocument();
     expect(psdSources).toEqual(['data/processed/rec-f1/epochs_clean-epo.fif']);
@@ -742,7 +742,7 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     render(<App />);
     await waitFor(() => expect(screen.getByText(/session overview/i)).toBeInTheDocument());
 
-    await user.click(screen.getByRole('button', { name: /06\s*statistics & eda/i }));
+    await user.click(screen.getByRole('button', { name: /^Statistics & EDA$/i }));
     await waitFor(() => expect(calls).toContain('start_eda_correlation_job'));
     expect(screen.getAllByText(/496 pairs/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/NOT Electrodermal Activity/i)).toBeInTheDocument();
@@ -998,7 +998,7 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     });
 
     render(<App />);
-    await user.click(screen.getByRole('button', { name: /01\s*import/i }));
+    await user.click(screen.getByRole('button', { name: /^Import EEG$/i }));
     const pathInput = screen.getByLabelText(/local eeg file path/i);
     await user.type(pathInput, 'D:/Study/0000361.BDF');
     await user.click(screen.getByRole('button', { name: /^probe$/i }));
@@ -1014,7 +1014,7 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     expect(directCall?.args?.allowPartial).toBeUndefined();
 
     mode = 'partial';
-    await user.click(screen.getByRole('button', { name: /01\s*import/i }));
+    await user.click(screen.getByRole('button', { name: /^Import EEG$/i }));
     const pathInputMid = screen.getByLabelText(/local eeg file path/i);
     await user.clear(pathInputMid);
     await user.type(pathInputMid, 'D:/Study/truncated.bdf');
@@ -1044,7 +1044,7 @@ describe('EEG Research Workstation Sprint 04 Anti-Dummy & Async IPC', () => {
     });
 
     mode = 'corrupt';
-    await user.click(screen.getByRole('button', { name: /01\s*import/i }));
+    await user.click(screen.getByRole('button', { name: /^Import EEG$/i }));
     const pathInput2 = screen.getByLabelText(/local eeg file path/i);
     await user.clear(pathInput2);
     await user.type(pathInput2, 'D:/Study/0000360.EDF');

@@ -1,0 +1,251 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EEG evidence snapshot",
+  "type": "object",
+  "required": [
+    "snapshot_id",
+    "source_sha256",
+    "stage",
+    "protocol",
+    "qc",
+    "features"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "snapshot_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "snapshot_sha256": {
+      "type": "string",
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
+    "source_sha256": {
+      "type": "string",
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "stage": {
+      "enum": [
+        "raw",
+        "cleaned",
+        "preprocessed"
+      ]
+    },
+    "parent_processing_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "software_versions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "scope": {
+      "type": "object",
+      "properties": {
+        "scope_key": { "type": "string" },
+        "workspace_path": { "type": "string" },
+        "recording_id": { "type": "string" },
+        "participant_id": { "type": "string" },
+        "session_id": { "type": "string" },
+        "analysis_kind": { "type": "string" }
+      }
+    },
+    "protocol": {
+      "type": "object",
+      "required": [
+        "sampling_hz",
+        "reference",
+        "channels",
+        "condition"
+      ],
+      "properties": {
+        "sampling_hz": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "reference": {
+          "type": "string"
+        },
+        "channels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        },
+        "condition": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "montage": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sensor_coordinates_status": {
+          "type": ["string", "null"],
+          "enum": ["verified", "partial", "missing", "unavailable", null]
+        },
+        "window_seconds": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      }
+    },
+    "psd_settings": {
+      "type": ["object", "null"],
+      "properties": {
+        "method": { "type": "string" },
+        "window_sec": { "type": ["number", "null"] },
+        "fmin_hz": { "type": ["number", "null"] },
+        "fmax_hz": { "type": ["number", "null"] },
+        "passband_hz": {
+          "type": ["array", "null"],
+          "items": { "type": "number" }
+        },
+        "relative_denominator_hz": {
+          "type": ["array", "null"],
+          "items": { "type": "number" }
+        },
+        "map_color_scale": { "type": ["string", "null"] }
+      }
+    },
+    "bands": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "required": ["name", "fmin_hz", "fmax_hz", "status"],
+        "properties": {
+          "name": { "type": "string" },
+          "fmin_hz": { "type": "number" },
+          "fmax_hz": { "type": "number" },
+          "status": { "type": "string" },
+          "abs_uv2": { "type": ["number", "null"] },
+          "rel_pct": { "type": ["number", "null"] },
+          "reason": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "qc": {
+      "type": "object",
+      "required": [
+        "status",
+        "usable_seconds",
+        "warnings"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "pass",
+            "limited",
+            "fail",
+            "unknown"
+          ]
+        },
+        "usable_seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "rejected_epochs": {
+          "type": ["integer", "null"]
+        },
+        "total_epochs": {
+          "type": ["integer", "null"]
+        },
+        "bad_channels": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "value",
+          "unit",
+          "artifact_ref",
+          "method"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "number",
+              "string",
+              "null"
+            ]
+          },
+          "unit": {
+            "type": "string"
+          },
+          "artifact_ref": {
+            "type": "string"
+          },
+          "method": {
+            "type": "object"
+          },
+          "channel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "statistics": {
+      "type": ["object", "null"]
+    },
+    "classifier": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "limitations": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "non_diagnostic_notice": {
+      "type": "string"
+    }
+  }
+}

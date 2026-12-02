@@ -1,0 +1,345 @@
+{
+  "schema_version": "1.0",
+  "product": "GelombangAI",
+  "status": "seed_pending_domain_review",
+  "created": "2026-12-01",
+  "purpose": "research interpretation RAG; not clinical norms or participant dataset",
+  "sources": [
+    {
+      "id": "R01",
+      "title": "OHBM reproducibility recommendations",
+      "url": "https://doi.org/10.1038/s41593-020-00709-0",
+      "license_access": "Journal metadata / OHBM COBIDAS recommendations; verify publisher access for full text",
+      "review_status": "verified_primary_metadata"
+    },
+    {
+      "id": "R02",
+      "title": "EEG data leakage",
+      "url": "https://doi.org/10.3389/fnins.2024.1373515",
+      "license_access": "Open Access (Frontiers in Neuroscience / CC-BY 4.0)",
+      "review_status": "verified_primary_metadata"
+    },
+    {
+      "id": "R03",
+      "title": "MNE overview",
+      "url": "https://mne.tools/stable/auto_tutorials/intro/plot_10_overview.html",
+      "license_access": "Open documentation (BSD-3-Clause MNE-Python)",
+      "review_status": "verified_primary_metadata"
+    },
+    {
+      "id": "R04",
+      "title": "Technical and clinical considerations for EEG biomarkers in MDD",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC10955915/",
+      "license_access": "Open Access (PMC)",
+      "review_status": "verified_primary_metadata"
+    },
+    {
+      "id": "R05",
+      "title": "Frontal alpha asymmetry meta-analysis",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5524421/",
+      "license_access": "Open Access (PMC)",
+      "review_status": "verified_primary_metadata"
+    },
+    {
+      "id": "R06",
+      "title": "Psychiatric EEG biomarker review",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/39246060/",
+      "license_access": "PubMed abstract open; full text publisher access varies",
+      "review_status": "verified_primary_metadata"
+    },
+    {
+      "id": "R07",
+      "title": "MNE Epochs API",
+      "url": "https://mne.tools/stable/generated/mne.Epochs.html",
+      "license_access": "Open documentation (BSD-3-Clause MNE-Python)",
+      "review_status": "verified_primary_metadata"
+    },
+    {
+      "id": "R08",
+      "title": "Clinical EEG in modern psychiatry",
+      "url": "https://journals.sagepub.com/doi/full/10.1177/15500594261471242",
+      "license_access": "SAGE Journal DOI; full text subscription/open status varies",
+      "review_status": "verified_primary_metadata"
+    }
+  ],
+  "datasets": [
+    {
+      "id": "D01",
+      "name": "EEGMAT",
+      "url": "https://physionet.org/content/eegmat/1.0.0/",
+      "label_semantics": "rest vs mental arithmetic; 36 healthy students",
+      "limitations": "cognitive task, not clinical stress",
+      "priority": "P0",
+      "access_status": "downloaded_verified",
+      "license_status": "Open Data Commons Attribution License v1.0 (ODC-By)"
+    },
+    {
+      "id": "D02",
+      "name": "STEW",
+      "url": "https://ieee-dataport.org/open-access/stew-simultaneous-task-eeg-workload-dataset",
+      "label_semantics": "workload task and ratings; 48 participants",
+      "limitations": "workload not anxiety or depression",
+      "priority": "P1",
+      "access_status": "not_downloaded",
+      "license_status": "verify_before_use"
+    },
+    {
+      "id": "D03",
+      "name": "MODMA",
+      "url": "https://modma.lzu.edu.cn/data/application/",
+      "label_semantics": "MDD and controls; resting and stimulation subsets",
+      "limitations": "access application; verify subset and diagnosis metadata",
+      "priority": "P1",
+      "access_status": "not_downloaded",
+      "license_status": "verify_before_use"
+    },
+    {
+      "id": "D04",
+      "name": "Depression rest",
+      "url": "https://openneuro.org/datasets/ds003478/versions/1.1.0",
+      "label_semantics": "high/low BDI; 122 college-age participants",
+      "limitations": "BDI groups not clinical MDD; overlapping task dataset",
+      "priority": "P0",
+      "access_status": "not_downloaded",
+      "license_status": "verify_before_use"
+    },
+    {
+      "id": "D05",
+      "name": "Mumtaz MDD EEG",
+      "url": "https://doi.org/10.6084/m9.figshare.4244171.v2",
+      "label_semantics": "MDD/control; rest and oddball",
+      "limitations": "verify diagnosis criteria, medication and license",
+      "priority": "P1",
+      "access_status": "not_downloaded",
+      "license_status": "verify_before_use"
+    },
+    {
+      "id": "D06",
+      "name": "Resting-State EEG and Trait Anxiety",
+      "url": "https://openneuro.org/datasets/ds007609",
+      "label_semantics": "trait anxiety; 51 participants per EEGDash",
+      "limitations": "trait score not anxiety disorder",
+      "priority": "P1",
+      "access_status": "not_downloaded",
+      "license_status": "verify_before_use"
+    },
+    {
+      "id": "D07",
+      "name": "Sleep-EDF Expanded",
+      "url": "https://physionet.org/content/sleep-edfx/1.0.0/",
+      "label_semantics": "sleep-stage annotations; PSG",
+      "limitations": "stage scoring not sleep disorder diagnosis",
+      "priority": "P1",
+      "access_status": "not_downloaded",
+      "license_status": "verify_before_use"
+    },
+    {
+      "id": "D08",
+      "name": "CHB-MIT",
+      "url": "https://physionet.org/content/chbmit/1.0.0/",
+      "label_semantics": "annotated seizures in pediatric epilepsy recordings",
+      "limitations": "event detection research only; no general adult screening",
+      "priority": "P2",
+      "access_status": "not_downloaded",
+      "license_status": "verify_before_use"
+    },
+    {
+      "id": "D09",
+      "name": "TUH EEG Corpus",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4865520/",
+      "label_semantics": "clinical EEG corpus; subset-specific labels",
+      "limitations": "verify access and exact corpus subset; not psychiatric labels",
+      "priority": "P2",
+      "access_status": "not_downloaded",
+      "license_status": "verify_before_use"
+    },
+    {
+      "id": "D10",
+      "name": "CLATEEG26",
+      "url": "https://data.mendeley.com/datasets/pxysmjn3j2/1",
+      "label_semantics": "arithmetic and Stroop; 40 healthy adults",
+      "limitations": "new dataset; verify license and protocol before use",
+      "priority": "P1",
+      "access_status": "not_downloaded",
+      "license_status": "verify_before_use"
+    }
+  ],
+  "knowledge_cards": [
+    {
+      "id": "KB-001",
+      "topic": "signal",
+      "title": "Raw EEG",
+      "text_id": "Sinyal mentah memerlukan pemeriksaan satuan, sampling rate, referensi, kanal dan artefak sebelum interpretasi.",
+      "source_ids": ["R03"],
+      "feature_keys": ["raw"],
+      "stages": ["raw"],
+      "limitations_id": "Tidak menyimpulkan kondisi kesehatan dari amplitudo mentah.",
+      "review_status": "pending_domain_review",
+      "numeric_thresholds": null,
+      "allowed_use": "educational_research_context"
+    },
+    {
+      "id": "KB-002",
+      "topic": "qc",
+      "title": "Signal quality",
+      "text_id": "Kedipan, gerakan otot dan kontak elektroda dapat mengubah spektrum; periksa segmen dan kanal yang ditolak.",
+      "source_ids": ["R01"],
+      "feature_keys": ["qc"],
+      "stages": ["raw", "cleaned", "preprocessed"],
+      "limitations_id": "QC gagal berarti hasil terkait tidak dapat dinilai.",
+      "review_status": "pending_domain_review",
+      "numeric_thresholds": null,
+      "allowed_use": "educational_research_context"
+    },
+    {
+      "id": "KB-003",
+      "topic": "psd",
+      "title": "Power spectral density",
+      "text_id": "PSD menggambarkan distribusi daya terhadap frekuensi; metode, panjang jendela dan satuan menentukan keterbandingan.",
+      "source_ids": ["R03"],
+      "feature_keys": ["psd"],
+      "stages": ["cleaned", "preprocessed"],
+      "limitations_id": "Tidak membandingkan PSD dengan band power tanpa konversi yang tepat.",
+      "review_status": "pending_domain_review",
+      "numeric_thresholds": null,
+      "allowed_use": "educational_research_context"
+    },
+    {
+      "id": "KB-004",
+      "topic": "absolute",
+      "title": "Absolute power",
+      "text_id": "Daya band merupakan integrasi PSD pada batas frekuensi yang ditentukan.",
+      "source_ids": ["R07"],
+      "feature_keys": ["band_power", "delta", "theta", "alpha", "beta", "gamma"],
+      "stages": ["cleaned", "preprocessed"],
+      "limitations_id": "Simpan batas band, satuan dan metode integrasi.",
+      "review_status": "pending_domain_review",
+      "numeric_thresholds": null,
+      "allowed_use": "educational_research_context"
+    },
+    {
+      "id": "KB-005",
+      "topic": "relative",
+      "title": "Relative power",
+      "text_id": "Daya relatif adalah daya band dibagi daya pada rentang referensi yang dinyatakan.",
+      "source_ids": ["R07"],
+      "feature_keys": ["relative_power", "delta", "theta", "alpha", "beta", "gamma"],
+      "stages": ["cleaned", "preprocessed"],
+      "limitations_id": "Denominator harus sama untuk perbandingan.",
+      "review_status": "pending_domain_review",
+      "numeric_thresholds": null,
+      "allowed_use": "educational_research_context"
+    },
+    {
+      "id": "KB-006",
+      "topic": "mapping",
+      "title": "Scalp topography",
+      "text_id": "Topomap menggambarkan distribusi nilai pada posisi sensor dengan interpolasi.",
+      "source_ids": ["R07"],
+      "feature_keys": ["topomap", "qeeg"],
+      "stages": ["cleaned", "preprocessed"],
+      "limitations_id": "Bukan citra anatomi, lokasi lesi atau aktivitas sumber kortikal.",
+      "review_status": "pending_domain_review",
+      "numeric_thresholds": null,
+      "allowed_use": "educational_research_context"
+    },
+    {
+      "id": "KB-007",
+      "topic": "reference",
+      "title": "Reference and montage",
+      "text_id": "Referensi dan konfigurasi elektroda memengaruhi nilai serta distribusi EEG.",
+      "source_ids": ["R01"],
+      "feature_keys": ["montage"],
+      "stages": ["raw", "cleaned", "preprocessed"],
+      "limitations_id": "Jangan memetakan label bipolar ke satu elektroda tanpa validasi.",
+      "review_status": "pending_domain_review",
+      "numeric_thresholds": null,
+      "allowed_use": "educational_research_context"
+    },
+    {
+      "id": "KB-008",
+      "topic": "comparison",
+      "title": "Session comparison",
+      "text_id": "Perbandingan sesi memerlukan kondisi, konfigurasi dan kualitas yang sebanding.",
+      "source_ids": ["R01"],
+      "feature_keys": ["statistics", "arithmetic", "workload", "session_comparison"],
+      "stages": ["cleaned", "preprocessed"],
+      "limitations_id": "Efek statistik tidak membuktikan penyebab.",
+      "review_status": "pending_domain_review",
+      "numeric_thresholds": null,
+      "allowed_use": "educational_research_context"
+    },
+    {
+      "id": "KB-009",
+      "topic": "faa",
+      "title": "Frontal alpha asymmetry",
+      "text_id": "Asimetri alfa frontal diteliti terkait depresi, tetapi hasil lintas penelitian tidak konsisten.",
+      "source_ids": ["R05"],
+      "feature_keys": ["frontal_alpha_asymmetry", "faa_f4_f3", "alpha"],
+      "stages": ["cleaned", "preprocessed"],
+      "limitations_id": "Tidak ada ambang universal untuk diagnosis depresi; temuan meta-analisis bertentangan dan sensitif referensi/usia/jenis kelamin.",
+      "review_status": "pending_domain_review",
+      "numeric_thresholds": null,
+      "allowed_use": "educational_research_context"
+    },
+    {
+      "id": "KB-010",
+      "topic": "mdd",
+      "title": "Depression research",
+      "text_id": "Fitur EEG diteliti sebagai kandidat biomarker MDD; validasi, populasi dan faktor klinis memengaruhi hasil.",
+      "source_ids": ["R04"],
+      "feature_keys": ["research_classifier", "depression", "bdi"],
+      "stages": ["preprocessed"],
+      "limitations_id": "Tidak menetapkan MDD dari satu fitur atau peta.",
+      "review_status": "pending_domain_review",
+      "numeric_thresholds": null,
+      "allowed_use": "educational_research_context"
+    },
+    {
+      "id": "KB-011",
+      "topic": "psychiatric",
+      "title": "Psychiatric biomarkers",
+      "text_id": "EEG memiliki keterbatasan resolusi spasial dan rentan terhadap artefak; interpretasi perlu konteks.",
+      "source_ids": ["R06"],
+      "feature_keys": ["research_classifier", "psychiatric", "health_research"],
+      "stages": ["raw", "cleaned", "preprocessed"],
+      "limitations_id": "Tidak menyimpulkan gangguan psikiatri dari EEG saja.",
+      "review_status": "pending_domain_review",
+      "numeric_thresholds": null,
+      "allowed_use": "educational_research_context"
+    },
+    {
+      "id": "KB-012",
+      "topic": "leakage",
+      "title": "Participant leakage",
+      "text_id": "Segmen dari peserta yang sama di train dan test dapat membuat evaluasi terlalu optimistis.",
+      "source_ids": ["R02"],
+      "feature_keys": ["evaluation", "research_classifier"],
+      "stages": ["preprocessed"],
+      "limitations_id": "Pisahkan peserta sebelum transformasi atau pemilihan fitur.",
+      "review_status": "pending_domain_review",
+      "numeric_thresholds": null,
+      "allowed_use": "educational_research_context"
+    },
+    {
+      "id": "KB-013",
+      "topic": "prediction",
+      "title": "Prediction versus diagnosis",
+      "text_id": "Biomarker prediktif dan diagnostik mempunyai tujuan berbeda; asosiasi riset bukan diagnosis.",
+      "source_ids": ["R08"],
+      "feature_keys": ["research_classifier", "prediction"],
+      "stages": ["preprocessed"],
+      "limitations_id": "Tidak mengubah skor model menjadi probabilitas penyakit tanpa validasi.",
+      "review_status": "pending_domain_review",
+      "numeric_thresholds": null,
+      "allowed_use": "educational_research_context"
+    }
+  ],
+  "retrieval_policy": {
+    "require_source_ids": true,
+    "clinical_thresholds_enabled": false,
+    "match_protocol": true,
+    "unreviewed_cards": "research context only; visibly mark pending review",
+    "no_patient_data": true
+  }
+}

@@ -73,6 +73,19 @@ def run_onnx_inference(
     input_name = session.get_inputs()[0].name
     outputs = session.run(None, {input_name: model_input})
 
+    if manifest.get("task_type") == "regression":
+        pred_val = float(np.asarray(outputs[0], dtype=np.float32).reshape(-1)[0])
+        if not np.isfinite(pred_val):
+            return _abstain("Signal QC failed: non-finite ONNX regression prediction.")
+        return {
+            "status": "PREDICTED",
+            "predicted_value": round(pred_val, 5),
+            "predicted_label": f"{pred_val:.4f}",
+            "abstain_reason": "",
+            "probabilities": {},
+            "disclaimer": RESEARCH_DISCLAIMER,
+        }
+
     if deep_learning:
         probs = _softmax(np.asarray(outputs[0], dtype=np.float32))[0]
     else:

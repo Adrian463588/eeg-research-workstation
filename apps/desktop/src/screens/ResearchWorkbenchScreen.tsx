@@ -30,6 +30,7 @@ import {
   type ReportJobStateFn,
 } from '../lib/workspaceCache';
 import type {
+  AssistantContextSeed,
   DatasetSnapshotOutcome,
   JobAccepted,
   LinkedWorkspaceLookupResult,
@@ -214,6 +215,7 @@ export function ResearchWorkbenchScreen({
   onClearRequestedTab,
   openModels,
   openQeeg,
+  onInterpretResults,
   recentStudies,
   onRecordRecentStudy,
   onStateChange,
@@ -224,6 +226,7 @@ export function ResearchWorkbenchScreen({
   onClearRequestedTab?: () => void;
   openModels?: (snapshot: DatasetSnapshotOutcome) => void;
   openQeeg?: (path: string) => void;
+  onInterpretResults?: (ctxSeed: AssistantContextSeed) => void;
   recentStudies?: RecentStudyItem[];
   onRecordRecentStudy?: (item: RecentStudyItem) => void;
   onStateChange?: (summary: ResearchSummaryForOnboarding) => void;
@@ -665,7 +668,28 @@ export function ResearchWorkbenchScreen({
         title="Research Workbench"
         subtitle="Review validated batch evidence, define participant-level analyses, and export publication artifacts."
         statusBadge={workspace ? { label: workspace.batch_id, tone: 'neutral' } : undefined}
-        secondaryActions={workspace && openQeeg ? [{ label: 'Map band power', onClick: () => openQeeg(workspace.workspace) }] : undefined}
+        secondaryActions={
+          workspace
+            ? [
+                ...(openQeeg ? [{ label: 'Map band power', onClick: () => openQeeg(workspace.workspace) }] : []),
+                ...(onInterpretResults
+                  ? [
+                      {
+                        label: 'Interpret results',
+                        onClick: () =>
+                          onInterpretResults({
+                            scopeKey: `workspace:${workspace.batch_id}`,
+                            analysisKind: 'session comparison statistics qc research_classifier',
+                            label: `Cohort ${workspace.batch_id}`,
+                            autoPrompt: 'Summarize cohort QC readiness, group comparisons, and limitations from verified evidence.',
+                            nonce: Date.now(),
+                          }),
+                      },
+                    ]
+                  : []),
+              ]
+            : undefined
+        }
       />
 
       <nav className="flex flex-wrap gap-2" aria-label="Research sections">

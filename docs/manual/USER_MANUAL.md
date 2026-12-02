@@ -1,6 +1,6 @@
 # EEG Research Workstation — Offline User Manual
 
-**Version:** `0.8.0`  
+**Version:** `0.9.0`  
 **Platform:** Windows 11 x64 (`Tauri v2` · `React 19` · `Rust Core` · `Python 3.12 / MNE / ONNX Runtime`)  
 **Scope Notice:** **RESEARCH CLASSIFICATION ONLY — NOT FOR CLINICAL OR MEDICAL DIAGNOSIS.**
 
@@ -11,7 +11,7 @@
 1. [Product Purpose and Limitations](#1-product-purpose-and-limitations)
 2. [Interface Navigation & Guided Onboarding](#2-interface-navigation--guided-onboarding)
 3. [Installation and Offline Runtime](#3-installation-and-offline-runtime)
-4. [Single EDF/BDF Recording Processing (`01`–`04`)](#4-single-edfbdf-recording-processing-0104)
+4. [Single EDF/BDF Recording Processing (`Import EEG`–`Preprocessing`)](#4-single-edfbdf-recording-processing-import-eegpreprocessing)
 5. [Batch ZIP/RAR/Folder Processing (`Batch EEG`)](#5-batch-ziprarfolder-processing-batch-eeg)
 6. [EDF/BDF Disambiguation and Participant Mapping](#6-edfbdf-disambiguation-and-participant-mapping)
 7. [Preprocessing Presets and QC Review](#7-preprocessing-presets-and-qc-review)
@@ -21,7 +21,7 @@
 11. [Excel Time Frame & Condition Mapping (`Timeline` vs `Metadata`)](#11-excel-time-frame--condition-mapping-timeline-vs-metadata)
 12. [EDA, Welch PSD, and Feature Explorer](#12-eda-welch-psd-and-feature-explorer)
 13. [Correlations, Mean Tests, and ANOVA Prerequisites](#13-correlations-mean-tests-and-anova-prerequisites)
-14. [Machine Learning and ONNX Limitations (`08`–`09`)](#14-machine-learning-and-onnx-limitations-0809)
+14. [Machine Learning, AI Assistant, and ONNX Limitations](#14-machine-learning-ai-assistant-and-onnx-limitations)
 15. [Research Exports and Reproducible Evidence Packs](#15-research-exports-and-reproducible-evidence-packs)
 16. [Troubleshooting](#16-troubleshooting)
 17. [Security, Privacy, and Scientific Validity](#17-security-privacy-and-scientific-validity)
@@ -34,8 +34,8 @@
 EEG Research Workstation is a local, offline-first desktop application designed for psychology, psychophysiology, and EEG research teams processing 1–32+ channel acquisitions on Windows 11 x64.
 
 - **Two complementary pipelines:**
-  - **Single-Recording Pipeline (`01 Import` → `02 Overview` → `03 Signal Explorer` → `04 Preprocessing` → `05 Feature Explorer` → `06 Statistics & EDA` → `07 Datasets & Labels` → `08 Models` → `09 Results`):** Operates on individual files stored in the local SQLite database (`database/research.sqlite`).
-  - **Multi-Participant Batch Pipeline (`Batch EEG` → `Research Workbench` → `08 Models` → `09 Results`):** Processes entire study folders, `.zip`, or `.rar` bundles into verifiable, SHA-256-checked participant directories (`batch-*`) and cohort review workspaces (`research-*`).
+  - **Single-Recording Pipeline (`Import EEG` → `Overview` → `Signal Explorer` → `Preprocessing` → `Feature Explorer` → `Statistics & EDA` → `Datasets & Labels` → `Model Training` → `Model Results` → `AI Research Assistant`):** Operates on individual files stored in the local SQLite database (`database/research.sqlite`).
+  - **Multi-Participant Batch Pipeline (`Batch EEG` → `Research Workbench` → `QEEG Brain Mapping` → `Model Training` → `Model Results` → `AI Research Assistant`):** Processes entire study folders, `.zip`, or `.rar` bundles into verifiable, SHA-256-checked participant directories (`batch-*`) and cohort review workspaces (`research-*`).
 - **Explicit non-diagnostic boundary:** Classification outputs (`PREDICTED` / `ABSTAIN`), spectral metrics, and statistical inferences are strictly for research analysis. The workstation does not provide medical or diagnostic interpretation.
 - **Zero fabricated labels:** The workstation never guesses study groups, experimental conditions, or clinical significance from folder names. When verified labels are absent, inferential hypothesis tests return `NOT_ESTIMABLE` and supervised training remains `BLOCKED — LABELS REQUIRED`.
 
@@ -47,13 +47,13 @@ EEG Research Workstation is a local, offline-first desktop application designed 
 
 Every screen shares a consistent navigation shell:
 
-- **Left Sidebar (12 Screens):** Grouped under `Workspace` (`01 Import`, `Batch EEG`, `02 Overview`, `03 Signal Explorer`, `04 Preprocessing`, `05 Feature Explorer`, `06 Statistics & EDA`), `Research & AI` (`Research Workbench`, `07 Datasets & Labels`, `08 Models`, `09 Results`), and `System` (`10 Settings`).
+- **Left Sidebar (14 Screens + Help & Manual):** Grouped under `Workspace` (`Import EEG`, `Batch EEG`, `Overview`, `Signal Explorer`, `Preprocessing`, `Feature Explorer`, `Statistics & EDA`), `Research & AI` (`Research Workbench`, `QEEG Brain Mapping`, `Datasets & Labels`, `Model Training`, `Model Results`, `AI Research Assistant`), and `System` (`Settings`, `Help & Manual`).
 - **Top Header Bar:**
   - **`Back` (`Alt+Left`):** Steps backward through recent screens.
   - **Breadcrumb:** Displays active group, current screen, and loaded SQLite session filename.
   - **Active Job Pill:** Appears whenever background MNE/Batch/Training jobs run; clicking jumps directly to the active job screen.
-  - **`Help & Manual` (`F1`):** Opens the 100% offline Help Center and launches this PDF User Manual.
-- **Contextual Onboarding Primitives (v0.6.0):**
+  - **`Help & Manual` (`F1`):** Accessible from the sidebar footer and top bar to open the offline Help Center and launch this PDF User Manual.
+- **Contextual Onboarding Primitives:**
   - **Welcome Goal Selector:** Optional starting chooser (`Process a Single EEG Recording`, `Process Multiple Participants`, `Continue Previous Research`, or `Maybe Later`). Never locks sidebar controls.
   - **Dockable Task Checklist:** Collapsible progress header tracking real completed backend artifacts (`1..5`) for Single or Batch workflows.
   - **Anchored Spotlight Popover:** Non-modal contextual tip (`<= 3` consecutive steps per task) anchored directly to the next actionable button. Advances automatically when the action completes; dismiss anytime with `Maybe Later`, `Close`, or `Escape`.
@@ -65,27 +65,27 @@ Every screen shares a consistent navigation shell:
 
 ## 3. Installation and Offline Runtime
 
-### Option A — Windows Installer (`EEG-Research-Workstation-v0.8.0-win64-setup.exe`)
-1. Double-click **`EEG-Research-Workstation-v0.8.0-win64-setup.exe`** and follow the setup wizard (`Next -> Install`).
+### Option A — Windows Installer (`EEG-Research-Workstation-v0.9.0-win64-setup.exe`)
+1. Double-click **`EEG-Research-Workstation-v0.9.0-win64-setup.exe`** and follow the setup wizard (`Next -> Install`).
 2. The installer bundles the desktop executable, locked Python `3.12` scientific runtime (`mne`, `scipy`, `statsmodels`, `pyarrow`, `scikit-learn`, `torch`, `braindecode`, `onnxruntime`), and offline PDF manual (`resources/docs/EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf`), and configures WebView2 automatically if missing. No manual terminal steps are required.
 3. Launch **EEG Research Workstation** from the Desktop or Start Menu shortcut.
 
-### Option B — Offline Portable Bundle (`EEG-Research-Workstation-v0.8.0-win64-offline-portable.zip`)
+### Option B — Offline Portable Bundle (`EEG-Research-Workstation-v0.9.0-win64-offline-portable.zip`)
 1. Extract the `.zip` archive to a writable local folder (e.g., `D:\Tools\EEG-Workstation`).
 2. Double-click **`Run-EEG-Workstation.bat`** (or **`eeg-research-workstation.exe`**).
 3. Zero internet connection is required once Microsoft Edge WebView2 x64 Runtime is present on Windows 11.
 
 ---
 
-## 4. Single EDF/BDF Recording Processing (`01`–`04`)
+## 4. Single EDF/BDF Recording Processing (`Import EEG`–`Preprocessing`)
 
-Use the numbered `Workspace` screens (`01`–`06`) when exploring or cleaning one recording at a time:
+Use the `Workspace` screens (`Import EEG` through `Statistics & EDA`) when exploring or cleaning one recording at a time:
 
-1. **`01 Import`:** Drag and drop an `.edf`, `.bdf`, `.vhdr`, `.set`, `.fif`, `.csv`, `.xlsx`, or `.rar` file (or click **`Browse Native File...`**). Tabular CSV/XLSX files expose a 50-row preview and column mapping wizard (time column, EEG channels, voltage unit `µV`/`mV`/`V`, sampling rate Hz). Click **`Validate & Import`** to lock a read-only SHA-256 copy under `data/raw/`.
-   - *Tip:* If you drop a folder containing multiple recordings in `01 Import`, click **`Open All in Batch EEG ->`** to switch to batch processing cleanly.
-2. **`02 Overview`:** Shows the single-recording stage tracker (`Raw Ingested` → `Signal Read` → `Epochs Saved` → `EDA Features`), `Recommended Next Step` banner, channel RMS inventory, and Recent Batch/Research Studies switcher.
-3. **`03 Signal Explorer`:** Inspect interactive multichannel traces (`5s` / `10s` / `20s` windows), adjust vertical gain (`µV/div`), switch montages (`As recorded`, `Average Reference`, `Bipolar Longitudinal`), toggle bad channels, or add SQLite event annotations.
-4. **`04 Preprocessing`:** Configure the reversible 7-step MNE pipeline (Auto-QC scan, bad-channel interpolation, 50 Hz notch, 1–40 Hz bandpass, CAR, EOG-gated FastICA, epoch windowing) and click **`Run Auto-Cleaning`**. Compare *Before vs After* traces and optionally export a **`Clean EEG Package (ZIP)`**.
+1. **`Import EEG`:** Drag and drop an `.edf`, `.bdf`, `.vhdr`, `.set`, `.fif`, `.csv`, `.xlsx`, or `.rar` file (or click **`Browse Native File...`**). Tabular CSV/XLSX files expose a 50-row preview and column mapping wizard (time column, EEG channels, voltage unit `µV`/`mV`/`V`, sampling rate Hz). Click **`Validate & Import`** to lock a read-only SHA-256 copy under `data/raw/`.
+   - *Tip:* If you drop a folder containing multiple recordings in `Import EEG`, click **`Open All in Batch EEG ->`** to switch to batch processing cleanly.
+2. **`Overview`:** Shows the single-recording stage tracker (`Raw Ingested` → `Signal Read` → `Epochs Saved` → `EDA Features`), `Recommended Next Step` banner, channel RMS inventory, and Recent Batch/Research Studies switcher.
+3. **`Signal Explorer`:** Inspect interactive multichannel traces (`5s` / `10s` / `20s` windows), adjust vertical gain (`µV/div`), switch montages (`As recorded`, `Average Reference`, `Bipolar Longitudinal`), toggle bad channels, or add SQLite event annotations.
+4. **`Preprocessing`:** Configure the reversible 7-step MNE pipeline (Auto-QC scan, bad-channel interpolation, 50 Hz notch, 1–40 Hz or 1–45 Hz bandpass, CAR, EOG-gated FastICA, epoch windowing) and click **`Run Auto-Cleaning`**. Compare *Before vs After* traces and optionally export a **`Clean EEG Package (ZIP)`**.
 
 ![Single Recording Import and Preprocessing](screenshots/02-single-workflow.png)
 
@@ -155,7 +155,7 @@ Sprint 10 eliminates redundant folder re-entry between **`Batch EEG`** and **`Re
 ## 10. Opening, Reopening, and Recovering Existing Workspaces
 
 - **Multiple Valid Matches:** If more than one valid `research-*` workspace matches your batch SHA-256, **`Research Workbench → Overview`** presents an explicit chooser list with **`Open Workspace`** buttons.
-- **Cold Restart & Recent Studies:** The active workspace pointer (`eeg_ws_active_research_workspace_v1`) and recent studies list (`02 Overview → Recent Batch & Research Workspaces`) reopen workspaces in 1 click across sessions.
+- **Cold Restart & Recent Studies:** The active workspace pointer (`eeg_ws_active_research_workspace_v1`) and recent studies list (`Overview → Recent Batch & Research Workspaces`) reopen workspaces in 1 click across sessions.
 - **Missing, Stale, or Corrupt Recovery (`MISSING` / `STALE` / `CORRUPT`):** If an existing workspace folder was moved, deleted, missing `research.sqlite`, or its upstream batch manifest changed, the UI shows an explicit recovery notice with **`Locate Existing Workspace`** and a pre-filled **`Create Fresh Workspace`** form.
 - **Active Workspace Overview:** Once open, the setup form collapses into **`Active Research Workspace`**, surfacing the live **Research Readiness Checklist**, conditional **`Recommended next step`** CTA, **`Cohort inventory`**, and clean export controls right away.
 
@@ -185,7 +185,7 @@ Sprint 10 eliminates redundant folder re-entry between **`Batch EEG`** and **`Re
   1. In **`Research Workbench → Statistics`**, choose `Design = Descriptive`, select any `Dependent feature`, and click **`Run analysis and generate evidence`**.
   2. Switch to **`Figures & Tables`** to inspect cohort participant tables, descriptive quartiles, and Pearson/Spearman channel correlations across all included subjects.
   3. Or inspect the automatically generated CSV/Parquet files inside `<batch_output>\cohort\` (`participant_channel_means.csv`, `cohort_eda.csv`, `cohort_channel_correlations.csv`, `cohort_features.parquet`).
-- **Single-Recording Interactive EDA (`05` & `06`):** Single files imported via `01 Import` offer cached Welch PSD (`µV²/Hz` / `%/Hz`), `32×32` keyboard-navigable correlation heatmaps, and per-channel distribution histograms.
+- **Single-Recording Interactive EDA (`Feature Explorer` & `Statistics & EDA`):** Single files imported via `Import EEG` offer cached Welch PSD (`µV²/Hz` / `%/Hz`), `32×32` keyboard-navigable correlation heatmaps, and per-channel distribution histograms.
 
 ---
 
@@ -203,15 +203,14 @@ Sprint 10 eliminates redundant folder re-entry between **`Batch EEG`** and **`Re
 
 ---
 
-## 14. Machine Learning and ONNX Limitations (`08`–`09`)
+## 14. Machine Learning, AI Assistant, and ONNX Limitations
 
-- **Subject-Disjoint Splits (`INV-04`):** Both Batch phase models and Single-Recording models split strictly by `participant_id` **before** windowing (`LeaveOneGroupOut` / `GroupKFold`), verifying `0 shared subjects` between train and test folds.
-- **How to Train AI from a Batch:**
-  1. Approve timeline phase intervals (`Timeline` tab) on `>= 2` QC-included participants (e.g., `Closing eyes` and `Opening eyes`).
-  2. Open **`Research Workbench → Overview → Train a binary experimental-phase model`**.
-  3. Select **`Phase 1`** and **`Phase 2`** → click **`Build phase dataset and open Models`**.
-  4. In **`08 Models`**, pick Track A (`SVM-RBF`, `Random Forest`, `Shrinkage LDA`) or Track B (`EEGNet-v4`), run deterministic CPU training (`seed=42`), and click **`Inspect in Results ->`**.
-- **ONNX Verification & `ABSTAIN` (`09 Results`):** Verifies max absolute output difference between Python/PyTorch/sklearn and ONNX Runtime CPU inference is **`<= 1e-5`**. `ABSTAIN` triggers automatically if QC fails, inputs contain NaN/Inf, or channel order mismatches the manifest.
+- **Subject-Disjoint Splits & Leakage-Free Preprocessing:** Both Batch phase models and Single-Recording models split strictly by `participant_id` **before** windowing (`LeaveOneGroupOut` / `GroupKFold`), verifying `0 shared subjects` between train and test folds, and fit `SimpleImputer` + `StandardScaler` exclusively inside each fold's training split.
+- **How to Train Models (`Model Training` & `Datasets & Labels`):**
+  1. Import bulk participant labels (`Datasets & Labels`) via CSV/XLSX (`binary`, `multiclass`, or continuous regression target) with explicit unmatched/duplicate audit, OR approve timeline phase intervals (`Research Workbench → Timeline`) on `>= 2` QC-included participants.
+  2. In **`Model Training`**, pick Track A (`Logistic Regression`, `SVM-RBF`, `Random Forest`, `Shrinkage LDA`, or regression tracks `Ridge`, `SVR-RBF`, `Random Forest Reg`) or Track B (`EEGNet-v4` with train-only internal early stopping), run deterministic CPU training (`seed=42`), and click **`Inspect in Results ->`**.
+- **Calibration, Granularity Toggle & `ABSTAIN` (`Model Results`):** Switch between **Epoch-level** and **Participant-level** metrics (`Accuracy`, `Balanced Accuracy`, `Precision`, `Recall`, `Macro F1`, `ROC-AUC`, `Brier`, `ECE`, or `MAE`/`RMSE`/`R²`/`Pearson r`), inspect dynamic `C × C` confusion matrices, and verify CPU ONNX parity (`<= 1e-5`). `ABSTAIN` triggers automatically if QC fails, inputs contain NaN/Inf, or channel order mismatches the manifest.
+- **AI Research Assistant (`AI Research Assistant` & `Settings`):** Connects strictly to local Ollama (`127.0.0.1:11434`) or explicitly consented opt-in cloud Ollama models (Win32 DPAPI encrypted API key). All answers ground strictly on read-only `EvidencePacket` records (`[EV-*]` references) with post-generation validation and zero fabricated numbers.
 - **External Batch Inference:** Use **`Research Workbench → Overview → Apply existing ONNX model`** to apply a verified ONNX bundle onto a newly exported `unlabeled-*` batch dataset.
 
 ---
@@ -224,7 +223,7 @@ Every export exposes **`Open Folder`** and **`Copy Path`** controls and records 
 - **`Export cleaned intervals`** (`Research Workbench → Overview`): Per-interval `cleaned.parquet` (+ optional `cleaned.csv`), `segment_manifest.json`, `timeline_mapping.csv`, and cohort summaries (`cohort_features.parquet`, `paired_pre_post_dataset.parquet`).
 - **`Export QC-reviewed recordings without phase labels`** (`Research Workbench → Overview`): Continuous retained samples (`cleaned.parquet` + optional `cleaned.csv`) for QC-included recordings even without Excel timeline labels.
 - **`Export unlabeled features and epochs`** (`Research Workbench → Overview`): Pseudonymized `epochs_tensor.npy` + `features.parquet` bundle ready for external ONNX inference.
-- **`Export Research Report (PDF / CSV / Parquet)`** (`09 Results`) & **`Backup SQLite DB`** (`10 Settings`).
+- **`Export Research Report (PDF / CSV / Parquet)`** (`Model Results`) & **`Backup SQLite DB`** (`Settings`).
 
 ---
 
@@ -243,9 +242,9 @@ Every export exposes **`Open Folder`** and **`Copy Path`** controls and records 
 
 ## 17. Security, Privacy, and Scientific Validity
 
-- **Offline Execution:** Zero cloud telemetry, remote inference, or external API calls. Only local loopback / filesystem sandbox access is active.
+- **Offline Execution:** Zero cloud telemetry, remote inference, or hidden external API calls. Local Ollama runs strictly on loopback (`127.0.0.1:11434`); cloud Ollama models remain disabled unless explicitly consented and API keys are stored encrypted via Win32 DPAPI.
 - **Path Sandbox & Symlink Protection:** Rust core validates all paths against `..` directory traversal, UNC network shares (`\\server\share`), and symbolic links.
-- **Immutable Raw & Audit Ledgers:** Original EEG recordings remain untouched and SHA-256 locked (`INV-01`). Research QC, timeline, and report approvals are recorded in an append-only SQLite trigger-protected ledger (`review_log`).
+- **Immutable Raw & Audit Ledgers:** Original EEG recordings remain untouched and SHA-256 locked. Research QC, timeline, and report approvals are recorded in an append-only SQLite trigger-protected ledger (`review_log`).
 - **Pseudonymization:** Workspace exports, cohort datasets, and publication evidence packs alias participants to `P001...`, sessions to `S001...`, and recordings to `R001...`. Never commit raw EEG files or identifiable logs to Git.
 
 ---
@@ -261,4 +260,4 @@ Every export exposes **`Open Folder`** and **`Copy Path`** controls and records 
 - **`ABSTAIN`:** Safe non-prediction state emitted by ONNX verification when inputs violate channel layout or quality constraints.
 - **`NOT_ESTIMABLE`:** Honest statistical output returned when sample completeness, level count, or variance requirements are unmet.
 
-**Application Version:** `v0.8.0` · **Onboarding Contract Version:** `1.0.0` · **License:** `GPL-3.0-only`
+**Application Version:** `v0.9.0` · **Onboarding Contract Version:** `1.0.0` · **License:** `GPL-3.0-only`

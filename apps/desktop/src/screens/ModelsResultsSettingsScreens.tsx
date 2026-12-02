@@ -20,20 +20,28 @@ import {
 } from '../components/WorkstationPrimitives';
 import {
   cancelJob,
+  deleteOllamaCloudKey,
   exportResearchReport,
   getUserManualInfo,
   inferOnnxVerify,
+  installOllamaOfficial,
   isTauriRuntime,
   openUserManual,
+  probeOllamaRuntime,
+  pullOllamaModel,
   runBackendBackupDb,
   runBackendDiagnostics,
   runBackendExportDiagnostics,
+  saveOllamaCloudKey,
+  startOllamaRuntime,
   startTrainingJob,
   trackJobProgress,
 } from '../lib/ipc';
 import type { ReportJobStateFn } from '../lib/workspaceCache';
 import type {
+  AssistantContextSeed,
   DatasetSnapshotOutcome,
+  OllamaRuntimeStatus,
   OnnxInferenceOutcome,
   OperationStatus,
   PersistedModelRow,
@@ -41,17 +49,59 @@ import type {
   UserManualInfo,
 } from '../types/eeg';
 
+interface ParticipantSummaryMetrics {
+  n_participants: number;
+  accuracy?: number;
+  balanced_accuracy?: number;
+  precision_macro?: number;
+  recall_macro?: number;
+  macro_f1?: number;
+  roc_auc?: number | null;
+  mae?: number;
+  rmse?: number;
+  r2?: number;
+  pearson_r?: number | null;
+  confusion_matrix?: number[][];
+}
+
 interface ParsedLosoMetrics {
+  task_type?: 'binary' | 'multiclass' | 'regression' | 'verified_experimental_phase';
+  target?: string;
+  n_folds?: number;
+  accuracy?: number;
   macro_f1?: number;
   balanced_accuracy?: number;
+  precision_macro?: number;
+  recall_macro?: number;
+  roc_auc?: number | null;
+  brier_score?: number | null;
   ece?: number;
+  mae?: number;
+  rmse?: number;
+  r2?: number;
+  pearson_r?: number | null;
+  class_labels?: string[];
   confusion_matrix?: number[][];
-  history?: Array<{ fold: number; val_f1: number }>;
+  participant_metrics?: ParticipantSummaryMetrics;
+  history?: Array<{ fold: number; val_f1?: number; val_mae?: number }>;
+  training_history?: Array<{ epoch: number; train_loss: number; val_loss: number; val_metric: number }>;
   inference_latency_ms?: number;
   device?: string;
   synthetic?: boolean;
   split_strategy?: string;
 }
+
+type AlgorithmOption =
+  | 'eegnet'
+  | 'logreg'
+  | 'svm_rbf'
+  | 'random_forest'
+  | 'lda'
+  | 'ridge'
+  | 'svr_rbf'
+  | 'random_forest_reg';
+
+const REGRESSION_ALGOS = new Set<AlgorithmOption>(['ridge', 'svr_rbf', 'random_forest_reg']);
 
 function parseMetrics(jsonText: string): ParsedLosoMetrics {
   try {
@@ -70,8 +120,19 @@ export function ModelsWorkbenchScreen(props: {
   onNavigate: (route: RouteId) => void;
 }) {
   const { pushToast } = useToast();
+  const isRegression = props.datasetSnapshot?.task_type === 'regression';
   const [trackFilter, setTrackFilter] = useState<'all' | 'classical_ml' | 'deep_learning'>('all');
-  const [algorithmChoice, setAlgorithmChoice] = useState<'eegnet' | 'svm_rbf' | 'random_forest' | 'lda'>('svm_rbf');
+  const [algorithmChoice, setAlgorithmChoice] = useState<AlgorithmOption>(() =>
+    props.datasetSnapshot?.task_type === 'regression' ? 'ridge' : 'svm_rbf',
+  );
+
+  useEffect(() => {
+    setAlgorithmChoice((prev) => {
+      if (isRegression && !REGRESSION_ALGOS.has(prev)) return 'ridge';
+      if (!isRegression && REGRESSION_ALGOS.has(prev)) return 'svm_rbf';
+      return prev;
+    });
+  }, [isRegression]);
   const [compute, setCompute] = useState<'CPU Baseline (Offline)' | 'Optional CUDA'>('CPU Baseline (Offline)');
   const [starting, setStarting] = useState(false);
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
@@ -171,11 +232,12 @@ export function ModelsWorkbenchScreen(props: {
     }
   }
 
+  const f1Pts = historyPts.filter((p): p is { fold: number; val_f1: number } => typeof p.val_f1 === 'number');
   const lossPath =
-    historyPts.length > 0
-      ? historyPts
+    f1Pts.length > 0
+      ? f1Pts
           .map((p, idx) => {
-            const x = 38 + (idx / Math.max(1, historyPts.length - 1)) * 490;
+            const x = 38 + (idx / Math.max(1, f1Pts.length - 1)) * 490;
             const y = 126 - Math.min(1, Math.max(0, p.val_f1)) * 96;
             return `${idx === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
           })
@@ -216,7 +278,7 @@ export function ModelsWorkbenchScreen(props: {
       )}
       {props.datasetSnapshot && (
         <p className="text-[12px] text-[#A5A8B1]">
-          {props.datasetSnapshot.synthetic ? 'Synthetic benchmark' : 'Research snapshot'} · {props.datasetSnapshot.n_subjects} participants ·{' '}
+          Research snapshot · {props.datasetSnapshot.n_subjects} participants ·{' '}
           {props.datasetSnapshot.n_folds} folds · Subject leakage: {props.datasetSnapshot.audit.shared_subjects_count} shared
         </p>
       )}
@@ -233,9 +295,9 @@ export function ModelsWorkbenchScreen(props: {
       {trainNotice && (
         <QCNotice
           tone="success"
-          title="Model Trained & Registered in SQLite"
+          title="Model Trained & Saved"
           detail={trainNotice}
-          actionLabel="Open Results & ONNX"
+          actionLabel="Open Model Results"
           onAction={() => props.onNavigate('results')}
         />
       )}
@@ -310,13 +372,24 @@ export function ModelsWorkbenchScreen(props: {
                   id="algo-picker"
                   value={algorithmChoice}
                   disabled={training}
-                  onChange={(e) => setAlgorithmChoice(e.target.value as typeof algorithmChoice)}
+                  onChange={(e) => setAlgorithmChoice(e.target.value as AlgorithmOption)}
                   className="mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
                 >
-                  <option value="svm_rbf">RBF-SVM (Track A)</option>
-                  <option value="random_forest">Random Forest (Track A)</option>
-                  <option value="lda">LDA Shrinkage (Track A)</option>
-                  <option value="eegnet">EEGNet-v4 (Track B PyTorch)</option>
+                  {isRegression ? (
+                    <>
+                      <option value="ridge">Ridge Regression (Track A)</option>
+                      <option value="svr_rbf">SVR-RBF (Track A)</option>
+                      <option value="random_forest_reg">Random Forest Regressor (Track A)</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value="svm_rbf">RBF-SVM (Track A)</option>
+                      <option value="logreg">Logistic Regression (Track A)</option>
+                      <option value="random_forest">Random Forest (Track A)</option>
+                      <option value="lda">LDA Shrinkage (Track A)</option>
+                      <option value="eegnet">EEGNet-v4 (Track B PyTorch)</option>
+                    </>
+                  )}
                 </select>
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -325,8 +398,8 @@ export function ModelsWorkbenchScreen(props: {
                   <p className="tnum mt-0.5 font-semibold text-[#F5F5F6]">42 (Locked)</p>
                 </div>
                 <div className="rounded-lg border border-[#30333C] bg-[#202229] p-2.5">
-                  <span className="text-[#8E939E]">Class Weighting</span>
-                  <p className="mt-0.5 font-semibold text-[#45B692]">Balanced</p>
+                  <span className="text-[#8E939E]">{isRegression ? 'Task Mode' : 'Class Weighting'}</span>
+                  <p className="mt-0.5 font-semibold text-[#45B692]">{isRegression ? 'Regression (Continuous)' : 'Balanced'}</p>
                 </div>
               </div>
             </div>
@@ -356,9 +429,9 @@ export function ModelsWorkbenchScreen(props: {
             )}
           </PanelCard>
 
-          <PanelCard title="Experiment Leaderboard (SQLite Registered Models)" subtitle="Zero fake entries — populated strictly from trained models">
+          <PanelCard title="Experiment Leaderboard" subtitle="Populated strictly from trained models in this workspace">
             {visibleExperiments.length === 0 ? (
-              <p className="text-[12px] text-[#8E939E]">No trained models saved in SQLite yet.</p>
+              <p className="text-[12px] text-[#8E939E]">No trained models saved yet.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-left text-[12px]">
@@ -366,9 +439,9 @@ export function ModelsWorkbenchScreen(props: {
                     <tr className="border-b border-[#30333C] bg-[#202229] text-[#A5A8B1]">
                       <th className="px-3 py-2">Model</th>
                       <th className="px-3 py-2">Track</th>
-                      <th className="px-3 py-2">LOSO Macro F1</th>
-                      <th className="px-3 py-2">Balanced Acc</th>
-                      <th className="px-3 py-2">ECE</th>
+                      <th className="px-3 py-2">Macro F1 / MAE</th>
+                      <th className="px-3 py-2">Bal Acc / R²</th>
+                      <th className="px-3 py-2">ECE / RMSE</th>
                       <th className="px-3 py-2">ONNX Diff</th>
                       <th className="px-3 py-2">Action</th>
                     </tr>
@@ -376,6 +449,7 @@ export function ModelsWorkbenchScreen(props: {
                   <tbody className="divide-y divide-[#30333C]">
                     {visibleExperiments.map((exp) => {
                       const m = parseMetrics(exp.loso_metrics_json);
+                      const isRowReg = m.task_type === 'regression';
                       return (
                         <tr key={exp.id} className="hover:bg-[#202229]/60">
                           <td className="px-3 py-2 font-semibold text-[#F5F5F6]">{exp.model_name}</td>
@@ -383,13 +457,31 @@ export function ModelsWorkbenchScreen(props: {
                             {exp.track === 'deep_learning' ? 'Track B (DL)' : 'Track A (ML)'}
                           </td>
                           <td className="tnum px-3 py-2 font-semibold text-[#45B692]">
-                            {m.macro_f1 !== undefined ? m.macro_f1.toFixed(3) : '--'}
+                            {isRowReg
+                              ? m.mae !== undefined
+                                ? `MAE ${m.mae.toFixed(3)}`
+                                : '--'
+                              : m.macro_f1 !== undefined
+                                ? m.macro_f1.toFixed(3)
+                                : '--'}
                           </td>
                           <td className="tnum px-3 py-2 text-[#F5F5F6]">
-                            {m.balanced_accuracy !== undefined ? `${(m.balanced_accuracy * 100).toFixed(1)}%` : '--'}
+                            {isRowReg
+                              ? m.r2 !== undefined
+                                ? `R² ${m.r2.toFixed(3)}`
+                                : '--'
+                              : m.balanced_accuracy !== undefined
+                                ? `${(m.balanced_accuracy * 100).toFixed(1)}%`
+                                : '--'}
                           </td>
                           <td className="tnum px-3 py-2 text-[#A5A8B1]">
-                            {m.ece !== undefined ? m.ece.toFixed(3) : '--'}
+                            {isRowReg
+                              ? m.rmse !== undefined
+                                ? `RMSE ${m.rmse.toFixed(3)}`
+                                : '--'
+                              : m.ece !== undefined
+                                ? m.ece.toFixed(3)
+                                : '--'}
                           </td>
                           <td className="tnum font-mono-tech px-3 py-2 text-[#8E939E]">
                             {typeof exp.parity_max_diff === 'number' && Number.isFinite(exp.parity_max_diff)
@@ -426,6 +518,7 @@ export function ResultsOnnxScreen(props: {
   models: PersistedModelRow[];
   selectedModelId?: string;
   onSelectModelId?: (id: string) => void;
+  onInterpretResults?: (ctxSeed: AssistantContextSeed) => void;
   onNavigate: (route: RouteId) => void;
 }) {
   const { pushToast } = useToast();
@@ -440,14 +533,32 @@ export function ResultsOnnxScreen(props: {
   const [reportNotice, setReportNotice] = useState('');
   const [reportPaths, setReportPaths] = useState<Array<{ label: string; path: string }>>([]);
   const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [metricScope, setMetricScope] = useState<'epoch' | 'participant'>('epoch');
   const inFlightRef = useRef(false);
 
   const selectedModel = props.models.find((model) => model.id === activeModelId) ?? props.models[0] ?? null;
   const inferenceOutcome = inference && inference.modelId === selectedModel?.id ? inference.outcome : null;
   const metrics = selectedModel ? parseMetrics(selectedModel.loso_metrics_json) : null;
-  const cm = metrics?.confusion_matrix;
+  const isRegressionModel = metrics?.task_type === 'regression';
+  const partMetrics = metrics?.participant_metrics;
+  const scopedMetrics = metricScope === 'participant' && partMetrics ? partMetrics : metrics;
+  const cm =
+    metricScope === 'participant' && partMetrics?.confusion_matrix
+      ? partMetrics.confusion_matrix
+      : metrics?.confusion_matrix;
+  const classLabels =
+    metrics?.class_labels && metrics.class_labels.length > 0
+      ? metrics.class_labels
+      : (cm ?? []).map((_, idx) => `Class ${idx}`);
+  const trainingHistory = metrics?.training_history ?? [];
   const strategyLabel =
-    metrics?.split_strategy === 'group_kfold' ? 'GroupKFold' : metrics?.split_strategy === 'loso' ? 'LOSO' : 'Subject-disjoint CV';
+    metrics?.split_strategy === 'group_kfold'
+      ? 'GroupKFold'
+      : metrics?.split_strategy === 'stratified_group_kfold'
+        ? 'StratifiedGroupKFold'
+        : metrics?.split_strategy === 'loso'
+          ? 'LOSO'
+          : 'Subject-disjoint CV';
 
   async function runInference(simulateMismatch: boolean) {
     if (!selectedModel || inferring || inFlightRef.current) return;
@@ -538,6 +649,25 @@ export function ResultsOnnxScreen(props: {
             onClick: () => { void runInference(true); },
             disabled: !parityPass || inferring || exporting,
           },
+          ...(props.onInterpretResults
+            ? [
+                {
+                  label: 'Interpret results',
+                  onClick: () =>
+                    selectedModel &&
+                    props.onInterpretResults?.({
+                      scopeKey: `model:${selectedModel.id}`,
+                      modelId: selectedModel.id,
+                      analysisKind: 'ml_results',
+                      label: `Model ${selectedModel.model_name}`,
+                      autoPrompt: 'Review participant-grouped performance metrics, calibration, and ONNX verification using verified EV-* references.',
+                      mlMetrics: metrics as unknown as Record<string, unknown>,
+                      nonce: Date.now(),
+                    }),
+                  disabled: !selectedModel,
+                },
+              ]
+            : []),
         ]}
         primaryAction={{
           label: exporting ? 'Exporting...' : 'Export Research Report (PDF / CSV / Parquet)',
@@ -573,78 +703,212 @@ export function ResultsOnnxScreen(props: {
         />
       ) : (
         <>
-          {props.models.length > 1 && (
-            <div className="flex items-center gap-3 text-[12px]">
-              <span className="text-[#8E939E]">Evaluated Model:</span>
-              <select
-                aria-label="Evaluated Model"
-                value={selectedModel.id}
-                onChange={(e) => {
-                  setActiveModelId(e.target.value);
-                  setInference(null);
-                  setInferError('');
-                  setReportNotice('');
-                  setReportPaths([]);
-                }}
-                className="h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
-              >
-                {props.models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.model_name} ({m.track})
-                  </option>
-                ))}
-              </select>
+          {(props.models.length > 1 || partMetrics) && (
+            <div className="flex flex-wrap items-center justify-between gap-3 text-[12px]">
+              {props.models.length > 1 ? (
+                <div className="flex items-center gap-3">
+                  <span className="text-[#8E939E]">Evaluated Model:</span>
+                  <select
+                    aria-label="Evaluated Model"
+                    value={selectedModel.id}
+                    onChange={(e) => {
+                      setActiveModelId(e.target.value);
+                      setMetricScope('epoch');
+                      setInference(null);
+                      setInferError('');
+                      setReportNotice('');
+                      setReportPaths([]);
+                    }}
+                    className="h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                  >
+                    {props.models.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.model_name} ({m.track})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : (
+                <div />
+              )}
+
+              {partMetrics && (
+                <div className="inline-flex rounded-lg border border-[#30333C] bg-[#17191E] p-1" role="group" aria-label="Evaluation granularity">
+                  <button
+                    type="button"
+                    aria-pressed={metricScope === 'epoch'}
+                    onClick={() => setMetricScope('epoch')}
+                    className={`ws-btn min-h-8 rounded-md px-3 text-[11px] font-medium ${
+                      metricScope === 'epoch' ? 'bg-[#C63338] text-white' : 'text-[#A5A8B1] hover:text-[#F5F5F6]'
+                    }`}
+                  >
+                    Epoch-level
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={metricScope === 'participant'}
+                    onClick={() => setMetricScope('participant')}
+                    className={`ws-btn min-h-8 rounded-md px-3 text-[11px] font-medium ${
+                      metricScope === 'participant' ? 'bg-[#C63338] text-white' : 'text-[#A5A8B1] hover:text-[#F5F5F6]'
+                    }`}
+                  >
+                    Participant-level (n={partMetrics.n_participants})
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <MetricCard
-              label={`${strategyLabel} Macro F1`}
-              value={metrics?.macro_f1 !== undefined ? metrics.macro_f1.toFixed(3) : '--'}
-              sublabel={metrics?.synthetic ? 'Synthetic benchmark' : selectedModel.model_name}
-              accent="success"
-            />
-            <MetricCard
-              label="Balanced Accuracy"
-              value={metrics?.balanced_accuracy !== undefined ? `${(metrics.balanced_accuracy * 100).toFixed(1)}%` : '--'}
-              sublabel={strategyLabel}
-            />
-            <MetricCard
-              label="ECE Calibration"
-              value={metrics?.ece !== undefined ? metrics.ece.toFixed(3) : '--'}
-              sublabel="10-bin calibration error"
-              tooltip="Expected Calibration Error (10 bins) measures agreement between predicted probability and observed accuracy."
-            />
-            <MetricCard
-              label="ONNX Parity"
-              value={selectedModel.parity_max_diff.toExponential(1)}
-              unit="<= 1e-5"
-              sublabel="CPU ExecutionProvider verified"
-              accent={parityPass ? 'success' : 'warning'}
-            />
-          </div>
+          {isRegressionModel ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <MetricCard
+                  label={`${strategyLabel} MAE`}
+                  value={scopedMetrics?.mae !== undefined ? scopedMetrics.mae.toFixed(3) : '--'}
+                  sublabel={selectedModel.model_name}
+                  accent="success"
+                />
+                <MetricCard
+                  label="RMSE"
+                  value={scopedMetrics?.rmse !== undefined ? scopedMetrics.rmse.toFixed(3) : '--'}
+                  sublabel={metricScope === 'participant' ? 'Participant mean' : 'Epoch-level'}
+                />
+                <MetricCard
+                  label="R² Score"
+                  value={scopedMetrics?.r2 !== undefined ? scopedMetrics.r2.toFixed(3) : '--'}
+                  sublabel={metrics?.target ?? 'Continuous target'}
+                />
+                <MetricCard
+                  label="ONNX Parity"
+                  value={selectedModel.parity_max_diff.toExponential(1)}
+                  unit="<= 1e-5"
+                  sublabel="CPU ExecutionProvider verified"
+                  accent={parityPass ? 'success' : 'warning'}
+                />
+              </div>
+              <div className="flex flex-wrap gap-3 rounded-xl border border-[#30333C] bg-[#17191E] px-4 py-2.5 text-[12px] text-[#A5A8B1]">
+                <span>
+                  Pearson r:{' '}
+                  <strong className="tnum text-[#F5F5F6]">
+                    {scopedMetrics?.pearson_r != null ? scopedMetrics.pearson_r.toFixed(3) : 'N/A'}
+                  </strong>
+                </span>
+                <span>
+                  Target: <strong className="text-[#F5F5F6]">{metrics?.target ?? '--'}</strong>
+                </span>
+                {metrics?.n_folds !== undefined && (
+                  <span>
+                    Folds: <strong className="tnum text-[#F5F5F6]">{metrics.n_folds}</strong>
+                  </span>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <MetricCard
+                  label={`${strategyLabel} Macro F1`}
+                  value={scopedMetrics?.macro_f1 !== undefined ? scopedMetrics.macro_f1.toFixed(3) : '--'}
+                  sublabel={selectedModel.model_name}
+                  accent="success"
+                />
+                <MetricCard
+                  label="Balanced Accuracy"
+                  value={scopedMetrics?.balanced_accuracy !== undefined ? `${(scopedMetrics.balanced_accuracy * 100).toFixed(1)}%` : '--'}
+                  sublabel={metricScope === 'participant' ? `Participant-level (n=${partMetrics?.n_participants ?? 0})` : strategyLabel}
+                />
+                <MetricCard
+                  label="ECE Calibration"
+                  value={metrics?.ece !== undefined ? metrics.ece.toFixed(3) : '--'}
+                  sublabel="10-bin calibration error"
+                  tooltip="Expected Calibration Error (10 bins) measures agreement between predicted probability and observed accuracy."
+                />
+                <MetricCard
+                  label="ONNX Parity"
+                  value={selectedModel.parity_max_diff.toExponential(1)}
+                  unit="<= 1e-5"
+                  sublabel="CPU ExecutionProvider verified"
+                  accent={parityPass ? 'success' : 'warning'}
+                />
+              </div>
+              <div className="flex flex-wrap gap-4 rounded-xl border border-[#30333C] bg-[#17191E] px-4 py-2.5 text-[12px] text-[#A5A8B1]">
+                <span>
+                  Accuracy:{' '}
+                  <strong className="tnum text-[#F5F5F6]">
+                    {scopedMetrics?.accuracy !== undefined ? `${(scopedMetrics.accuracy * 100).toFixed(1)}%` : '--'}
+                  </strong>
+                </span>
+                <span>
+                  Precision (macro):{' '}
+                  <strong className="tnum text-[#F5F5F6]">
+                    {scopedMetrics?.precision_macro !== undefined ? scopedMetrics.precision_macro.toFixed(3) : '--'}
+                  </strong>
+                </span>
+                <span>
+                  Recall (macro):{' '}
+                  <strong className="tnum text-[#F5F5F6]">
+                    {scopedMetrics?.recall_macro !== undefined ? scopedMetrics.recall_macro.toFixed(3) : '--'}
+                  </strong>
+                </span>
+                <span>
+                  ROC-AUC:{' '}
+                  <strong className="tnum text-[#F5F5F6]">
+                    {scopedMetrics?.roc_auc != null ? scopedMetrics.roc_auc.toFixed(3) : 'N/A'}
+                  </strong>
+                </span>
+                <span>
+                  Brier score:{' '}
+                  <strong className="tnum text-[#F5F5F6]">
+                    {metrics?.brier_score != null ? metrics.brier_score.toFixed(4) : 'N/A'}
+                  </strong>
+                </span>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
             <div className="lg:col-span-5">
-              <PanelCard title={`${strategyLabel} Confusion Matrix`} subtitle="Predictions for held-out participants">
-                {cm && cm.length === 2 ? (
-                  <div className="grid grid-cols-2 gap-2 text-center text-[12px]">
-                    <div className="rounded-lg border border-[#45B692]/35 bg-[#182B26] p-4">
-                      <span className="text-[#A5A8B1]">True 0 → 0</span>
-                      <p className="tnum mt-1 text-[20px] font-semibold text-[#45B692]">{cm[0][0]}</p>
-                    </div>
-                    <div className="rounded-lg border border-[#30333C] bg-[#202229] p-4">
-                      <span className="text-[#A5A8B1]">True 0 → 1</span>
-                      <p className="tnum mt-1 text-[20px] font-semibold text-[#F5F5F6]">{cm[0][1]}</p>
-                    </div>
-                    <div className="rounded-lg border border-[#30333C] bg-[#202229] p-4">
-                      <span className="text-[#A5A8B1]">True 1 → 0</span>
-                      <p className="tnum mt-1 text-[20px] font-semibold text-[#F5F5F6]">{cm[1][0]}</p>
-                    </div>
-                    <div className="rounded-lg border border-[#45B692]/35 bg-[#182B26] p-4">
-                      <span className="text-[#A5A8B1]">True 1 → 1</span>
-                      <p className="tnum mt-1 text-[20px] font-semibold text-[#45B692]">{cm[1][1]}</p>
-                    </div>
+              <PanelCard
+                title={isRegressionModel ? `${strategyLabel} Regression Fit` : `${strategyLabel} Confusion Matrix`}
+                subtitle={isRegressionModel ? 'Held-out participant continuous error summary' : 'Predictions for held-out participants'}
+              >
+                {isRegressionModel ? (
+                  <p className="text-[12px] text-[#A5A8B1]">
+                    Regression tasks evaluate continuous error (MAE, RMSE, R², Pearson r) rather than discrete confusion counts.
+                  </p>
+                ) : cm && cm.length >= 2 ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-center text-[12px]">
+                      <thead>
+                        <tr className="border-b border-[#30333C] text-[#A5A8B1]">
+                          <th className="px-2 py-1.5 text-left font-medium">True \ Pred</th>
+                          {classLabels.map((lbl) => (
+                            <th key={lbl} className="px-2 py-1.5 font-medium text-[#F5F5F6]">
+                              {lbl}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#30333C]">
+                        {cm.map((row, rIdx) => (
+                          <tr key={classLabels[rIdx] ?? rIdx}>
+                            <th scope="row" className="px-2 py-2 text-left font-medium text-[#F5F5F6]">
+                              {classLabels[rIdx] ?? `Class ${rIdx}`}
+                            </th>
+                            {row.map((cell, cIdx) => (
+                              <td
+                                key={cIdx}
+                                className={`tnum px-2 py-2 font-semibold ${
+                                  rIdx === cIdx ? 'bg-[#182B26] text-[#45B692]' : 'bg-[#202229] text-[#F5F5F6]'
+                                }`}
+                              >
+                                {cell}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 ) : (
                   <p className="text-[12px] text-[#8E939E]">Confusion matrix unavailable.</p>
@@ -686,6 +950,54 @@ export function ResultsOnnxScreen(props: {
               </PanelCard>
             </div>
           </div>
+
+          {trainingHistory.length > 0 && (
+            <PanelCard
+              title="Training & Validation Curve"
+              subtitle="Per-epoch train loss vs inner-fold validation loss (early stopping)"
+            >
+              {(() => {
+                const maxLoss = Math.max(
+                  0.1,
+                  ...trainingHistory.flatMap((pt) => [pt.train_loss, pt.val_loss]),
+                );
+                const trainPath = trainingHistory
+                  .map((pt, i) => {
+                    const x = 36 + (i / Math.max(1, trainingHistory.length - 1)) * 500;
+                    const y = 128 - (pt.train_loss / maxLoss) * 100;
+                    return `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+                  })
+                  .join(' ');
+                const valPath = trainingHistory
+                  .map((pt, i) => {
+                    const x = 36 + (i / Math.max(1, trainingHistory.length - 1)) * 500;
+                    const y = 128 - (pt.val_loss / maxLoss) * 100;
+                    return `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+                  })
+                  .join(' ');
+                const lastPt = trainingHistory[trainingHistory.length - 1];
+                return (
+                  <div className="space-y-2">
+                    <svg
+                      viewBox="0 0 560 150"
+                      className="h-auto w-full rounded-lg bg-[#0B0C0F]"
+                      role="img"
+                      aria-label="Training and validation loss curve"
+                    >
+                      <line x1="36" y1="128" x2="540" y2="128" stroke="#30333C" />
+                      <line x1="36" y1="20" x2="36" y2="128" stroke="#30333C" />
+                      <path d={trainPath} fill="none" stroke="#45B692" strokeWidth="2.2" />
+                      <path d={valPath} fill="none" stroke="#E0AF5A" strokeWidth="2.2" />
+                    </svg>
+                    <p className="tnum text-[11px] text-[#A5A8B1]">
+                      Epochs: {trainingHistory.length} · Final train loss: {lastPt.train_loss.toFixed(4)} · Final val loss:{' '}
+                      {lastPt.val_loss.toFixed(4)} · Val metric: {lastPt.val_metric.toFixed(3)}
+                    </p>
+                  </div>
+                );
+              })()}
+            </PanelCard>
+          )}
         </>
       )}
     </div>
@@ -706,7 +1018,95 @@ export function SettingsScreen(props: {
   const [exportingBundle, setExportingBundle] = useState(false);
   const [manualInfo, setManualInfo] = useState<UserManualInfo | null>(null);
   const [openingManual, setOpeningManual] = useState(false);
+  const [ollamaRuntime, setOllamaRuntime] = useState<OllamaRuntimeStatus | null>(null);
+  const [probingOllama, setProbingOllama] = useState(false);
+  const [pullJobId, setPullJobId] = useState<string | null>(null);
+  const [pullStatusMsg, setPullStatusMsg] = useState('');
+  const [cloudApiKeyInput, setCloudApiKeyInput] = useState('');
+  const [cloudKeyConfigured, setCloudKeyConfigured] = useState(false);
+  const [aiEngineError, setAiEngineError] = useState('');
   const inFlightRef = useRef(false);
+
+  async function handleProbeOllama() {
+    if (!isTauriRuntime() || probingOllama) return;
+    setProbingOllama(true);
+    setAiEngineError('');
+    try {
+      const status = await probeOllamaRuntime();
+      setOllamaRuntime(status);
+      setCloudKeyConfigured(Boolean(status.cloud_key_configured));
+    } catch (err) {
+      setAiEngineError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setProbingOllama(false);
+    }
+  }
+
+  async function handleStartOllama() {
+    setAiEngineError('');
+    try {
+      await startOllamaRuntime(true);
+      await handleProbeOllama();
+      pushToast({ tone: 'success', title: 'Local Ollama Started', detail: '127.0.0.1:11434 reachable' });
+    } catch (err) {
+      setAiEngineError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleInstallOllama() {
+    setAiEngineError('');
+    try {
+      await installOllamaOfficial(true);
+      pushToast({ tone: 'info', title: 'Official Installer Verified', detail: 'Launched signed OllamaSetup.exe' });
+    } catch (err) {
+      setAiEngineError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handlePullModel(modelName: string) {
+    if (pullJobId) return;
+    setAiEngineError('');
+    setPullStatusMsg(`Preparing pull for ${modelName}...`);
+    try {
+      const accepted = await pullOllamaModel(modelName, true);
+      setPullJobId(accepted.job_id);
+      await trackJobProgress(accepted.job_id, (pct, msg) => {
+        setPullStatusMsg(pct != null ? `${msg} (${pct.toFixed(0)}%)` : msg);
+      }).promise;
+      setPullStatusMsg(`Pulled ${modelName} cleanly.`);
+      await handleProbeOllama();
+      pushToast({ tone: 'success', title: 'Local Model Ready', detail: modelName });
+    } catch (err) {
+      setAiEngineError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPullJobId(null);
+    }
+  }
+
+  async function handleSaveCloudKey() {
+    const trimmed = cloudApiKeyInput.trim();
+    if (!trimmed) return;
+    setAiEngineError('');
+    try {
+      await saveOllamaCloudKey(trimmed);
+      setCloudApiKeyInput('');
+      setCloudKeyConfigured(true);
+      pushToast({ tone: 'success', title: 'API Key Stored', detail: 'Saved via Windows DPAPI encryption' });
+    } catch (err) {
+      setAiEngineError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleDeleteCloudKey() {
+    setAiEngineError('');
+    try {
+      await deleteOllamaCloudKey();
+      setCloudKeyConfigured(false);
+      pushToast({ tone: 'info', title: 'API Key Deleted', detail: 'Removed from DPAPI store' });
+    } catch (err) {
+      setAiEngineError(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -840,7 +1240,7 @@ export function SettingsScreen(props: {
           <div className="space-y-3 text-[12px]">
             <div className="rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5">
               <p className="font-semibold text-[#F5F5F6]">
-                EEG Research Workstation Manual (v{manualInfo?.version ?? '0.8.0'})
+                EEG Research Workstation Manual (v{manualInfo?.version ?? '0.9.0'})
               </p>
               <p className="font-mono-tech mt-1 break-all text-[11px] text-[#A5A8B1]">
                 {manualInfo
@@ -934,6 +1334,163 @@ export function SettingsScreen(props: {
           )}
         </PanelCard>
       </div>
+
+      <PanelCard
+        title="AI Engine · Local Ollama & Opt-In Cloud"
+        subtitle="Strict separation between offline localhost execution and explicit user-consented cloud calls"
+        rightSlot={
+          <ActionButton
+            variant="secondary"
+            size="sm"
+            loading={probingOllama}
+            loadingLabel="Probing..."
+            disabled={!isTauriRuntime() || probingOllama}
+            onClick={() => { void handleProbeOllama(); }}
+          >
+            Probe Ollama Runtime
+          </ActionButton>
+        }
+      >
+        <div className="space-y-4 text-[12px]">
+          {aiEngineError && <QCNotice tone="error" title="AI Runtime Notice" detail={aiEngineError} />}
+
+          {ollamaRuntime ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5">
+                <div>
+                  <span className="font-semibold text-[#F5F5F6]">
+                    Local Ollama:{' '}
+                    {ollamaRuntime.status === 'running'
+                      ? `Running (v${ollamaRuntime.version ?? 'unknown'})`
+                      : ollamaRuntime.status === 'stopped'
+                        ? 'Installed · Stopped'
+                        : 'Not Installed'}
+                  </span>
+                  <p className="tnum mt-0.5 text-[11px] text-[#A5A8B1]">
+                    Hardware: {ollamaRuntime.hardware.gpu_name ?? 'CPU Only'}
+                    {ollamaRuntime.hardware.vram_mib > 0 ? ` · ${ollamaRuntime.hardware.vram_mib} MiB VRAM` : ''}
+                    {ollamaRuntime.hardware.ram_gb > 0 ? ` · ${ollamaRuntime.hardware.ram_gb} GB RAM` : ''}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {ollamaRuntime.status === 'stopped' && (
+                    <ActionButton variant="primary" size="sm" onClick={() => { void handleStartOllama(); }}>
+                      Start Local Ollama
+                    </ActionButton>
+                  )}
+                  {ollamaRuntime.status === 'not_installed' && (
+                    <ActionButton variant="primary" size="sm" onClick={() => { void handleInstallOllama(); }}>
+                      Download Official Windows Installer (ollama.com)
+                    </ActionButton>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3">
+                  <p className="font-semibold text-[#F5F5F6]">Local Quantized Models ({ollamaRuntime.local_models.length})</p>
+                  {ollamaRuntime.local_models.length === 0 ? (
+                    <p className="mt-1 text-[11px] text-[#8E939E]">No local weights found.</p>
+                  ) : (
+                    <ul className="mt-2 space-y-1.5">
+                      {ollamaRuntime.local_models.map((m) => (
+                        <li key={m.name} className="flex items-center justify-between gap-2 rounded border border-[#30333C] bg-[#17191E] px-2.5 py-1.5">
+                          <span className="font-mono-tech text-[#F5F5F6]">{m.name}</span>
+                          <span className="tnum text-[11px] text-[#45B692]">
+                            Local · {m.size_gb} GB ({m.vram_fit === 'fits_vram' ? 'Fits VRAM' : 'RAM Spill'})
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3">
+                  <p className="font-semibold text-[#F5F5F6]">Cloud-Tagged Endpoints ({ollamaRuntime.cloud_models.length})</p>
+                  {ollamaRuntime.cloud_models.length === 0 ? (
+                    <p className="mt-1 text-[11px] text-[#8E939E]">No :cloud endpoints configured.</p>
+                  ) : (
+                    <ul className="mt-2 space-y-1.5">
+                      {ollamaRuntime.cloud_models.map((m) => (
+                        <li key={m.name} className="flex items-center justify-between gap-2 rounded border border-[#30333C] bg-[#17191E] px-2.5 py-1.5">
+                          <span className="font-mono-tech text-[#F5F5F6]">{m.name}</span>
+                          <span className="rounded-full bg-[#2E2618] px-2 py-0.5 text-[10px] font-semibold text-[#E0AF5A]">
+                            Cloud Hosted
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+
+              {ollamaRuntime.recommended_local.length > 0 && (
+                <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3 space-y-2">
+                  <p className="font-semibold text-[#F5F5F6]">Hardware-Matched Local Quantized Recommendations</p>
+                  <div className="flex flex-wrap gap-2">
+                    {ollamaRuntime.recommended_local.map((rec) => (
+                      <button
+                        key={rec.name}
+                        type="button"
+                        disabled={Boolean(pullJobId)}
+                        onClick={() => { void handlePullModel(rec.name); }}
+                        className="ws-btn min-h-9 rounded-lg border border-[#434754] bg-[#17191E] px-3 py-1.5 text-[11px] font-medium text-[#F5F5F6] hover:border-[#E5484D]"
+                      >
+                        Pull {rec.name} (~{rec.size_gb} GB)
+                      </button>
+                    ))}
+                  </div>
+                  {pullStatusMsg && <p className="text-[11px] text-[#A5A8B1]">{pullStatusMsg}</p>}
+                  {pullJobId && (
+                    <ActionButton variant="secondary" size="sm" onClick={() => { void cancelJob(pullJobId); }}>
+                      Cancel Download
+                    </ActionButton>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+            <p className="text-[11px] text-[#8E939E]">
+              Click Probe Ollama Runtime to inspect local models on 127.0.0.1:11434 and separate Cloud tags safely.
+            </p>
+          )}
+
+          <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-[#F5F5F6]">Opt-In Cloud API Credentials (Windows DPAPI Encrypted)</span>
+              <span className={`text-[11px] font-medium ${cloudKeyConfigured ? 'text-[#45B692]' : 'text-[#8E939E]'}`}>
+                {cloudKeyConfigured ? 'DPAPI Encrypted Key Stored' : 'Not configured'}
+              </span>
+            </div>
+            <p className="text-[11px] text-[#A5A8B1]">
+              Local offline failures never fall back to Cloud; Cloud requests require per-session consent and redact local filesystem paths.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="password"
+                aria-label="Ollama Cloud API Key"
+                value={cloudApiKeyInput}
+                onChange={(e) => setCloudApiKeyInput(e.target.value)}
+                placeholder="Enter Ollama Cloud API key"
+                className="h-9 min-w-[240px] flex-1 rounded-lg border border-[#30333C] bg-[#17191E] px-3 text-[#F5F5F6]"
+              />
+              <ActionButton
+                variant="primary"
+                size="sm"
+                disabled={!cloudApiKeyInput.trim() || !isTauriRuntime()}
+                onClick={() => { void handleSaveCloudKey(); }}
+              >
+                Save Encrypted Key
+              </ActionButton>
+              {cloudKeyConfigured && (
+                <ActionButton variant="secondary" size="sm" onClick={() => { void handleDeleteCloudKey(); }}>
+                  Delete Key
+                </ActionButton>
+              )}
+            </div>
+          </div>
+        </div>
+      </PanelCard>
     </div>
   );
 }

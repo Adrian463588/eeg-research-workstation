@@ -151,11 +151,11 @@ describe('Sprint 09 UI/UX Hardening, Micro-Interactions, Async UX & Accessibilit
     const backBtn = screen.getByRole('button', { name: /go back/i });
     expect(backBtn).toBeDisabled();
     const breadcrumb = screen.getByRole('navigation', { name: /breadcrumb/i });
-    expect(breadcrumb).toHaveTextContent('02 Overview');
+    expect(breadcrumb).toHaveTextContent('Overview');
 
-    await user.click(screen.getByRole('button', { name: /04\s*preprocessing/i }));
+    await user.click(screen.getByRole('button', { name: /^Preprocessing$/i }));
     expect(backBtn).toBeEnabled();
-    expect(breadcrumb).toHaveTextContent('04 Preprocessing');
+    expect(breadcrumb).toHaveTextContent('Preprocessing');
 
     const runBtn = screen.getByRole('button', { name: /run auto-cleaning/i });
     fireEvent.click(runBtn);
@@ -167,7 +167,7 @@ describe('Sprint 09 UI/UX Hardening, Micro-Interactions, Async UX & Accessibilit
     expect(screen.getByText(/session overview/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /active · preprocessing/i }));
-    expect(breadcrumb).toHaveTextContent('04 Preprocessing');
+    expect(breadcrumb).toHaveTextContent('Preprocessing');
 
     fireEvent.keyDown(window, { key: 'ArrowLeft', altKey: true });
     expect(screen.getByText(/session overview/i)).toBeInTheDocument();
@@ -308,19 +308,23 @@ describe('Sprint 09 UI/UX Hardening, Micro-Interactions, Async UX & Accessibilit
     const first = render(<App />);
     await waitFor(() => expect(screen.getByText(/session overview/i)).toBeInTheDocument());
 
-    await user.click(screen.getByRole('button', { name: /05\s*feature explorer/i }));
+    await user.click(screen.getByRole('button', { name: /^Feature Explorer$/i }));
     await waitFor(() => expect(psdCalls).toBe(1));
-    await user.click(screen.getByRole('button', { name: /02\s*overview/i }));
-    await user.click(screen.getByRole('button', { name: /05\s*feature explorer/i }));
+    await user.click(screen.getByRole('button', { name: /^Overview$/i }));
+    await user.click(screen.getByRole('button', { name: /^Feature Explorer$/i }));
     expect(psdCalls).toBe(1);
 
-    await user.click(screen.getByRole('button', { name: /06\s*statistics/i }));
+    await user.click(screen.getByRole('button', { name: /^Statistics & EDA$/i }));
     await waitFor(() => expect(edaCalls).toBe(1));
     await waitFor(() => expect(screen.getByText(/computed eda \(2 ch\)/i)).toBeInTheDocument());
     await user.click(screen.getByRole('button', { name: /descriptive eda/i }));
     expect(screen.getByText('Fp1')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /02\s*overview/i }));
-    await user.click(screen.getByRole('button', { name: /06\s*statistics/i }));
+    await user.click(
+      within(screen.getByRole('navigation', { name: /primary navigation/i })).getByRole('button', {
+        name: /^Overview$/i,
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: /^Statistics & EDA$/i }));
     expect(edaCalls).toBe(1);
     expect(screen.getByText('Fp1')).toBeInTheDocument();
     expect(window.localStorage.getItem('eeg_ws_active_route_v1')).toBe('statistics');
@@ -329,7 +333,7 @@ describe('Sprint 09 UI/UX Hardening, Micro-Interactions, Async UX & Accessibilit
     // Remount restores persisted route from localStorage
     render(<App />);
     await waitFor(() => {
-      expect(screen.getByRole('navigation', { name: /breadcrumb/i })).toHaveTextContent('06 Statistics & EDA');
+      expect(screen.getByRole('navigation', { name: /breadcrumb/i })).toHaveTextContent('Statistics & EDA');
     });
   });
 

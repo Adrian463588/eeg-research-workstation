@@ -25,6 +25,7 @@ import {
 } from '../lib/ipc';
 import type { ReportJobStateFn, SignalViewCache } from '../lib/workspaceCache';
 import type {
+  AssistantContextSeed,
   EventMarkerItem,
   OperationStatus,
   PipelineStepItem,
@@ -41,6 +42,7 @@ export function SignalExplorerScreen(props: {
   onToggleChannelBad: (name: string) => void;
   onToggleChannelVisible: (name: string) => void;
   onAddAnnotation: (label: EventMarkerItem['label'], onsetS: number, durationS?: number) => void;
+  onInterpretResults?: (ctxSeed: AssistantContextSeed) => void;
   onNavigate: (route: RouteId) => void;
 }) {
   const { pushToast } = useToast();
@@ -162,6 +164,26 @@ export function SignalExplorerScreen(props: {
           { label: 'Add Annotation', onClick: () => setAnnModalOpen(true) },
           { label: 'Spectral Peek', onClick: () => props.onNavigate('features') },
           ...(props.session.processingRunId ? [{ label: 'Interactive QEEG', onClick: () => props.onNavigate('qeeg') }] : []),
+          ...(props.onInterpretResults
+            ? [
+                {
+                  label: 'Interpret results',
+                  onClick: () =>
+                    props.session &&
+                    props.onInterpretResults?.({
+                      scopeKey: `raw:${props.session.recordingId}:${offsetS}-${offsetS + windowDurationS}`,
+                      recordingId: props.session.recordingId,
+                      participantId: props.session.participantId,
+                      stage: 'raw',
+                      windowSeconds: [offsetS, Math.min(props.session.durationS, offsetS + windowDurationS)],
+                      analysisKind: 'raw signal quality artifacts reference',
+                      label: `${props.session.fileName} (Raw ${offsetS.toFixed(1)}–${Math.min(props.session.durationS, offsetS + windowDurationS).toFixed(1)}s)`,
+                      autoPrompt: 'Check raw signal quality, artifacts, reference, and descriptive spectral caveats.',
+                      nonce: Date.now(),
+                    }),
+                },
+              ]
+            : []),
         ]}
         primaryAction={{ label: 'Open Preprocessing', onClick: () => props.onNavigate('preprocess') }}
       />
@@ -172,7 +194,7 @@ export function SignalExplorerScreen(props: {
         onClose={() => setAnnModalOpen(false)}
         onSave={(label, onset, dur) => {
           props.onAddAnnotation(label, onset, dur);
-          const msg = `Annotation persisted to SQLite: ${label} at ${onset}s (${dur}s)`;
+          const msg = `Annotation saved: ${label} at ${onset}s (${dur}s)`;
           setAnnSavedNotice(msg);
           pushToast({ tone: 'success', title: 'Annotation saved', detail: `${label} at ${onset}s` });
           setAnnModalOpen(false);
@@ -352,7 +374,7 @@ export function SignalExplorerScreen(props: {
                         pushToast({
                           tone: ch.isBad ? 'info' : 'warning',
                           title: `${ch.name} marked ${ch.isBad ? 'Good' : 'Bad'}`,
-                          detail: 'Updated in SQLite channel QC state.',
+                          detail: 'Updated in channel quality state.',
                         });
                       }}
                       className={`ws-btn min-h-9 rounded-md border px-2.5 text-[11px] font-semibold ${
@@ -393,6 +415,7 @@ export function PreprocessingScreen(props: {
   onToggleStep: (id: string) => void;
   onResetDefaults: () => void;
   onPreprocessComplete: (out: PreprocessingOutcome) => void;
+  onInterpretResults?: (ctxSeed: AssistantContextSeed) => void;
   onNavigate: (route: RouteId) => void;
 }) {
   const { pushToast } = useToast();
@@ -600,6 +623,27 @@ export function PreprocessingScreen(props: {
             disabled: !props.session.processingRunId || running,
             disabledReason: !props.session.processingRunId ? 'Run Auto-Cleaning first to produce clean EEG.' : undefined,
           }] : []),
+          ...(props.onInterpretResults
+            ? [
+                {
+                  label: 'Interpret results',
+                  onClick: () =>
+                    props.session &&
+                    props.onInterpretResults?.({
+                      scopeKey: `cleaned:${props.session.recordingId}:${props.session.processingRunId ?? 'pending'}`,
+                      recordingId: props.session.recordingId,
+                      participantId: props.session.participantId,
+                      stage: 'cleaned',
+                      analysisKind: 'cleaned signal comparison qc preprocessing passband',
+                      label: `${props.session.fileName} (Cleaned · ${filterPreset})`,
+                      autoPrompt: 'Compare signal quality before and after preprocessing, artifact rejection, and filter limits.',
+                      nonce: Date.now(),
+                    }),
+                  disabled: !props.session.processingRunId || running,
+                  disabledReason: !props.session.processingRunId ? 'Run Auto-Cleaning first before interpreting cleaned EEG.' : undefined,
+                },
+              ]
+            : []),
         ]}
         primaryAction={{
           label: running ? 'Running...' : 'Run Auto-Cleaning',

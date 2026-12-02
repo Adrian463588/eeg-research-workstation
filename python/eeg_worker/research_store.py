@@ -180,11 +180,12 @@ class ResearchWorkspace:
                          "ica_excluded": len(manifest.get("ica_excluded_components", [])),
                          "alternate_count": len(record.get("alternate_exports", [])),
                          "review": decisions.get(rec, "needs_review"), "timeline_review": timelines[rec]["id"] if rec in timelines else None})
-        count = lambda subset: len({r["participant_id"] for r in subset})
+        def _count(subset):
+            return len({r["participant_id"] for r in subset})
         sources = self.batch["records"]
-        counts = {"discovered": count(sources), "validated": count(rows), "preprocessed": count(rows),
-                  "qc_passed": count(r for r in rows if r["qc_passed"]),
-                  "included": count(r for r in rows if r["qc_passed"] and r["review"] == "include")}
+        counts = {"discovered": _count(sources), "validated": _count(rows), "preprocessed": _count(rows),
+                  "qc_passed": _count(r for r in rows if r["qc_passed"]),
+                  "included": _count(r for r in rows if r["qc_passed"] and r["review"] == "include")}
         paths = [e["subject"] for e in log if e["event"] == "published"]
         needed = {"erp": "MISSING_VERIFIED_EVENTS", "topomap": "MISSING_VERIFIED_MONTAGE",
                   "supervised_ml": "BLOCKED_LABELS_REQUIRED",

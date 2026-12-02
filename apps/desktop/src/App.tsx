@@ -10,6 +10,7 @@ import {
   FileUp,
   FolderKanban,
   LineChart,
+  MessageSquare,
   Settings,
   ShieldCheck,
   SlidersHorizontal,
@@ -70,7 +71,9 @@ import {
 } from './screens/ModelsResultsSettingsScreens';
 import { SignalExplorerScreen, PreprocessingScreen } from './screens/SignalPreprocessScreens';
 import { StatisticsEdaScreen } from './screens/StatisticsEdaScreen';
+import { AssistantScreen } from './screens/AssistantScreen';
 import type {
+  AssistantContextSeed,
   DatasetSnapshotOutcome,
   EventMarkerItem,
   FeatureExtractionOutcome,
@@ -101,6 +104,7 @@ const ROUTE_ICONS = {
   datasets: Database,
   models: Cpu,
   results: ShieldCheck,
+  assistant: MessageSquare,
   settings: Settings,
 } as const;
 
@@ -170,6 +174,7 @@ export default function App() {
   const [featureTab, setFeatureTab] = useState<'psd' | 'time' | 'schema'>('psd');
   const [featureUnitMode, setFeatureUnitMode] = useState<'abs' | 'rel'>('abs');
   const [selectedResultModelId, setSelectedResultModelId] = useState('');
+  const [assistantContext, setAssistantContext] = useState<AssistantContextSeed | null>(null);
   const [activeJobs, setActiveJobs] = useState<Record<string, ActiveJobSummary>>({});
 
   const selectionVersion = useRef(0);
@@ -364,7 +369,6 @@ export default function App() {
   }
 
   const groups: Array<'Workspace' | 'Research & AI' | 'System'> = ['Workspace', 'Research & AI', 'System'];
-  const tauriConnected = isTauriRuntime();
   const activeNavItem = useMemo(() => NAV_ITEMS.find((item) => item.id === activeRoute) ?? NAV_ITEMS[0], [activeRoute]);
   const runningJobsList = Object.values(activeJobs);
 
@@ -481,7 +485,7 @@ export default function App() {
   return (
     <ToastProvider>
       <div className="flex min-h-screen w-full overflow-x-hidden bg-[#0B0C0F] text-[#F5F5F6]">
-        <aside className="flex w-52 shrink-0 flex-col border-r border-[#30333C] bg-[#111216] lg:w-56">
+        <aside className="flex w-44 shrink-0 flex-col border-r border-[#30333C] bg-[#111216] md:w-48 lg:w-56">
           <div className="flex h-16 items-center gap-2.5 border-b border-[#30333C] px-4">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E5484D]/15 text-[#E5484D]">
               <Activity className="h-4 w-4" aria-hidden="true" />
@@ -500,6 +504,7 @@ export default function App() {
                   {NAV_ITEMS.filter((n) => n.group === grp).map((item) => {
                     const Icon = ROUTE_ICONS[item.id];
                     const isActive = activeRoute === item.id;
+                    const isAssistant = item.id === 'assistant';
                     return (
                       <button
                         key={item.id}
@@ -509,7 +514,9 @@ export default function App() {
                         className={`ws-btn relative flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[12px] font-medium ${
                           isActive
                             ? 'bg-[#302024] text-[#F5F5F6]'
-                            : 'text-[#A5A8B1] hover:bg-[#202229] hover:text-[#F5F5F6]'
+                            : isAssistant
+                              ? 'text-[#F5F5F6] hover:bg-[#302024]/50'
+                              : 'text-[#A5A8B1] hover:bg-[#202229] hover:text-[#F5F5F6]'
                         }`}
                       >
                         {isActive && (
@@ -518,11 +525,26 @@ export default function App() {
                             className="absolute top-1.5 bottom-1.5 left-0 w-1 rounded-r bg-[#E5484D]"
                           />
                         )}
-                        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <Icon className={`h-4 w-4 shrink-0 ${isActive || isAssistant ? 'text-[#E5484D]' : ''}`} aria-hidden="true" />
                         <span className="truncate">{item.label}</span>
                       </button>
                     );
                   })}
+                  {grp === 'System' && (
+                    <button
+                      type="button"
+                      aria-label="Help & Manual"
+                      title="Open Offline Help Center & PDF User Manual (F1)"
+                      onClick={() => {
+                        setOnboardingPrefs((p) => saveOnboardingPrefs({ ...p, last_help_topic: defaultHelpTopic }));
+                        setHelpOpen(true);
+                      }}
+                      className="ws-btn relative flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[12px] font-medium text-[#A5A8B1] hover:bg-[#202229] hover:text-[#F5F5F6]"
+                    >
+                      <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span className="truncate">Help &amp; Manual</span>
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
@@ -553,10 +575,6 @@ export default function App() {
                   {session ? session.fileName : 'No active EEG file'}
                 </span>
               </nav>
-
-              <span className="hidden rounded-full border border-[#30333C] bg-[#202229] px-2.5 py-0.5 text-[11px] text-[#A5A8B1] xl:inline">
-                {tauriConnected ? 'Tauri Desktop IPC Connected' : 'Standalone Preview (Tauri IPC Offline)'}
-              </span>
             </div>
 
             <div className="flex items-center gap-2.5">
@@ -582,19 +600,6 @@ export default function App() {
                   </button>
                 );
               })}
-              <button
-                type="button"
-                aria-label="Help & Manual"
-                title="Open Offline Help Center & PDF User Manual (F1)"
-                onClick={() => {
-                  setOnboardingPrefs((p) => saveOnboardingPrefs({ ...p, last_help_topic: defaultHelpTopic }));
-                  setHelpOpen(true);
-                }}
-                className="ws-btn inline-flex h-8 items-center gap-1.5 rounded-md border border-[#30333C] bg-[#202229] px-2.5 text-[11px] font-medium text-[#F5F5F6] hover:border-[#434754] hover:bg-[#272A34]"
-              >
-                <BookOpen className="h-3.5 w-3.5 text-[#E5484D]" aria-hidden="true" />
-                <span>Help &amp; Manual</span>
-              </button>
               <span className="hidden text-[11px] text-[#8E939E] sm:inline">
                 Windows Offline · Non-Diagnostic Research Scope
               </span>
@@ -669,6 +674,10 @@ export default function App() {
                   setDatasetSnapshot(snapshot);
                   navigateTo('models');
                 }}
+                onInterpretResults={(ctxSeed) => {
+                  setAssistantContext(ctxSeed);
+                  navigateTo('assistant');
+                }}
               />
             </div>
             {qeegOpened && (
@@ -678,6 +687,10 @@ export default function App() {
                     recordingId={session?.processingRunId && ['edf', 'bdf'].includes(session.format) ? session.recordingId : undefined}
                     seed={qeegSeed}
                     reportJobState={reportJobState}
+                    onInterpretResults={(ctxSeed) => {
+                      setAssistantContext(ctxSeed);
+                      navigateTo('assistant');
+                    }}
                   />
                 </Suspense>
               </div>
@@ -758,6 +771,10 @@ export default function App() {
                 onToggleChannelBad={toggleChannelBad}
                 onToggleChannelVisible={toggleChannelVisible}
                 onAddAnnotation={addAnnotation}
+                onInterpretResults={(ctxSeed) => {
+                  setAssistantContext(ctxSeed);
+                  navigateTo('assistant');
+                }}
                 onNavigate={navigateTo}
               />
             )}
@@ -771,6 +788,10 @@ export default function App() {
                   reportJobState={reportJobState}
                   onToggleStep={toggleStep}
                   onResetDefaults={() => setSteps(INITIAL_PIPELINE_STEPS)}
+                  onInterpretResults={(ctxSeed) => {
+                    setAssistantContext(ctxSeed);
+                    navigateTo('assistant');
+                  }}
                   onPreprocessComplete={(out) => {
                     setFeatureOutcome(null);
                     setSession((prev) =>
@@ -811,6 +832,10 @@ export default function App() {
                   );
                   void refreshWorkspace();
                 }}
+                onInterpretResults={(ctxSeed) => {
+                  setAssistantContext(ctxSeed);
+                  navigateTo('assistant');
+                }}
                 onNavigate={navigateTo}
               />
             )}
@@ -821,6 +846,10 @@ export default function App() {
                 statsCache={statsCache}
                 onSaveCache={handleSaveStatsCache}
                 reportJobState={reportJobState}
+                onInterpretResults={(ctxSeed) => {
+                  setAssistantContext(ctxSeed);
+                  navigateTo('assistant');
+                }}
                 onNavigate={navigateTo}
               />
             )}
@@ -852,7 +881,17 @@ export default function App() {
                 models={models}
                 selectedModelId={selectedResultModelId}
                 onSelectModelId={setSelectedResultModelId}
+                onInterpretResults={(ctxSeed) => {
+                  setAssistantContext(ctxSeed);
+                  navigateTo('assistant');
+                }}
                 onNavigate={navigateTo}
+              />
+            )}
+            {activeRoute === 'assistant' && (
+              <AssistantScreen
+                onNavigate={navigateTo}
+                activeContext={assistantContext}
               />
             )}
             {activeRoute === 'settings' && (

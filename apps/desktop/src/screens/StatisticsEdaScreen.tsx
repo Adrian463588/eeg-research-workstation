@@ -30,6 +30,7 @@ import {
   SessionHeader,
 } from '../components/WorkstationPrimitives';
 import type {
+  AssistantContextSeed,
   ChannelEdaStat,
   ChannelPairCorr,
   CorrelationOutcome,
@@ -181,6 +182,7 @@ export function StatisticsEdaScreen(props: {
   statsCache?: StatsCacheMap;
   onSaveCache?: (recordingId: string, state: StatsSessionCache) => void;
   reportJobState?: ReportJobStateFn;
+  onInterpretResults?: (ctxSeed: AssistantContextSeed) => void;
   onNavigate: (route: RouteId) => void;
 }) {
   const { pushToast } = useToast();
@@ -710,6 +712,27 @@ export function StatisticsEdaScreen(props: {
                   loading: exporting,
                   disabledReason: !eda && !testResult ? 'Run EDA or statistical test first.' : undefined,
                 },
+                ...(props.onInterpretResults
+                  ? [
+                      {
+                        label: 'Interpret results',
+                        onClick: () =>
+                          props.onInterpretResults?.({
+                            scopeKey: `stats:${recId || 'cohort'}`,
+                            recordingId: recId || undefined,
+                            participantId: props.session?.participantId,
+                            analysisKind: 'statistics_eda',
+                            label: `${props.session?.participantId ?? 'Cohort'} Statistics & EDA`,
+                            autoPrompt: 'Summarize the descriptive statistics, test statistic, adjusted p-value, and effect size with verified EV-* citations.',
+                            statisticsBundle: testResult ? (testResult as unknown as Record<string, unknown>) : undefined,
+                            edaSummary: eda ? { n_channels: eda.n_channels ?? eda.channel_stats?.length } : undefined,
+                            nonce: Date.now(),
+                          }),
+                        disabled: !eda && !testResult,
+                        disabledReason: 'Run EDA or statistical test first.',
+                      },
+                    ]
+                  : []),
               ]),
         ]}
         primaryAction={{
@@ -899,7 +922,7 @@ export function StatisticsEdaScreen(props: {
           </div>
 
           <div className="space-y-4 lg:col-span-5">
-            <PanelCard title="Saved Statistics Runs (SQLite)" subtitle="Reload prior reproducible analysis bundles">
+            <PanelCard title="Saved Statistics Runs" subtitle="Reload prior reproducible analysis bundles">
               {savedRuns.length > 0 ? (
                 <div className="max-h-64 space-y-2 overflow-y-auto">
                   {savedRuns.slice(0, 8).map((r) => (
@@ -1359,7 +1382,7 @@ export function StatisticsEdaScreen(props: {
             />
           ) : (
             <p className="text-[12px] text-[#8E939E]">
-              Click Export Report to write verified statistical bundles under reports/ and record SHA-256 checksums in SQLite.
+              Click Export Report to write verified statistical bundles under reports/ with SHA-256 provenance checksums.
             </p>
           )}
         </PanelCard>

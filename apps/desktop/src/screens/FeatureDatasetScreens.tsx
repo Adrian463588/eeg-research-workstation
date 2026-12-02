@@ -16,11 +16,14 @@ import { EmptyState, JobProgress, PanelCard, QCNotice, SessionHeader } from '../
 import {
   buildDatasetSnapshot,
   cancelJob,
+  clearParticipantTarget,
   computePsd,
+  importParticipantLabels,
   inspectFeatureParquet,
+  inspectLabelFile,
   isTauriRuntime,
+  listParticipantTargets,
   startFeatureExtractionJob,
-  startSyntheticStudyJob,
   trackJobProgress,
   upsertSubjectLabel,
 } from '../lib/ipc';
@@ -29,12 +32,16 @@ import type {
   DatasetSnapshotOutcome,
   FeatureExtractionOutcome,
   FeatureSummaryRow,
+  LabelFileInspection,
+  LabelImportResult,
   OperationStatus,
+  ParticipantTargetRow,
   RecordingSession,
   RouteId,
   StudySubjectRow,
   WelchPsdPayload,
 } from '../types/eeg';
+import type { AssistantContextSeed } from '../types/eeg';
 
 const BAND_COLORS: Record<string, string> = {
   delta: '#7DC8F0',
@@ -157,6 +164,7 @@ export function FeatureExplorerScreen(props: {
   onChangeUnitMode?: (mode: 'abs' | 'rel') => void;
   reportJobState?: ReportJobStateFn;
   onFeaturesComplete: (out: FeatureExtractionOutcome, runId: string) => void;
+  onInterpretResults?: (ctxSeed: AssistantContextSeed) => void;
   onNavigate: (route: RouteId) => void;
 }) {
   const { pushToast } = useToast();
@@ -421,6 +429,39 @@ export function FeatureExplorerScreen(props: {
           ...(props.session?.processingRunId && ['edf', 'bdf'].includes(props.session.format)
             ? [{ label: 'Open Brain Mapping', onClick: () => props.onNavigate('qeeg') }]
             : []),
+          ...(props.onInterpretResults
+            ? [
+                {
+                  label: 'Interpret results',
+                  onClick: () =>
+                    props.onInterpretResults?.({
+                      scopeKey: `features:${props.session?.recordingId ?? 'workspace'}`,
+                      recordingId: props.session?.recordingId,
+                      participantId: props.session?.participantId,
+                      analysisKind: 'features_psd',
+                      label: `${props.session?.participantId ?? 'Recording'} Spectral & Feature Summary`,
+                      autoPrompt: 'Summarize the PSD band power distribution and extracted EEG features using verified EV-* references.',
+                      qeegSummary: psd
+                        ? {
+                            band_summary_uv2: psd.band_summary_uv2,
+                            band_summary_rel_pct: psd.band_summary_rel_pct,
+                            n_channels_mapped: psd.n_channels,
+                            passband_hz: [psd.fmin_applied_hz, psd.fmax_applied_hz],
+                          }
+                        : undefined,
+                      featureSummary: props.featureOutcome
+                        ? {
+                            n_rows: props.featureOutcome.n_rows,
+                            summary_rows: props.featureOutcome.summary_rows,
+                          }
+                        : undefined,
+                      nonce: Date.now(),
+                    }),
+                  disabled: !psd?.total_power_uv2 && !props.featureOutcome,
+                  disabledReason: 'Compute PSD or extract features first.',
+                },
+              ]
+            : []),
         ]}
         primaryAction={{
           label: running ? 'Extracting...' : 'Export Features (Parquet / CSV)',
@@ -645,8 +686,25 @@ export function DatasetsLabelsScreen(props: {
   onNavigate: (route: RouteId) => void;
 }) {
   const { pushToast } = useToast();
-  const [strategy, setStrategy] = useState(props.datasetSnapshot?.split_strategy ?? 'loso');
-  const [synthetic, setSynthetic] = useState(props.datasetSnapshot?.synthetic ?? false);
+  const [strategy, setStrategy] = useState<'loso' | 'group_kfold' | 'stratified_group_kfold'>(
+    props.datasetSnapshot?.split_strategy ?? 'loso',
+  );
+  const [targetName, setTargetName] = useState<string>(props.datasetSnapshot?.target ?? '');
+  const [taskType, setTaskType] = useState<'binary' | 'multiclass' | 'regression'>(
+    props.datasetSnapshot?.task_type ?? 'binary',
+  );
+  const [customTargets, setCustomTargets] = useState<ParticipantTargetRow[]>([]);
+  const [importOpen, setImportOpen] = useState(false);
+  const [labelFilePath, setLabelFilePath] = useState('');
+  const [labelInspect, setLabelInspect] = useState<LabelFileInspection | null>(null);
+  const [inspectingLabels, setInspectingLabels] = useState(false);
+  const [importingLabels, setImportingLabels] = useState(false);
+  const [participantCol, setParticipantCol] = useState('');
+  const [targetCol, setTargetCol] = useState('');
+  const [importTaskType, setImportTaskType] = useState<'binary' | 'multiclass' | 'regression'>('binary');
+  const [importCutoff, setImportCutoff] = useState('');
+  const [importAudit, setImportAudit] = useState<LabelImportResult | null>(null);
+
   const [pssModalOpen, setPssModalOpen] = useState(false);
   const [pssThreshold, setPssThreshold] = useState(14);
   const [selectedRecId, setSelectedRecId] = useState('');
@@ -656,29 +714,54 @@ export function DatasetsLabelsScreen(props: {
   const [actionError, setActionError] = useState('');
   const [actionSuccess, setActionSuccess] = useState('');
   const [building, setBuilding] = useState(false);
-  const [startingSynth, setStartingSynth] = useState(false);
-  const [activeJobId, setActiveJobId] = useState<string | null>(null);
-  const [jobStatus, setJobStatus] = useState<OperationStatus>('IDLE');
-  const [cancelRequested, setCancelRequested] = useState(false);
-  const [progressPct, setProgressPct] = useState<number | null>(null);
-  const [activeStepMsg, setActiveStepMsg] = useState('');
   const inFlightRef = useRef(false);
 
-  const subjects = props.subjects.filter((s) => s.recording_id.startsWith('rec-demo-') === synthetic);
-  const readySubjects = subjects.filter(
-    (s) => Boolean(s.parquet_path) && Boolean(s.epochs_npy_path) && s.n_epochs > 0 && s.label_value !== null,
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    listParticipantTargets()
+      .then((rows) => {
+        if (Array.isArray(rows)) setCustomTargets(rows);
+      })
+      .catch(() => undefined);
+  }, [props.subjects.length]);
+
+  const targetNames = useMemo(
+    () => Array.from(new Set(customTargets.map((t) => t.target_name))),
+    [customTargets],
   );
+
+  const customByRec = useMemo(() => {
+    const map = new Map<string, ParticipantTargetRow>();
+    if (!targetName) return map;
+    for (const row of customTargets) {
+      if (row.target_name === targetName) map.set(row.recording_id, row);
+    }
+    return map;
+  }, [customTargets, targetName]);
+
+  const subjects = props.subjects;
+  const readySubjects = subjects.filter((s) => {
+    const hasSignals = Boolean(s.parquet_path) && Boolean(s.epochs_npy_path) && s.n_epochs > 0;
+    if (!hasSignals) return false;
+    if (targetName) {
+      const t = customByRec.get(s.recording_id);
+      return Boolean(t && (t.numeric_value !== null || t.class_label !== null));
+    }
+    return s.label_value !== null;
+  });
   const distinctReadyParticipants = new Set(readySubjects.map((s) => s.participant_id)).size;
+
   const classCounts = [0, 1].map(
     (label) => new Set(readySubjects.filter((s) => s.label_value === label).map((s) => s.participant_id)).size,
   );
-  const hasCohort = classCounts.every((count) => count >= 2);
-  const jobRunning = startingSynth || Boolean(activeJobId);
-  const canBuild = hasCohort && !building && !jobRunning;
-  const snapshot =
-    props.datasetSnapshot?.synthetic === synthetic && props.datasetSnapshot.split_strategy === strategy
-      ? props.datasetSnapshot
-      : null;
+  const distinctCustomClasses = new Set(
+    readySubjects.map((s) => customByRec.get(s.recording_id)?.class_label ?? customByRec.get(s.recording_id)?.raw_value),
+  ).size;
+  const hasCohort = targetName
+    ? distinctReadyParticipants >= 2 && (taskType === 'regression' || distinctCustomClasses >= 2)
+    : classCounts.every((count) => count >= 2);
+  const canBuild = hasCohort && !building;
+  const snapshot = props.datasetSnapshot?.split_strategy === strategy ? props.datasetSnapshot : null;
 
   const pssScore = Number(pssInput);
   const pssInvalid = pssInput.trim() !== '' && (!Number.isFinite(pssScore) || pssScore < 0 || pssScore > 40);
@@ -688,6 +771,14 @@ export function DatasetsLabelsScreen(props: {
     pssScore >= 0 &&
     pssScore <= 40 &&
     !savingLabel;
+
+  async function refreshAll() {
+    await props.onRefreshWorkspace();
+    if (isTauriRuntime()) {
+      const rows = await listParticipantTargets();
+      if (Array.isArray(rows)) setCustomTargets(rows);
+    }
+  }
 
   async function handleSaveLabel(sub: StudySubjectRow, nextStage: string, nextPss: number) {
     if (inFlightRef.current || savingLabel) return;
@@ -703,8 +794,8 @@ export function DatasetsLabelsScreen(props: {
         pssScore: nextPss,
         pssThreshold,
       });
-      await props.onRefreshWorkspace();
-      const msg = `Saved SQLite label for ${sub.participant_id} (${nextStage}, PSS=${nextPss}).`;
+      await refreshAll();
+      const msg = `Saved label for ${sub.participant_id} (${nextStage}, PSS=${nextPss}).`;
       setActionSuccess(msg);
       setSelectedRecId('');
       pushToast({ tone: 'success', title: 'Label Saved', detail: `${sub.participant_id} · PSS ${nextPss}` });
@@ -716,6 +807,63 @@ export function DatasetsLabelsScreen(props: {
     }
   }
 
+  async function handleInspectLabels() {
+    if (!labelFilePath.trim() || inspectingLabels) return;
+    setInspectingLabels(true);
+    setActionError('');
+    try {
+      const info = await inspectLabelFile(labelFilePath.trim());
+      setLabelInspect(info);
+      const cols = info.columns ?? [];
+      if (cols.length > 0) {
+        setParticipantCol(cols.find((c) => /participant|subject|id/i.test(c)) ?? cols[0]);
+        setTargetCol(cols.find((c) => !/participant|subject|session|recording/i.test(c)) ?? cols[Math.min(1, cols.length - 1)]);
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setInspectingLabels(false);
+    }
+  }
+
+  async function handleImportLabels() {
+    if (!labelFilePath.trim() || !participantCol || !targetCol || importingLabels) return;
+    setImportingLabels(true);
+    setActionError('');
+    setActionSuccess('');
+    try {
+      const cutoffVal = importCutoff.trim() !== '' && Number.isFinite(Number(importCutoff)) ? Number(importCutoff) : undefined;
+      const res = await importParticipantLabels({
+        labelPath: labelFilePath.trim(),
+        participantCol,
+        targetCol,
+        taskType: importTaskType,
+        thresholdCutoff: cutoffVal,
+      });
+      setImportAudit(res);
+      setTargetName(res.target_name || targetCol);
+      setTaskType(res.task_type || importTaskType);
+      await refreshAll();
+      setActionSuccess(
+        `Label audit complete: ${res.audit.matched_count} matched, ${res.audit.unmatched_recording_count} unmatched recordings, ${res.audit.duplicate_count} duplicates.`,
+      );
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setImportingLabels(false);
+    }
+  }
+
+  async function handleClearCustomTarget(recordingId: string) {
+    if (!targetName) return;
+    try {
+      await clearParticipantTarget(recordingId, targetName);
+      await refreshAll();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   async function handleBuildSnapshot() {
     if (!canBuild || inFlightRef.current) return;
     inFlightRef.current = true;
@@ -723,7 +871,7 @@ export function DatasetsLabelsScreen(props: {
     setActionSuccess('');
     setBuilding(true);
     try {
-      const snap = await buildDatasetSnapshot(strategy, synthetic);
+      const snap = await buildDatasetSnapshot(strategy, targetName || undefined, taskType);
       props.onDatasetBuilt(snap);
       const msg = `Built dataset snapshot SHA-256 ${snap.dataset_sha256.slice(0, 12)}... (${snap.n_subjects} subjects, ${snap.n_folds} folds, shared_subjects=${snap.audit.shared_subjects_count}).`;
       setActionSuccess(msg);
@@ -736,85 +884,11 @@ export function DatasetsLabelsScreen(props: {
     }
   }
 
-  async function handleGenerateSyntheticStudy() {
-    if (jobRunning || building || inFlightRef.current) return;
-    inFlightRef.current = true;
-    setStartingSynth(true);
-    setCancelRequested(false);
-    setActionError('');
-    setActionSuccess('');
-    setJobStatus('QUEUED');
-    setProgressPct(null);
-    setActiveStepMsg('Generating 6 synthetic participant EDFs + features...');
-    props.reportJobState?.('datasets', {
-      jobId: 'pending',
-      route: 'datasets',
-      label: 'Synthetic Benchmark',
-      status: 'QUEUED',
-      pct: null,
-      indeterminate: true,
-    });
-    try {
-      const accepted = await startSyntheticStudyJob(6);
-      setActiveJobId(accepted.job_id);
-      setStartingSynth(false);
-      await trackJobProgress(accepted.job_id, (pct, msg, detail) => {
-        setProgressPct(pct);
-        setActiveStepMsg(msg);
-        const st = detail?.status ?? 'RUNNING';
-        setJobStatus(st);
-        props.reportJobState?.('datasets', {
-          jobId: accepted.job_id,
-          route: 'datasets',
-          label: 'Synthetic Benchmark',
-          status: st,
-          pct,
-          indeterminate: detail?.indeterminate,
-        });
-      }).promise;
-      setJobStatus('COMPLETED');
-      await props.onRefreshWorkspace();
-      setSynthetic(true);
-      setActionSuccess('Six synthetic participants are ready. Build a dataset snapshot to train a benchmark model.');
-      pushToast({ tone: 'success', title: 'Synthetic Study Ready', detail: '6 benchmark participants generated' });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (/cancel/i.test(msg)) {
-        setJobStatus('CANCELLED');
-        setActionError('Synthetic study generation canceled cleanly.');
-      } else {
-        setJobStatus('FAILED');
-        setActionError(msg);
-      }
-    } finally {
-      props.reportJobState?.('datasets', null);
-      setStartingSynth(false);
-      setActiveJobId(null);
-      setCancelRequested(false);
-      inFlightRef.current = false;
-    }
-  }
-
-  async function handleCancel() {
-    if (!activeJobId || cancelRequested) return;
-    setCancelRequested(true);
-    try {
-      const ok = await cancelJob(activeJobId);
-      if (!ok) {
-        setCancelRequested(false);
-        setActionError('Could not confirm cancel request.');
-      }
-    } catch (err) {
-      setCancelRequested(false);
-      setActionError(err instanceof Error ? err.message : String(err));
-    }
-  }
-
   return (
     <div className="space-y-4">
       <SessionHeader
-        title="Datasets, Labels & Subject-Disjoint Split Guard"
-        subtitle="Attach psychological protocol / PSS thresholds while guaranteeing zero overlapping window leakage across participants (INV-04)."
+        title="Datasets & Participant Labels"
+        subtitle="Attach research targets from CSV/Excel or inline entries while guaranteeing participant-grouped evaluation without window leakage."
         statusBadge={{
           label: snapshot
             ? `${snapshot.n_subjects} subjects · ${snapshot.n_folds} folds`
@@ -822,12 +896,7 @@ export function DatasetsLabelsScreen(props: {
           tone: snapshot ? 'success' : hasCohort ? 'neutral' : 'warning',
         }}
         secondaryActions={[
-          {
-            label: 'Generate 6-Subject Benchmark (SYNTHETIC DEMO)',
-            onClick: () => { void handleGenerateSyntheticStudy(); },
-            disabled: jobRunning || building,
-            loading: jobRunning,
-          },
+          { label: 'Import Labels (CSV / Excel)', onClick: () => setImportOpen((v) => !v) },
           { label: 'PSS Cutoff Threshold', onClick: () => setPssModalOpen(true) },
           {
             label: 'Proceed to Model Training',
@@ -841,9 +910,110 @@ export function DatasetsLabelsScreen(props: {
           onClick: () => { void handleBuildSnapshot(); },
           disabled: !canBuild,
           loading: building,
-          disabledReason: !hasCohort ? 'Need >= 2 labeled participants with epochs & features per class.' : undefined,
+          disabledReason: !hasCohort ? 'Need >= 2 labeled participants with epochs & features.' : undefined,
         }}
       />
+
+      <div className="rounded-xl border border-[#30333C] bg-[#17191E] px-4 py-2.5 text-[12px] text-[#A5A8B1]">
+        Exploratory support: <strong className="text-[#F5F5F6]">QEEG Brain Mapping and Statistics &amp; EDA remain active</strong> even when target labels are not provided. Missing labels are never invented.
+      </div>
+
+      {importOpen && (
+        <section aria-label="Import external labels" className="rounded-xl border border-[#30333C] bg-[#17191E] p-4 space-y-3 text-[12px]">
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-[240px] flex-1">
+              <label htmlFor="label-file-path" className="block font-medium text-[#A5A8B1]">
+                Label spreadsheet path (.csv or .xlsx)
+              </label>
+              <input
+                id="label-file-path"
+                type="text"
+                value={labelFilePath}
+                onChange={(e) => setLabelFilePath(e.target.value)}
+                placeholder="D:\Study\participant_labels.xlsx"
+                className="mt-1 h-9 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+              />
+            </div>
+            <ActionButton variant="secondary" size="sm" loading={inspectingLabels} onClick={() => { void handleInspectLabels(); }}>
+              Inspect Columns
+            </ActionButton>
+          </div>
+
+          {labelInspect && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-4 items-end">
+              <div>
+                <label htmlFor="label-part-col" className="block text-[#A5A8B1]">Participant ID column</label>
+                <select
+                  id="label-part-col"
+                  value={participantCol}
+                  onChange={(e) => setParticipantCol(e.target.value)}
+                  className="mt-1 h-9 w-full rounded border border-[#30333C] bg-[#202229] px-2 text-[#F5F5F6]"
+                >
+                  {labelInspect.columns.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="label-target-col" className="block text-[#A5A8B1]">Target column</label>
+                <select
+                  id="label-target-col"
+                  value={targetCol}
+                  onChange={(e) => setTargetCol(e.target.value)}
+                  className="mt-1 h-9 w-full rounded border border-[#30333C] bg-[#202229] px-2 text-[#F5F5F6]"
+                >
+                  {labelInspect.columns.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="label-task-type" className="block text-[#A5A8B1]">Task type</label>
+                <select
+                  id="label-task-type"
+                  value={importTaskType}
+                  onChange={(e) => setImportTaskType(e.target.value as 'binary' | 'multiclass' | 'regression')}
+                  className="mt-1 h-9 w-full rounded border border-[#30333C] bg-[#202229] px-2 text-[#F5F5F6]"
+                >
+                  <option value="binary">Binary classification</option>
+                  <option value="multiclass">Multiclass condition</option>
+                  <option value="regression">Continuous regression score</option>
+                </select>
+              </div>
+              <div className="flex items-end gap-2">
+                {importTaskType === 'binary' && (
+                  <div>
+                    <label htmlFor="label-cutoff" className="block text-[#A5A8B1]">Cutoff (optional)</label>
+                    <input
+                      id="label-cutoff"
+                      type="number"
+                      step="any"
+                      value={importCutoff}
+                      onChange={(e) => setImportCutoff(e.target.value)}
+                      placeholder="Auto"
+                      className="mt-1 h-9 w-24 rounded border border-[#30333C] bg-[#202229] px-2 text-[#F5F5F6]"
+                    />
+                  </div>
+                )}
+                <ActionButton variant="primary" size="sm" loading={importingLabels} onClick={() => { void handleImportLabels(); }}>
+                  Import &amp; Audit Labels
+                </ActionButton>
+              </div>
+            </div>
+          )}
+
+          {importAudit && (
+            <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3 text-[12px] space-y-1">
+              <p className="font-semibold text-[#F5F5F6]">
+                Audit: {importAudit.audit.matched_count} matched · {importAudit.audit.unmatched_recording_count} unmatched recordings ·{' '}
+                {importAudit.audit.unmatched_label_count} unmatched rows · {importAudit.audit.duplicate_count} duplicate ·{' '}
+                {importAudit.audit.missing_value_count} missing
+              </p>
+              <p className="font-mono-tech text-[11px] text-[#A5A8B1]">Audit CSV: {importAudit.audit_csv_path}</p>
+            </div>
+          )}
+        </section>
+      )}
 
       <VasPssModal
         open={pssModalOpen}
@@ -861,45 +1031,30 @@ export function DatasetsLabelsScreen(props: {
           tone="success"
           title="Dataset Provenance Updated"
           detail={actionSuccess}
-          actionLabel={snapshot ? 'Open Models Workbench' : undefined}
+          actionLabel={snapshot ? 'Open Model Training' : undefined}
           onAction={snapshot ? () => props.onNavigate('models') : undefined}
-        />
-      )}
-
-      {jobRunning && (
-        <JobProgress
-          title="Generating Offline Synthetic Benchmark Study"
-          activeStep={cancelRequested ? 'Waiting for worker to cancel…' : activeStepMsg}
-          progressPct={progressPct}
-          indeterminate={progressPct === null}
-          status={jobStatus}
-          jobId={activeJobId ?? undefined}
-          canceling={cancelRequested}
-          cancelDisabled={!activeJobId || cancelRequested}
-          onCancel={() => { void handleCancel(); }}
         />
       )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="lg:col-span-7">
           <PanelCard
-            title="SQLite Participant & Label Inventory"
+            title="Participant & Label Inventory"
             subtitle={`Ready participants by label · Low PSS: ${classCounts[0]}/2 · High PSS: ${classCounts[1]}/2`}
             rightSlot={
               <InfoTooltip
-                label="About subject-disjoint LOSO splits"
+                label="About participant-grouped splits"
                 content="Leave-One-Subject-Out groups all recordings and overlapping windows by participant_id before train/test partitioning."
               />
             }
           >
             {!hasCohort && (
               <p className="mb-3 text-[12px] text-[#A5A8B1]">
-                LOSO needs two distinct participants per class with a saved PSS label, cleaned epochs, and exported features.
-                Use the synthetic benchmark to test training with demo data.
+                Supervised training requires at least two distinct participants per class with a saved label, cleaned epochs, and extracted features. Unlabeled recordings remain usable for QEEG and EDA.
               </p>
             )}
             {subjects.length === 0 ? (
-              <p className="text-[12px] text-[#8E939E]">No recordings in this cohort.</p>
+              <p className="text-[12px] text-[#8E939E]">No imported recordings available yet.</p>
             ) : (
               <div className="space-y-4">
                 <div className="max-h-96 overflow-auto rounded-lg border border-[#30333C]">
@@ -909,48 +1064,75 @@ export function DatasetsLabelsScreen(props: {
                         <th className="px-3 py-2">Subject</th>
                         <th className="px-3 py-2">Epochs</th>
                         <th className="px-3 py-2">Stage</th>
-                        <th className="px-3 py-2">PSS</th>
+                        <th className="px-3 py-2">{targetName ? `Target (${targetName})` : 'PSS'}</th>
                         <th className="px-3 py-2">Label</th>
                         <th className="px-3 py-2">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#30333C]">
-                      {subjects.map((s) => (
-                        <tr key={s.recording_id} className="hover:bg-[#202229]/60">
-                          <td className="font-mono-tech px-3 py-2 font-medium text-[#F5F5F6]">{s.participant_id}</td>
-                          <td className="tnum px-3 py-2 text-[#A5A8B1]">{s.n_epochs}</td>
-                          <td className="px-3 py-2 text-[#A5A8B1]">{s.protocol_stage}</td>
-                          <td className="tnum px-3 py-2 text-[#F5F5F6]">{s.pss_score ?? '--'}</td>
-                          <td className="px-3 py-2">
-                            {s.label_value === null ? (
-                              <span className="rounded-full bg-[#202229] px-2 py-0.5 text-[11px] text-[#8E939E]">Unlabeled</span>
-                            ) : (
-                              <span
-                                className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                                  s.label_value === 1 ? 'bg-[#2E2618] text-[#E0AF5A]' : 'bg-[#182B26] text-[#45B692]'
-                                }`}
-                              >
-                                {s.label_value === 1 ? `High PSS (>=${s.threshold_cutoff})` : `Low PSS (<${s.threshold_cutoff})`}
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-3 py-2">
-                            {!synthetic && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedRecId(s.recording_id);
-                                  setStageInput(s.protocol_stage === 'Unlabeled' ? '' : s.protocol_stage);
-                                  setPssInput(s.pss_score == null ? '' : String(s.pss_score));
-                                }}
-                                className="ws-btn min-h-9 rounded border border-[#434754] bg-[#202229] px-2.5 py-1 text-[11px] text-[#F5F5F6] hover:border-[#E5484D] hover:bg-[#272A34]"
-                              >
-                                Edit Label
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
+                      {subjects.map((s) => {
+                        const customRow = targetName ? customByRec.get(s.recording_id) : undefined;
+                        return (
+                          <tr key={s.recording_id} className="hover:bg-[#202229]/60">
+                            <td className="font-mono-tech px-3 py-2 font-medium text-[#F5F5F6]">{s.participant_id}</td>
+                            <td className="tnum px-3 py-2 text-[#A5A8B1]">{s.n_epochs}</td>
+                            <td className="px-3 py-2 text-[#A5A8B1]">{s.protocol_stage}</td>
+                            <td className="tnum px-3 py-2 text-[#F5F5F6]">
+                              {targetName
+                                ? (customRow?.raw_value ?? (customRow?.numeric_value != null ? String(customRow.numeric_value) : '--'))
+                                : (s.pss_score ?? '--')}
+                            </td>
+                            <td className="px-3 py-2">
+                              {targetName ? (
+                                !customRow ? (
+                                  <span className="rounded-full bg-[#202229] px-2 py-0.5 text-[11px] text-[#8E939E]">Unlabeled</span>
+                                ) : (
+                                  <span className="rounded-full bg-[#182B26] px-2 py-0.5 text-[11px] font-medium text-[#45B692]">
+                                    {customRow.task_type === 'regression'
+                                      ? `Value ${customRow.numeric_value ?? customRow.raw_value}`
+                                      : (customRow.class_label ?? customRow.raw_value)}
+                                  </span>
+                                )
+                              ) : s.label_value === null ? (
+                                <span className="rounded-full bg-[#202229] px-2 py-0.5 text-[11px] text-[#8E939E]">Unlabeled</span>
+                              ) : (
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                                    s.label_value === 1 ? 'bg-[#2E2618] text-[#E0AF5A]' : 'bg-[#182B26] text-[#45B692]'
+                                  }`}
+                                >
+                                  {s.label_value === 1 ? `High PSS (>=${s.threshold_cutoff})` : `Low PSS (<${s.threshold_cutoff})`}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedRecId(s.recording_id);
+                                    setStageInput(s.protocol_stage === 'Unlabeled' ? '' : s.protocol_stage);
+                                    setPssInput(s.pss_score == null ? '' : String(s.pss_score));
+                                  }}
+                                  className="ws-btn min-h-9 rounded border border-[#434754] bg-[#202229] px-2.5 py-1 text-[11px] text-[#F5F5F6] hover:border-[#E5484D] hover:bg-[#272A34]"
+                                >
+                                  Edit Label
+                                </button>
+                                {targetName && customRow && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleClearCustomTarget(s.recording_id)}
+                                    aria-label={`Clear ${targetName} target for ${s.participant_id}`}
+                                    className="ws-btn min-h-9 rounded border border-[#30333C] bg-[#17191E] px-2 py-1 text-[11px] text-[#A5A8B1] hover:border-[#E5484D] hover:text-[#F5F5F6]"
+                                  >
+                                    Clear
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1015,23 +1197,31 @@ export function DatasetsLabelsScreen(props: {
         </div>
 
         <div className="lg:col-span-5">
-          <PanelCard title="Subject-Disjoint Leakage Verifier (INV-04)" subtitle="Mandatory grouping prior to overlapping window slicing">
+          <PanelCard title="Participant-Grouped Split Guard" subtitle="Mandatory grouping prior to overlapping window slicing">
             <div className="space-y-4 text-[12px]">
-              <label className="block font-medium text-[#A5A8B1]">
-                Cohort
-                <select
-                  value={synthetic ? 'demo' : 'research'}
-                  disabled={building || jobRunning}
-                  onChange={(e) => {
-                    setSynthetic(e.target.value === 'demo');
-                    setSelectedRecId('');
-                  }}
-                  className="mt-1 h-11 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
-                >
-                  <option value="research">Research recordings</option>
-                  <option value="demo">Synthetic benchmark</option>
-                </select>
-              </label>
+              {targetNames.length > 0 && (
+                <div>
+                  <label htmlFor="active-target-select" className="block font-medium text-[#A5A8B1]">
+                    Active Target Variable
+                  </label>
+                  <select
+                    id="active-target-select"
+                    value={targetName}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setTargetName(next);
+                      const sample = customTargets.find((t) => t.target_name === next);
+                      setTaskType(sample?.task_type ?? 'binary');
+                    }}
+                    className="mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                  >
+                    <option value="">Built-in PSS Threshold (Binary)</option>
+                    {targetNames.map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <div>
                 <label htmlFor="split-strategy" className="block font-medium text-[#A5A8B1]">
                   Cross-Validation Strategy
@@ -1039,12 +1229,13 @@ export function DatasetsLabelsScreen(props: {
                 <select
                   id="split-strategy"
                   value={strategy}
-                  disabled={building || jobRunning}
-                  onChange={(e) => setStrategy(e.target.value as 'loso' | 'group_kfold')}
+                  disabled={building}
+                  onChange={(e) => setStrategy(e.target.value as 'loso' | 'group_kfold' | 'stratified_group_kfold')}
                   className="mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
                 >
                   <option value="loso">Leave-One-Subject-Out (LOSO)</option>
                   <option value="group_kfold">GroupKFold (up to 5 folds)</option>
+                  <option value="stratified_group_kfold" disabled={taskType === 'regression'}>StratifiedGroupKFold (Classification)</option>
                 </select>
               </div>
 

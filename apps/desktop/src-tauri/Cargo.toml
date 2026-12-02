@@ -1,6 +1,6 @@
 [package]
 name = "eeg-research-workstation"
-version = "0.8.0"
+version = "0.9.0"
 license = "GPL-3.0-only"
 description = "Offline EEG Research & Stress Classification Workstation"
 authors = ["EEG Research Workstation"]

@@ -11,6 +11,7 @@ export type RouteId =
   | 'datasets'
   | 'models'
   | 'results'
+  | 'assistant'
   | 'settings';
 
 export type NavGroup = 'Workspace' | 'Research & AI' | 'System';
@@ -224,6 +225,49 @@ export interface StudySubjectRow {
   parquet_path: string | null;
 }
 
+export interface ParticipantTargetRow {
+  id: string;
+  recording_id: string;
+  participant_id: string;
+  session_id: string;
+  target_name: string;
+  task_type: 'binary' | 'multiclass' | 'regression';
+  raw_value: string;
+  numeric_value: number | null;
+  class_label: string | null;
+  condition_name: string | null;
+  label_source: string;
+  threshold_rule: string;
+  updated_at: string;
+}
+
+export interface LabelFileInspection {
+  path: string;
+  columns: string[];
+  total_rows?: number;
+  preview_rows: Array<Record<string, unknown>>;
+}
+
+export interface LabelImportAudit {
+  matched_count: number;
+  unmatched_recording_count: number;
+  unmatched_label_count: number;
+  duplicate_count: number;
+  missing_value_count: number;
+  unmatched_recordings: string[];
+  unmatched_labels: string[];
+  duplicate_participants: string[];
+  missing_rows?: string[];
+}
+
+export interface LabelImportResult {
+  audit_csv_path: string;
+  target_name?: string;
+  task_type?: 'binary' | 'multiclass' | 'regression';
+  audit: LabelImportAudit;
+  matched_targets: ParticipantTargetRow[];
+}
+
 export interface DatasetSnapshotOutcome {
   manifest_path: string;
   features_table_path: string;
@@ -231,8 +275,10 @@ export interface DatasetSnapshotOutcome {
   dataset_sha256: string;
   n_folds: number;
   n_subjects: number;
-  synthetic: boolean;
-  split_strategy: 'loso' | 'group_kfold';
+  synthetic?: boolean;
+  split_strategy: 'loso' | 'group_kfold' | 'stratified_group_kfold';
+  task_type?: 'binary' | 'multiclass' | 'regression';
+  target?: string;
   audit: {
     n_folds: number;
     shared_subjects_count: number;
@@ -255,6 +301,7 @@ export interface PersistedModelRow {
 export interface OnnxInferenceOutcome {
   status: 'PREDICTED' | 'ABSTAIN';
   predicted_label: string | null;
+  predicted_value?: number;
   abstain_reason: string;
   probabilities: Record<string, number>;
   disclaimer: string;
@@ -586,4 +633,193 @@ export interface StatsReportExportOutcome {
   xlsx_path: string;
   pdf_path: string;
   html_path: string;
+}
+
+export interface OllamaModelInfo {
+  name: string;
+  runtime: 'local' | 'cloud';
+  size_bytes: number;
+  size_gb: number;
+  vram_fit: 'fits_vram' | 'exceeds_vram_ram_spill' | 'cpu_ram_only' | 'cloud_hosted';
+  remote_host?: string | null;
+  parameter_size?: string | null;
+  quantization?: string | null;
+}
+
+export interface OllamaRuntimeStatus {
+  status: 'running' | 'stopped' | 'not_installed';
+  installed: boolean;
+  version: string | null;
+  hardware: {
+    gpu_name: string | null;
+    vram_mib: number;
+    ram_gb: number;
+  };
+  local_models: OllamaModelInfo[];
+  cloud_models: OllamaModelInfo[];
+  running_models: string[];
+  recommended_local: Array<{ name: string; size_gb: number; min_vram_mib?: number; reason: string }>;
+  cloud_key_configured: boolean;
+}
+
+export interface AiSessionRow {
+  id: string;
+  title: string;
+  scope_key: string;
+  workspace_path: string;
+  recording_id: string;
+  participant_id: string;
+  session_id: string;
+  analysis_revision: string;
+  model_name: string;
+  execution_mode: 'local' | 'cloud' | string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AiMessageRow {
+  id: string;
+  session_id: string;
+  role: 'user' | 'assistant' | string;
+  status: string;
+  raw_prompt: string;
+  response_markdown: string;
+  structured_json: string;
+  evidence_packet_sha256: string;
+  scope_key: string;
+  model_name: string;
+  execution_mode: 'local' | 'cloud' | string;
+  created_at: string;
+}
+
+export interface KnowledgeSourceItem {
+  id: string;
+  title: string;
+  url: string;
+  license_access?: string;
+  review_status?: string;
+}
+
+export interface KnowledgeCardItem {
+  id: string;
+  topic: string;
+  title: string;
+  text_id: string;
+  source_ids: string[];
+  limitations_id: string;
+  review_status: string;
+  review_notice?: string;
+  score?: number;
+}
+
+export interface RetrievedKbBundle {
+  kb_sha256: string;
+  kb_status?: string;
+  retrieval_engine?: string;
+  sufficient_relevance: boolean;
+  pending_review_present: boolean;
+  cards: KnowledgeCardItem[];
+  cited_sources: KnowledgeSourceItem[];
+  cited_source_ids: string[];
+}
+
+export interface StructuredAssistantPayload {
+  status: 'ok' | 'limited' | 'insufficient' | string;
+  summary: string;
+  findings: Array<{ text: string; evidence_ids: string[]; source_ids: string[] }>;
+  limitations: string[];
+  next_research_steps: string[];
+  classifier_ref?: Record<string, unknown> | null;
+}
+
+export interface EvidenceRefItem {
+  id: string;
+  section?: string;
+  metric?: string;
+  name?: string;
+  value: number | string | null;
+  unit: string;
+  source_artifact?: string;
+  artifact_ref?: string;
+}
+
+export interface EvidencePacketDto {
+  schema_version: string;
+  snapshot_id?: string;
+  snapshot_sha256?: string;
+  snapshot_file?: string;
+  stage?: 'raw' | 'cleaned' | 'preprocessed' | string;
+  protocol?: {
+    sampling_hz: number;
+    reference: string;
+    channels: string[];
+    condition: string | null;
+    montage?: string | null;
+    sensor_coordinates_status?: string | null;
+    window_seconds?: [number, number] | null;
+  };
+  qc?: {
+    status: string;
+    usable_seconds: number;
+    bad_channels?: string[];
+    warnings: string[];
+  };
+  scope: {
+    scope_key: string;
+    workspace_path?: string;
+    recording_id?: string;
+    participant_id?: string;
+    session_id?: string;
+    analysis_kind?: string;
+  };
+  refs: EvidenceRefItem[];
+  features?: EvidenceRefItem[];
+  limitations?: string[];
+  retrieved_kb?: RetrievedKbBundle;
+  unavailable_sections: string[];
+  untrusted_notes?: string[];
+  untrusted_notes_filtered: boolean;
+  analysis_revision: string;
+  evidence_packet_sha256: string;
+  non_diagnostic_notice?: string;
+}
+
+export interface AssistantContextSeed {
+  scopeKey: string;
+  recordingId?: string;
+  participantId?: string;
+  sessionId?: string;
+  modelId?: string;
+  stage?: 'raw' | 'cleaned' | 'preprocessed';
+  windowSeconds?: [number, number];
+  analysisKind: string;
+  label: string;
+  autoPrompt?: string;
+  qeegSummary?: Record<string, unknown>;
+  statisticsBundle?: Record<string, unknown>;
+  edaSummary?: Record<string, unknown>;
+  featureSummary?: Record<string, unknown>;
+  mlMetrics?: Record<string, unknown>;
+  nonce?: number;
+}
+
+export interface AiChatOutcome {
+  session_id: string;
+  status: 'completed' | 'validation_failed' | 'canceled' | string;
+  response_markdown: string;
+  structured?: StructuredAssistantPayload;
+  cited_evidence_ids: string[];
+  cited_source_ids?: string[];
+  retrieved_kb?: RetrievedKbBundle;
+  fallback_used?: boolean;
+  model_digest?: string | null;
+  violations: Array<{ kind: string; detail: string }>;
+  repair_retried: boolean;
+  draft_rejected_reason?: string;
+  evidence_packet_sha256: string;
+}
+
+export interface AiSessionBundle {
+  session: AiSessionRow;
+  messages: AiMessageRow[];
 }

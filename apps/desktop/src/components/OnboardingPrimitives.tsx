@@ -85,7 +85,7 @@ export function WelcomeGoalSelector({
     {
       id: 'continue',
       title: 'Continue Previous Research',
-      detail: 'Reopen a saved Batch output, SQLite recording, or linked Research Workspace in 1 click.',
+      detail: 'Reopen a saved Batch output, local recording, or linked Research Workspace in 1 click.',
       icon: History,
     },
   ];
@@ -544,7 +544,7 @@ export function OfflineHelpHub({
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#111216] p-3">
           <div className="min-w-0">
             <p className="text-[12px] font-semibold text-[#F5F5F6]">
-              100% Offline Guidance · Version {manualInfo?.version ?? '0.8.0'}
+              100% Offline Guidance · Version {manualInfo?.version ?? '0.9.0'}
             </p>
             <p className="text-[11px] text-[#A5A8B1]">
               {manualInfo

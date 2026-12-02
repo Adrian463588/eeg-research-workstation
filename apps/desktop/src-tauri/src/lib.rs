@@ -10,17 +10,20 @@ use eeg_workstation_core::inference::RESEARCH_DISCLAIMER;
 use eeg_workstation_core::jobs::{JobAccepted, JobManager, JobSnapshot};
 use eeg_workstation_core::sidecar::{resolve_sidecar_paths_from, SidecarError, SidecarRunner};
 use eeg_workstation_core::storage::{
-    sha256_file, ChannelRecord, EventRecord, FeatureSetInput, ModelInput, ProcessingRunInput,
-    RecordingBundleInput, ResearchDb, StatisticsArtifactInput, StatisticsRunInput,
+    sha256_file, ChannelRecord, EventRecord, FeatureSetInput, LabelImportInput, ModelInput,
+    ParticipantTargetInput, ProcessingRunInput, RecordingBundleInput, ResearchDb,
+    StatisticsArtifactInput, StatisticsRunInput,
 };
 use serde_json::{json, Value};
 use tauri::Emitter;
 
+mod ai;
 mod qeeg;
 
 #[derive(Default)]
 struct AppState {
     jobs: Arc<JobManager>,
+    ai_cancels: Arc<std::sync::Mutex<std::collections::HashMap<String, Arc<AtomicBool>>>>,
 }
 
 fn unix_ms() -> u128 {
@@ -919,51 +922,6 @@ async fn save_partial_recording(
 }
 
 #[tauri::command]
-async fn generate_sample_file(kind: String) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let root = workspace_root();
-        let samples_dir = root.join("data").join("samples");
-        fs::create_dir_all(&samples_dir).map_err(|e| e.to_string())?;
-        if kind == "csv" {
-            let csv_path = samples_dir.join("sample_sub015_tabular.csv");
-            let mut body = String::from("time_s,Fp1,Fp2,F3,F4,C3,C4,O1,O2\n");
-            for i in 0..3072 {
-                let t = (i as f64) / 256.0;
-                let fp1 = 18.0 * (2.0 * std::f64::consts::PI * 10.0 * t).sin();
-                let fp2 = 17.5 * (2.0 * std::f64::consts::PI * 10.0 * t + 0.2).sin();
-                let f3 = 20.0 * (2.0 * std::f64::consts::PI * 9.5 * t + 0.4).sin();
-                let f4 = 16.0 * (2.0 * std::f64::consts::PI * 11.0 * t + 0.6).sin();
-                let c3 = 14.0 * (2.0 * std::f64::consts::PI * 12.0 * t + 0.8).sin();
-                let c4 = 14.5 * (2.0 * std::f64::consts::PI * 12.0 * t + 1.0).sin();
-                let o1 = 22.0 * (2.0 * std::f64::consts::PI * 10.0 * t + 1.2).sin();
-                let o2 = 21.0 * (2.0 * std::f64::consts::PI * 10.0 * t + 1.4).sin();
-                body.push_str(&format!("{t:.5},{fp1:.3},{fp2:.3},{f3:.3},{f4:.3},{c3:.3},{c4:.3},{o1:.3},{o2:.3}\n"));
-            }
-            fs::write(&csv_path, body).map_err(|e| e.to_string())?;
-            return Ok(json!({ "path": csv_path.to_string_lossy(), "kind": "csv" }));
-        }
-        if kind == "unknown_dat" {
-            let dat_path = samples_dir.join("vendor_unknown.dat");
-            fs::write(&dat_path, b"UNRECOGNIZED_PROPRIETARY_HEADER_TEST_BYTES").map_err(|e| e.to_string())?;
-            return Ok(json!({ "path": dat_path.to_string_lossy(), "kind": "unknown_dat" }));
-        }
-        let edf_path = samples_dir.join("sample_sub014_stress.edf");
-        make_runner(&root)
-            .run_subcommand(&[
-                "generate-sample",
-                "--output",
-                &edf_path.to_string_lossy(),
-                "--duration",
-                "16.0",
-            ])
-            .map_err(|e| e.to_string())?;
-        Ok(json!({ "path": edf_path.to_string_lossy(), "kind": "edf" }))
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
 async fn import_recording(
     source_path: String,
     participant_id: String,
@@ -1020,26 +978,6 @@ async fn import_recording(
     })
     .await
     .map_err(|e| e.to_string())?
-}
-
-#[tauri::command]
-async fn create_and_import_sample() -> Result<Value, String> {
-    let generated = generate_sample_file("edf".into()).await?;
-    let path = generated["path"]
-        .as_str()
-        .ok_or_else(|| "Failed to resolve sample EDF path".to_string())?
-        .to_string();
-    import_recording(
-        path,
-        "sub-sample-014".into(),
-        Some("IRB-DEMO-2026".into()),
-        Some("Synthetic Alpha Sample (Demo Mode)".into()),
-        None,
-        None,
-        None,
-        None,
-    )
-    .await
 }
 
 #[tauri::command]
@@ -1453,106 +1391,178 @@ async fn upsert_subject_label(
 }
 
 #[tauri::command]
-async fn start_synthetic_study_job(
-    app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
-    n_subjects: Option<u32>,
-) -> Result<JobAccepted, String> {
-    let accepted = spawn_background_job(app, Arc::clone(&state.jobs), "synthetic_study", move |_, cancel_flag, emit| {
+async fn inspect_label_file(path: String) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
         let root = workspace_root();
-        let data_dir = root.join("data");
-        let n_sub = n_subjects.unwrap_or(6).clamp(2, 12).to_string();
-        let val = make_runner(&root)
-            .run_subcommand_with_events(
-                &[
-                    "generate-synthetic-study",
-                    "--workspace",
-                    &data_dir.to_string_lossy(),
-                    "--n-subjects",
-                    &n_sub,
-                ],
-                Duration::from_secs(600),
-                cancel_flag,
-                &mut |evt| {
-                    emit(
-                        evt["stage"].as_str().unwrap_or("synthetic_study"),
-                        evt["completed"].as_u64().unwrap_or(1),
-                        evt["total"].as_u64().unwrap_or(2),
-                        evt["message"].as_str().unwrap_or("Building synthetic study"),
-                    );
-                },
-            )
-            .map_err(map_sidecar_err)?;
-
-        let mut db = open_db(&root).map_err(|e| ("SQLITE_ERROR".into(), e))?;
-        let ts = utc_timestamp_iso();
-        if let Some(records) = val["records"].as_array() {
-            for rec in records {
-                register_python_import_in_db(&mut db, &root, rec, &ts).map_err(|e| ("SQLITE_ERROR".into(), e))?;
-                let rec_id = rec["recording_id"].as_str().unwrap_or_default();
-                let run_id = format!("run-{rec_id}");
-                let manifest = &rec["preprocessing_manifest"];
-                let n_samp = rec["epochs_shape"][2].as_i64().unwrap_or(512);
-                let intervals = manifest["time_intervals_s"].as_array()
-                    .ok_or_else(|| ("WORKER_ERROR".into(), "Missing retained epoch intervals.".into()))?
-                    .iter()
-                    .enumerate()
-                    .map(|(i, interval)| {
-                        Some((i as i64, interval[0].as_f64()?, interval[1].as_f64()?, n_samp, true))
-                    })
-                    .collect::<Option<Vec<_>>>()
-                    .ok_or_else(|| ("WORKER_ERROR".into(), "Invalid retained epoch intervals.".into()))?;
-                db.record_processing_run(&ProcessingRunInput {
-                    id: run_id.clone(),
-                    recording_id: rec_id.into(),
-                    params_json: json!({ "demo": true, "config": manifest["config"] }).to_string(),
-                    qc_summary_json: manifest["qc_summary"].to_string(),
-                    qc_passed: manifest["qc_summary"]["qc_passed"].as_bool().unwrap_or(false),
-                    pipeline_version: manifest["pipeline_version"].as_str().unwrap_or_default().into(),
-                    lib_versions_json: json!({ "mne": manifest["mne_version"] }).to_string(),
-                    output_path: rec["epochs_fif_path"].as_str().unwrap_or_default().into(),
-                    epoch_intervals: intervals,
-                    created_at: ts.clone(),
-                })
-                .map_err(|e| ("SQLITE_ERROR".into(), e.to_string()))?;
-
-                db.record_feature_set(&FeatureSetInput {
-                    id: format!("feat-{rec_id}"),
-                    processing_run_id: run_id,
-                    parquet_path: rec["parquet_path"].as_str().unwrap_or_default().into(),
-                    feature_schema_json: json!({ "units": "uV" }).to_string(),
-                    sha256: rec["parquet_sha256"].as_str().unwrap_or_default().into(),
-                    created_at: ts.clone(),
-                })
-                .map_err(|e| ("SQLITE_ERROR".into(), e.to_string()))?;
-
-                db.upsert_subject_label(
-                    rec["participant_id"].as_str().unwrap_or_default(),
-                    rec_id,
-                    rec["protocol_stage"].as_str().unwrap_or("Baseline"),
-                    rec["pss_score"].as_f64().unwrap_or(10.0),
-                    14.0,
-                    &ts,
-                )
-                .map_err(|e| ("SQLITE_ERROR".into(), e.to_string()))?;
-            }
-        }
-        Ok((val, vec![], json!({})))
-    });
-    Ok(accepted)
+        let clean = path.trim().trim_matches('"').to_string();
+        make_runner(&root)
+            .run_subcommand(&["inspect-label-file", "--path", &clean])
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-async fn build_dataset_snapshot(strategy: Option<String>, synthetic: Option<bool>) -> Result<Value, String> {
+async fn import_participant_labels(
+    label_path: String,
+    participant_col: String,
+    target_col: String,
+    task_type: String,
+    session_col: Option<String>,
+    recording_col: Option<String>,
+    condition_col: Option<String>,
+    threshold_cutoff: Option<f64>,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = workspace_root();
+        let mut db = open_db(&root)?;
+        let subjects = db.list_study_subjects().map_err(|e| e.to_string())?;
+        let inventory: Vec<Value> = subjects
+            .iter()
+            .map(|s| {
+                json!({
+                    "recording_id": s.recording_id,
+                    "participant_id": s.participant_id,
+                    "session_id": s.session_id,
+                })
+            })
+            .collect();
+
+        let audit_dir = root.join("data").join("labels");
+        fs::create_dir_all(&audit_dir).map_err(|e| e.to_string())?;
+        let payload_path = audit_dir.join(format!("import-req-{}.json", unix_ms()));
+        let req_payload = json!({
+            "label_path": label_path.trim().trim_matches('"'),
+            "inventory": inventory,
+            "participant_col": participant_col,
+            "target_col": target_col,
+            "task_type": task_type,
+            "session_col": session_col,
+            "recording_col": recording_col,
+            "condition_col": condition_col,
+            "threshold_cutoff": threshold_cutoff,
+            "output_dir": audit_dir.to_string_lossy(),
+        });
+        fs::write(&payload_path, req_payload.to_string()).map_err(|e| e.to_string())?;
+
+        let outcome = make_runner(&root)
+            .run_subcommand(&["import-labels", "--payload-json", &payload_path.to_string_lossy()])
+            .map_err(|e| e.to_string())?;
+
+        let ts = utc_timestamp_iso();
+        let audit = &outcome["audit"];
+        let mut target_inputs = Vec::new();
+        if let Some(arr) = outcome["matched_targets"].as_array() {
+            for row in arr {
+                let rec_id = row["recording_id"].as_str().unwrap_or_default().to_string();
+                let tgt_name = row["target_name"].as_str().unwrap_or(&target_col).to_string();
+                target_inputs.push(ParticipantTargetInput {
+                    id: format!("pt-{rec_id}-{tgt_name}"),
+                    recording_id: rec_id,
+                    participant_id: row["participant_id"].as_str().unwrap_or_default().to_string(),
+                    session_id: row["session_id"].as_str().unwrap_or_default().to_string(),
+                    target_name: tgt_name,
+                    task_type: row["task_type"].as_str().unwrap_or(&task_type).to_string(),
+                    raw_value: row["raw_value"].as_str().unwrap_or_default().to_string(),
+                    numeric_value: row["numeric_value"].as_f64(),
+                    class_label: row["class_label"].as_str().map(|s| s.to_string()),
+                    condition_name: row["condition_name"].as_str().map(|s| s.to_string()),
+                    label_source: row["label_source"].as_str().unwrap_or("csv_import").to_string(),
+                    threshold_rule: row["threshold_rule"].as_str().unwrap_or_default().to_string(),
+                    updated_at: ts.clone(),
+                });
+            }
+        }
+        db.record_label_import_and_targets(
+            &LabelImportInput {
+                id: format!("imp-{}", unix_ms()),
+                source_path: outcome["source_path"].as_str().unwrap_or(&label_path).to_string(),
+                source_sha256: outcome["source_sha256"].as_str().unwrap_or_default().to_string(),
+                target_column: target_col,
+                task_type,
+                matched_count: audit["matched_count"].as_i64().unwrap_or(0),
+                unmatched_count: audit["unmatched_recording_count"].as_i64().unwrap_or(0)
+                    + audit["unmatched_label_count"].as_i64().unwrap_or(0),
+                duplicate_count: audit["duplicate_count"].as_i64().unwrap_or(0),
+                audit_json: audit.to_string(),
+                imported_at: ts,
+            },
+            &target_inputs,
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(outcome)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn list_participant_targets(target_name: Option<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = workspace_root();
+        let db = open_db(&root)?;
+        let rows = db
+            .list_participant_targets(target_name.as_deref())
+            .map_err(|e| e.to_string())?;
+        Ok(json!(rows))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn clear_participant_target(recording_id: String, target_name: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = workspace_root();
+        let db = open_db(&root)?;
+        db.clear_participant_target(&recording_id, &target_name)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn build_dataset_snapshot(
+    strategy: Option<String>,
+    target_name: Option<String>,
+    task_type: Option<String>,
+) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let root = workspace_root();
         let db = open_db(&root)?;
         let subjects = db.list_study_subjects().map_err(|e| e.to_string())?;
+        let active_target = target_name.filter(|s| !s.trim().is_empty());
+        let resolved_task = task_type.unwrap_or_else(|| "binary".into());
+        let custom_targets: std::collections::HashMap<String, _> = if let Some(ref tname) = active_target {
+            db.list_participant_targets(Some(tname))
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .map(|r| (r.recording_id.clone(), r))
+                .collect()
+        } else {
+            std::collections::HashMap::new()
+        };
+
         let mut records_payload = Vec::new();
         let mut distinct_parts = std::collections::HashSet::new();
-        let synthetic = synthetic.unwrap_or(false);
-        for s in subjects.into_iter().filter(|s| s.recording_id.starts_with("rec-demo-") == synthetic) {
-            if let (Some(pq), Some(npy), Some(lbl)) = (s.parquet_path, s.epochs_npy_path, s.label_value) {
+        for s in subjects {
+            let resolved_label: Option<Value> = if active_target.is_some() {
+                custom_targets.get(&s.recording_id).and_then(|t| {
+                    if resolved_task == "regression" {
+                        t.numeric_value.map(Value::from)
+                    } else if !t.threshold_rule.is_empty() {
+                        t.class_label.as_ref().and_then(|c| c.parse::<i64>().ok()).map(Value::from)
+                    } else {
+                        t.numeric_value.map(|v| Value::from(v as i64))
+                    }
+                })
+            } else {
+                let _unused = active_target.as_ref();
+                s.label_value.map(Value::from)
+            };
+            if let (Some(pq), Some(npy), Some(lbl)) = (s.parquet_path, s.epochs_npy_path, resolved_label) {
                 if Path::new(&pq).exists() && Path::new(&npy).exists() {
                     distinct_parts.insert(s.participant_id.clone());
                     records_payload.push(json!({
@@ -1567,7 +1577,7 @@ async fn build_dataset_snapshot(strategy: Option<String>, synthetic: Option<bool
             }
         }
         if distinct_parts.len() < 2 {
-            return Err("Subject-disjoint snapshot requires at least 2 distinct labeled participants with extracted Parquet features and cleaned epoch tensors.".into());
+            return Err("Participant-grouped snapshot requires at least 2 distinct labeled participants with extracted Parquet features and cleaned epoch tensors.".into());
         }
 
         let ds_dir = root.join("data").join("datasets").join(format!("snapshot-{:020}", unix_ms()));
@@ -1577,6 +1587,7 @@ async fn build_dataset_snapshot(strategy: Option<String>, synthetic: Option<bool
             .map_err(|e| e.to_string())?;
 
         let strat = strategy.unwrap_or_else(|| "loso".into());
+        let target_arg = active_target.unwrap_or_else(|| "participant_classification".into());
         let mut snapshot = make_runner(&root)
             .run_subcommand(&[
                 "build-dataset",
@@ -1586,10 +1597,15 @@ async fn build_dataset_snapshot(strategy: Option<String>, synthetic: Option<bool
                 &ds_dir.to_string_lossy(),
                 "--strategy",
                 &strat,
+                "--task-type",
+                &resolved_task,
+                "--target-name",
+                &target_arg,
             ])
             .map_err(|e| e.to_string())?;
-        snapshot["synthetic"] = json!(synthetic);
         snapshot["split_strategy"] = json!(strat);
+        snapshot["task_type"] = json!(resolved_task);
+        snapshot["target"] = json!(target_arg);
         fs::write(ds_dir.join("outcome.json"), snapshot.to_string()).map_err(|e| e.to_string())?;
         Ok(snapshot)
     })
@@ -1720,6 +1736,7 @@ async fn start_training_job(
         if let Some(m) = metrics.as_object_mut() {
             m.insert("device".into(), train_res["device"].clone());
             m.insert("ref_sample_path".into(), train_res["ref_sample_path"].clone());
+            m.insert("oof_predictions_path".into(), train_res["oof_predictions_path"].clone());
             m.insert("synthetic".into(), snapshot["synthetic"].clone());
         }
         let onnx_manifest = onnx_res["pipeline_manifest_path"].as_str()
@@ -1813,6 +1830,20 @@ async fn export_research_report(
         let mut preds: Value = predictions_json
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_else(|| json!([]));
+        if preds.as_array().map(|a| a.is_empty()).unwrap_or(true) {
+            if let Some(oof_str) = loso.get("oof_predictions_path").and_then(|v| v.as_str()) {
+                let oof_path = Path::new(oof_str);
+                if oof_path.exists() {
+                    if let Ok(raw) = fs::read_to_string(oof_path) {
+                        if let Ok(parsed) = serde_json::from_str::<Value>(&raw) {
+                            if parsed.is_array() {
+                                preds = parsed;
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if preds.as_array().map(|a| a.is_empty()).unwrap_or(true) {
             preds = json!([{
                 "epoch_index": 0,
@@ -2289,9 +2320,7 @@ pub fn run() {
             sidecar_health,
             probe_file,
             save_partial_recording,
-            generate_sample_file,
             import_recording,
-            create_and_import_sample,
             list_recordings,
             load_recording_session,
             read_signal_window,
@@ -2304,7 +2333,10 @@ pub fn run() {
             start_feature_extraction_job,
             list_study_subjects,
             upsert_subject_label,
-            start_synthetic_study_job,
+            inspect_label_file,
+            import_participant_labels,
+            list_participant_targets,
+            clear_participant_target,
             build_dataset_snapshot,
             load_latest_dataset_snapshot,
             list_models,
@@ -2322,7 +2354,21 @@ pub fn run() {
             find_linked_research_workspaces,
             register_workspace_link,
             get_user_manual_info,
-            open_user_manual
+            open_user_manual,
+            ai::probe_ollama_runtime,
+            ai::start_ollama_runtime,
+            ai::install_ollama_official,
+            ai::pull_ollama_model,
+            ai::save_ollama_cloud_key,
+            ai::delete_ollama_cloud_key,
+            ai::build_ai_evidence_packet,
+            ai::retrieve_eeg_knowledge,
+            ai::run_ai_assistant_chat,
+            ai::cancel_ai_chat,
+            ai::list_ai_sessions,
+            ai::load_ai_session,
+            ai::delete_ai_session,
+            ai::export_ai_session
         ])
         .run(tauri::generate_context!())
         .expect("error while running EEG Research Workstation");

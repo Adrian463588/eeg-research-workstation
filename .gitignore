@@ -13,6 +13,7 @@ reference/
 Time Frame - TM - *.xls*
 *.rar
 /data/
+/datasets/local/
 /batch-*/
 research-output-*/
 external-predictions-*/
@@ -89,5 +90,7 @@ test-results/
 PRD_*.md
 PANDUAN_*.md
 PROMPT_*.md
+/GelombangAI_Sprint16.zip
+/GelombangAI_Sprint16/
 .DS_Store
 Thumbs.db

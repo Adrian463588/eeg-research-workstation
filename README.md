@@ -13,15 +13,15 @@ Developed by **Adrian Syah Abidin**. Designed to support EEG research activities
 
 ## Download & installation
 
-[![Download for Windows](https://img.shields.io/badge/Download_for_Windows-v0.8.0_Installer_(.exe)-E5484D?style=for-the-badge&logo=windows)](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.8.0/EEG-Research-Workstation-v0.8.0-win64-setup.exe)
+[![Download for Windows](https://img.shields.io/badge/Download_for_Windows-v0.9.0_Installer_(.exe)-E5484D?style=for-the-badge&logo=windows)](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.0/EEG-Research-Workstation-v0.9.0-win64-setup.exe)
 
-**Direct download links (`v0.8.0`):**
+**Direct download links (`v0.9.0`):**
 
 | Package | Best for | Download |
 | --- | --- | --- |
-| Windows Installer (`.exe`) | Standard desktop install with Start Menu and Desktop shortcuts | [**`EEG-Research-Workstation-v0.8.0-win64-setup.exe`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.8.0/EEG-Research-Workstation-v0.8.0-win64-setup.exe) |
-| Offline Portable (`.zip`) | USB drives or lab workstations without running an installer | [**`EEG-Research-Workstation-v0.8.0-win64-offline-portable.zip`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.8.0/EEG-Research-Workstation-v0.8.0-win64-offline-portable.zip) |
-| SHA-256 Checksums | Verifying file integrity after download | [**`SHA256SUMS.txt`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.8.0/SHA256SUMS.txt) |
+| Windows Installer (`.exe`) | Standard desktop install with Start Menu and Desktop shortcuts | [**`EEG-Research-Workstation-v0.9.0-win64-setup.exe`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.0/EEG-Research-Workstation-v0.9.0-win64-setup.exe) |
+| Offline Portable (`.zip`) | USB drives or lab workstations without running an installer | [**`EEG-Research-Workstation-v0.9.0-win64-offline-portable.zip`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.0/EEG-Research-Workstation-v0.9.0-win64-offline-portable.zip) |
+| SHA-256 Checksums | Verifying file integrity after download | [**`SHA256SUMS.txt`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.0/SHA256SUMS.txt) |
 
 View release notes in [`CHANGELOG.md`](CHANGELOG.md) or browse all releases on [**GitHub Releases**](https://github.com/Adrian463588/eeg-research-workstation/releases).
 
@@ -29,16 +29,16 @@ View release notes in [`CHANGELOG.md`](CHANGELOG.md) or browse all releases on [
 
 No terminal commands, Python installation, or manual dependency configuration are needed:
 
-1. **Download:** Click **Download for Windows** above to save `EEG-Research-Workstation-v0.8.0-win64-setup.exe`.
+1. **Download:** Click **Download for Windows** above to save `EEG-Research-Workstation-v0.9.0-win64-setup.exe`.
 2. **Install:** Double-click the downloaded `.exe` file and follow the setup wizard (`Next -> Install`). The installer sets up the desktop application, the offline Python 3.12 scientific runtime (MNE, SciPy, PyTorch, ONNX Runtime), the bundled PDF User Manual, and Microsoft Edge WebView2 (if not already present on Windows).
 3. **Launch:** Open **EEG Research Workstation** from the Desktop or Windows Start Menu shortcut.
-4. **Ready to Use:** Import a single EEG recording (`01 Import`) or scan a multi-participant study folder (`Batch EEG`) completely offline.
+4. **Ready to Use:** Import a single EEG recording (`Import EEG`) or scan a multi-participant study folder (`Batch EEG`) completely offline.
 
 ### Offline portable option (`.zip`)
 
 For fully offline lab machines that already have Microsoft Edge WebView2 x64 Runtime installed (included by default on Windows 11):
 
-1. Download and extract **`EEG-Research-Workstation-v0.8.0-win64-offline-portable.zip`** to a local writable folder (for example `D:\Tools\EEG-Workstation`).
+1. Download and extract **`EEG-Research-Workstation-v0.9.0-win64-offline-portable.zip`** to a local writable folder (for example `D:\Tools\EEG-Workstation`).
 2. Double-click **`Run-EEG-Workstation.bat`** (or **`eeg-research-workstation.exe`**) to launch immediately without internet access.
 
 ### System requirements
@@ -111,14 +111,15 @@ Adrian Syah Abidin designed, wrote, and maintains the software codebase. Angelin
 
 ### Implemented capabilities
 
-- **Single and batch EEG ingestion (`01 Import`, `Batch EEG`):** Imports individual recordings or scans study folders, `.zip`, and `.rar` archives through a 5-step batch workflow (`Source`, `Overview`, `Participants`, `Configure`, `Review & Start`). Every source file is copied read-only with SHA-256 verification.
+- **Single and batch EEG ingestion (`Import EEG`, `Batch EEG`):** Imports individual recordings or scans study folders, `.zip`, and `.rar` archives through a 5-step batch workflow (`Source`, `Overview`, `Participants`, `Configure`, `Review & Start`). Every source file is copied read-only with SHA-256 verification.
 - **EEG32 validation and EDF/BDF disambiguation:** Checks binary headers and record counts prior to analysis. Complete files and clean whole-record header count mismatches import directly with clear duration notices, mid-record truncated files require separate partial approval, and unreadable or header-only files remain blocked. Batch scans provide one-click `.bdf` / `.edf` pair selection.
-- **Multichannel signal inspection (`02 Overview`, `03 Signal Explorer`):** Displays smooth decimated `µV` waveforms (`5 s`, `10 s`, `20 s`), gain controls, montage switches (`As recorded`, `Average Reference`, `Bipolar Longitudinal`), flatline/clipping checks, bad-channel flags, and event annotations.
-- **Reversible MNE preprocessing (`04 Preprocessing`):** Runs a configurable 7-step cleaning stack (Auto QC scan, bad-channel interpolation, `50 Hz` notch filter, zero-phase `1-40 Hz` or `1-45 Hz` band-pass filter, Common Average Reference, EOG-gated FastICA, and epoch windowing) with Before-vs-After visual trace comparisons and Clean EEG ZIP exports.
-- **Feature exploration, correlations, and guarded statistics (`05 Feature Explorer`, `06 Statistics & EDA`):** Computes Welch PSD (`µV²/Hz` and `%/Hz`), canonical band power, frontal alpha asymmetry (`faa_f4_f3`), EEG time-domain features, channel histograms, `N×N` Pearson and Spearman correlation matrices (`496` unique pairs for 32 channels), and participant-level hypothesis tests (`t`-tests, Mann-Whitney, Wilcoxon, one-way/Welch/repeated-measures ANOVA, MixedLM, Tukey HSD, Holm/FDR-BH/Bonferroni correction) returning `NOT_ESTIMABLE` when label or balance prerequisites are unmet.
+- **Multichannel signal inspection (`Overview`, `Signal Explorer`):** Displays smooth decimated `µV` waveforms (`5 s`, `10 s`, `20 s`), gain controls, montage switches (`As recorded`, `Average Reference`, `Bipolar Longitudinal`), flatline/clipping checks, bad-channel flags, and event annotations.
+- **Reversible MNE preprocessing (`Preprocessing`):** Runs a configurable 7-step cleaning stack (Auto QC scan, bad-channel interpolation, `50 Hz` notch filter, zero-phase `1-40 Hz` or `1-45 Hz` band-pass filter, Common Average Reference, EOG-gated FastICA, and epoch windowing) with Before-vs-After visual trace comparisons and Clean EEG ZIP exports.
+- **Feature exploration, correlations, and guarded statistics (`Feature Explorer`, `Statistics & EDA`):** Computes Welch PSD (`µV²/Hz` and `%/Hz`), canonical band power, frontal alpha asymmetry (`faa_f4_f3`), EEG time-domain features, channel histograms, `N×N` Pearson and Spearman correlation matrices (`496` unique pairs for 32 channels), and participant-level hypothesis tests (`t`-tests, Mann-Whitney, Wilcoxon, one-way/Welch/repeated-measures ANOVA, MixedLM, Tukey HSD, Holm/FDR-BH/Bonferroni correction) returning `NOT_ESTIMABLE` when label or balance prerequisites are unmet.
 - **Excel timeline mapping and human QC sign-off (`Research Workbench`):** Links multi-sheet Excel workbooks (`Time Frame - *.xlsx`) for sample-position condition alignment alongside flat CSV/XLSX metadata tables. Requires explicit human reviewer approval in `QC Review` before unlocking cohort inferential tests and cleaned interval exports.
 - **QEEG Brain Mapping and Interactive Explorer (`QEEG Brain Mapping`):** Reviews standard `10-20` / `10-10` scalp coordinates independently from stored reference labels (such as `Fp1-A1`) while keeping unmapped leads (such as `Add_lead1..16`) out of scalp interpolation. Supports anatomical region filters (`Frontal`, `Central`, `Temporal`, `Parietal`, `Occipital`), adaptive spatial modes (`Full Scalp >= 8` channels, `Regional 4-7` channels, discrete `Sensor-Level < 4` channels), `Limited Gamma (30-40 Hz)`, `EEG32` 6-band sub-bands, paired condition comparisons, an interactive time-linked PSD/STFT/overlay explorer with bounded `Brain Movie` playback (`<= 24` windows), and batch multi-participant QEEG with channel-wise cohort grand averages and multi-page PDF reports.
-- **Subject-disjoint machine learning and ONNX safeguards (`07 Datasets & Labels`, `08 Models`, `09 Results`):** Attaches protocol or Perceived Stress Scale (PSS) labels, enforces subject-disjoint splits (`LeaveOneGroupOut` / `GroupKFold`) before overlapping windowing (`0` shared subjects), trains offline CPU baselines (`SVM-RBF`, `Random Forest`, `Shrinkage LDA`, `Logistic Regression`, `CleanEEGNet`), verifies ONNX numerical parity, and triggers `ABSTAIN` on QC failure or channel mismatch.
+- **Subject-disjoint machine learning and ONNX safeguards (`Datasets & Labels`, `Model Training`, `Model Results`):** Imports bulk CSV/Excel binary, multiclass, or regression targets with mismatch/duplicate audit, enforces leakage-free per-fold imputation/scaling and subject-disjoint splits (`LeaveOneGroupOut` / `StratifiedGroupKFold` / `GroupKFold`) before overlapping windowing (`0` shared subjects), trains offline CPU baselines (`SVM-RBF`, `Random Forest`, `Shrinkage LDA`, `Logistic Regression`, `Ridge`, `SVR-RBF`, `CleanEEGNet` with early stopping), displays Epoch-level and Participant-level metrics (`Macro F1`, `ROC-AUC`, `Brier`, `ECE`, `MAE`, `RMSE`, `R²`), verifies ONNX numerical parity (`<= 1e-5`), and triggers `ABSTAIN` on QC failure or channel mismatch.
+- **Evidence-grounded AI Research Assistant (`AI Research Assistant`, `Settings`):** Connects strictly to local Ollama (`127.0.0.1:11434`) or explicitly consented opt-in cloud models (Win32 DPAPI encrypted API key), reading immutable SHA-256 `EvidencePacket` records (`[EV-*]` references) with prompt-injection scrubbing and post-generation numeric/non-diagnostic validation.
 
 ### Conditionally gated and deferred features
 
@@ -159,7 +160,7 @@ All captures show verified desktop screens using synthetic or pseudonymized fixt
       <img src="docs/manual/screenshots/01-welcome-empty.png" alt="Welcome Workflow Selector and Empty State" />
     </td>
     <td width="50%">
-      <strong>02 Overview · Single-Recording Preview</strong><br />
+      <strong>Overview · Single-Recording Preview</strong><br />
       <img src="docs/manual/screenshots/02-single-workflow.png" alt="Single Recording Session Overview" />
     </td>
   </tr>
@@ -185,7 +186,7 @@ All captures show verified desktop screens using synthetic or pseudonymized fixt
   </tr>
   <tr>
     <td width="50%">
-      <strong>09 Results · ONNX Parity &amp; Non-Diagnostic Guard</strong><br />
+      <strong>Model Results · ONNX Parity &amp; Non-Diagnostic Guard</strong><br />
       <img src="docs/manual/screenshots/07-statistics-models.png" alt="Results Screen with Non-Diagnostic Banner and ONNX Parity Metrics" />
     </td>
     <td width="50%">
@@ -199,24 +200,24 @@ All captures show verified desktop screens using synthetic or pseudonymized fixt
 
 ## Research workflow
 
-The workstation processes post-acquisition EEG recordings (live acquisition is deferred). Two entry paths lead into exploratory analysis, statistical testing, QEEG brain mapping, optional subject-disjoint machine learning, and local exports.
+The workstation processes post-acquisition EEG recordings (live acquisition is deferred). Two entry paths lead into exploratory analysis, statistical testing, QEEG brain mapping, optional subject-disjoint machine learning, grounded AI interpretation, and local exports.
 
 ```mermaid
 flowchart TD
     Source(["Post-Acquisition EEG32 / EEG Recording<br/>(Live acquisition deferred)"]) --> Entry{"Analysis Mode"}
 
-    Entry -->|"Single file"| SingleImp["01 Import & Validation<br/>EDF/BDF/VHDR/SET/FIF/CSV + SHA-256 Lock"]
+    Entry -->|"Single file"| SingleImp["Import EEG & Validation<br/>EDF/BDF/VHDR/SET/FIF/CSV + SHA-256 Lock"]
     Entry -->|"Folder / ZIP / RAR"| Batch1["Batch EEG Steps 1-3<br/>Scan, Overview, EDF/BDF Pair Choice & Exclude"]
 
-    SingleImp -->|"Validated / Reviewed Partial"| SingleExp["02 Overview & 03 Signal Explorer<br/>Montage, Bad Channels & Event Markers"]
-    SingleExp --> SinglePrep["04 Preprocessing<br/>7-Step MNE Clean & Epochs"]
+    SingleImp -->|"Validated / Reviewed Partial"| SingleExp["Overview & Signal Explorer<br/>Montage, Bad Channels & Event Markers"]
+    SingleExp --> SinglePrep["Preprocessing<br/>7-Step MNE Clean & Epochs"]
     SinglePrep --> SingleQC{"Human QC & Channel Review"}
 
     Batch1 --> BatchRun["Batch EEG Steps 4-5<br/>MNE Auto-Cleaning + Optional Batch QEEG"]
     BatchRun --> RW["Research Workbench<br/>Human QC Review + Optional Excel Time Frame / CSV Labels"]
 
-    SingleQC --> Features["05 Feature Explorer<br/>Welch PSD & EEG Features"]
-    SingleQC --> Stats["06 Statistics & EDA<br/>32x32 Correlations & Guarded Tests"]
+    SingleQC --> Features["Feature Explorer<br/>Welch PSD & EEG Features"]
+    SingleQC --> Stats["Statistics & EDA<br/>32x32 Correlations & Guarded Tests"]
     SingleQC --> QEEG["QEEG Brain Mapping<br/>Montage Review, Region Select & 3 Spatial Modes"]
 
     RW -->|"QC Included"| CohortStats["Cohort EDA & Participant-Level ANOVA<br/>(NOT_ESTIMABLE if labels/balance absent)"]
@@ -224,10 +225,15 @@ flowchart TD
     QEEG --> NormGate{"Normative Z-Scores"}
     NormGate -->|"No validated external reference DB"| NormBlocked["BLOCKED — VALIDATED REFERENCE REQUIRED"]
 
-    RW -->|"Verified Condition / Timeline Labels"| Datasets["07 Datasets & Labels<br/>Participant-Disjoint LOSO / GroupKFold Split"]
+    RW -->|"Verified Condition / Timeline Labels"| Datasets["Datasets & Labels<br/>CSV/XLSX Audit + Participant-Disjoint Split"]
     SingleQC -->|"Verified Labels"| Datasets
-    Datasets --> Models["08 Models Workbench<br/>SVM / RF / LDA / CleanEEGNet (CPU Baseline)"]
-    Models --> Results["09 Results & ONNX Parity<br/>Parity ≤ 1e-5 & ABSTAIN Guard"]
+    Datasets --> Models["Model Training<br/>Classification / Regression / CleanEEGNet"]
+    Models --> Results["Model Results & ONNX Parity<br/>Epoch & Participant Metrics + Parity ≤ 1e-5"]
+
+    Features --> AI["AI Research Assistant<br/>EvidencePacket [EV-*] + Ollama Local / Opt-In Cloud"]
+    Stats --> AI
+    QEEG --> AI
+    Results --> AI
 
     Features --> Exports["Scientific Research Exports<br/>PNG, SVG, PDF, CSV, XLSX, Parquet, ZIP + SHA-256 Manifests"]
     Stats --> Exports
@@ -238,10 +244,10 @@ flowchart TD
 
 ### Single recording processing
 
-1. Open `01 Import`, select a local recording (or map columns and units for `.csv`/`.xlsx`), review file details, and click `Validate & Import`.
-2. Inspect signals, montages, bad channels, and event markers in `02 Overview` and `03 Signal Explorer`.
-3. Configure filters (`50 Hz` notch, `1-40 Hz` or `1-45 Hz` band-pass), CAR, FastICA, and epoch length in `04 Preprocessing`, then run `Run Auto-Cleaning`.
-4. View Welch PSD and extracted features in `05 Feature Explorer`, run descriptive stats and `32×32` correlations in `06 Statistics & EDA`, or open `QEEG Brain Mapping`.
+1. Open `Import EEG`, select a local recording (or map columns and units for `.csv`/`.xlsx`), review file details, and click `Validate & Import`.
+2. Inspect signals, montages, bad channels, and event markers in `Overview` and `Signal Explorer`.
+3. Configure filters (`50 Hz` notch, `1-40 Hz` or `1-45 Hz` band-pass), CAR, FastICA, and epoch length in `Preprocessing`, then run `Run Auto-Cleaning`.
+4. View Welch PSD and extracted features in `Feature Explorer`, run descriptive stats and `32×32` correlations in `Statistics & EDA`, inspect topographies in `QEEG Brain Mapping`, or launch `Interpret results` in `AI Research Assistant`.
 
 ### Batch research processing
 
@@ -357,7 +363,7 @@ If you use EEG Research Workstation in an academic study, thesis, or publication
   author       = {Abidin, Adrian Syah},
   title        = {{EEG Research Workstation}: Offline Post-Acquisition EEG Signal Processing, Quantitative EEG, and Statistical Analysis Desktop Application},
   year         = {2026},
-  version      = {0.8.0},
+  version      = {0.9.0},
   url          = {https://github.com/Adrian463588/eeg-research-workstation},
   note         = {Windows 11 x64 offline research software designed to support EEG research at HGI Studio, Faculty of Psychology, Universitas Gadjah Mada}
 }
