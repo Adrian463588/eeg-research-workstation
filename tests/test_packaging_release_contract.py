@@ -78,11 +78,11 @@ def test_package_script_syncs_target_release_cleans_bundle_and_archives() -> Non
 
 
 def test_release_workflow_smoke_and_idempotency() -> None:
-    """GitHub release workflow validates Windows artifacts safely and updates existing releases idempotently."""
+    """GitHub release workflow validates Windows artifacts cleanly and publishes idempotently."""
     workflow = _read(".github/workflows/release.yml")
-    assert "/System32/tar.exe" in workflow
-    assert "sha256sum --check SHA256SUMS.txt" in workflow
+    assert "System32\\tar.exe" in workflow
+    assert "Get-FileHash" in workflow
     assert "-u -m eeg_worker health --fast" in workflow
-    assert 'if gh release view "$GITHUB_REF_NAME"' in workflow
-    assert re.search(r"gh release upload\s+.*?--clobber", workflow, re.DOTALL)
-    assert 'gh release create "$GITHUB_REF_NAME"' in workflow
+    assert "gh release view $tag" in workflow
+    assert re.search(r"gh release upload\s+\$tag\s+.*?--clobber", workflow)
+    assert "gh release create $tag" in workflow

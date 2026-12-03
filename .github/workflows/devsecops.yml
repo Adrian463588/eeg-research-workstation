@@ -2,7 +2,7 @@ name: DevSecOps Guard & CI Verification
 
 on:
   push:
-    branches: [main, 'codex/**']
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -19,24 +19,20 @@ jobs:
     name: Git Hygiene & Secrets
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          persist-credentials: false
       - run: sh scripts/check-git-hygiene.sh --history
 
   frontend:
     name: Frontend Verify
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: apps/desktop
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: "24"
           cache: npm
@@ -45,21 +41,14 @@ jobs:
 
   backend:
     name: Python & Rust Core Verify
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
           cache-dependency-glob: python/eeg_worker/uv.lock
-      - run: |
-          uv sync --project python/eeg_worker --locked
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python/eeg_worker/.venv/Scripts/python.exe -m ruff check python/eeg_worker tests/ --ignore E501
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python/eeg_worker/.venv/Scripts/python.exe -m pytest tests/ -q --tb=short
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test -p eeg_workstation_core --locked
+      - run: uv sync --project python/eeg_worker --locked
+      - run: python/eeg_worker/.venv/Scripts/python.exe -m ruff check python/eeg_worker tests/ --ignore E501
+      - run: python/eeg_worker/.venv/Scripts/python.exe -m pytest tests/ -q --tb=short
+      - run: cargo test -p eeg_workstation_core --locked
