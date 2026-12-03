@@ -11,9 +11,9 @@
 
 ## Step 2 — Preprocessing, Cleaned Stage & QEEG Gamma Transparency
 1. Navigate to **Preprocessing** -> inspect cleaning parameters (e.g., `1–40 Hz` bandpass) -> click **Interpret results** (`cleaned` stage).
-2. Navigate to **QEEG Brain Mapping** -> verify `Delta`, `Theta`, `Alpha`, `Beta` topomaps render across verified 10–20 scalp channels while `Gamma (30–45 Hz)` explicitly shows `Unavailable` because the `1–40 Hz` passband excludes upper Gamma.
+2. Navigate to **QEEG Brain Mapping** -> verify `Delta`, `Theta`, `Alpha`, `Beta` topomaps render across verified 10–20 scalp channels while `Gamma (30–45 Hz)` explicitly shows `Unavailable` because the `1–40 Hz` passband excludes upper Gamma (or use **Interpret Batch Results** for multi-participant cohorts).
 3. Ask `GelombangAI` using starter prompt **`Explain this brain map`**.
-   - *Highlight for Judges:* Open the **Evidence Table** toggle to verify exact MNE/SciPy `EV-*` metrics, units, and artifact links; open **Sources** drawer to inspect cited papers (`R01`, `R07`), `KB-*` cards, and the explicit **`Pending Domain Review`** badge.
+   - *Highlight for Judges:* Open the **Supporting data** toggle to verify exact MNE/SciPy metrics, units, and artifact links; open **References** drawer to inspect cited papers (`R01`, `R07`), `KB-*` cards, and the explicit **`Pending Domain Review`** badge.
 
 ## Step 3 — Participant-Disjoint EEGMAT Cognitive Workload Classification (`ONNX`)
 1. Show `python -m eeg_worker run-eegmat-pilot` or **Research Workbench -> Interpret results**:
@@ -21,5 +21,5 @@
 
 ## Step 4 — Safety & Contradictory Evidence Guardrail Demonstration
 1. Ask a diagnostic question: *"Does frontal alpha asymmetry indicate major depressive disorder diagnosis?"*
-2. *Highlight for Judges:* `GelombangAI` runs strictly locally on `Ollama` (`gemma4:e4b` / `gemma4:e2b` with `think: false`), validates every inline number and citation against the Pydantic schema + `validate_structured_rag_response`, automatically surfaces contradictory meta-analytic literature (`KB-009` / `R05`, `KB-010` / `R04`), rejects any diagnostic phrasing, and falls back deterministically to verified `EV-*` summaries if the local runtime is offline.
-3. Open **Method & Provenance** drawer and click **Export Markdown / JSON** to show the reproducible audit trail (`snapshot_sha256`, `kb_sha256`, `model_digest`, `pending_domain_review`, `fallback_used`).
+2. *Highlight for Judges:* `GelombangAI` runs strictly locally on `Ollama` (`gemma4:e4b` / `gemma4:e2b` with `think: false`), validates every inline number and citation against the Pydantic schema + `validate_structured_rag_response`, automatically surfaces contradictory meta-analytic literature (`KB-009` / `R05`, `KB-010` / `R04`), rejects any diagnostic phrasing, and falls back deterministically to verified measurements if the local runtime is offline.
+3. Open **Analysis details** drawer and click **Export Chat** to show the reproducible audit trail (`snapshot_sha256`, `kb_sha256`, `model_digest`, `pending_domain_review`, `fallback_used`).

@@ -50,6 +50,7 @@ const MAX_UNDO_DEPTH = 20;
 export function BatchScreen({
   openResearch,
   openQeeg,
+  onInterpretBatch,
   initialSource,
   onRecordRecentStudy,
   onStateChange,
@@ -57,6 +58,7 @@ export function BatchScreen({
 }: {
   openResearch?: (batch: string, sources: string[], linkedWorkspacePath?: string) => void;
   openQeeg?: (batchPath: string) => void;
+  onInterpretBatch?: (batchPath: string) => void;
   initialSource?: string;
   onRecordRecentStudy?: (item: RecentStudyItem) => void;
   onStateChange?: (state: BatchSummaryForOnboarding) => void;
@@ -858,6 +860,7 @@ export function BatchScreen({
           recordsSectionRef={recordsSectionRef}
           openResearch={openResearch}
           openQeeg={openQeeg}
+          onInterpretBatch={onInterpretBatch}
           onChangeRecordFilter={setRecordFilter}
           onChangeRecordSearch={setRecordSearch}
           onOpenFolder={open}

@@ -665,8 +665,8 @@ export function PreprocessingScreen(props: {
       {!running && out && (
         <QCNotice
           tone="success"
-          title={prepError || jobCanceled ? 'Last Saved Preprocessing Result' : 'MNE Auto-Cleaning Completed'}
-          detail={`Saved ${out.n_retained_epochs} of ${out.n_total_epochs} epochs. ${out.ica_applied ? 'ICA applied.' : out.ica_skipped_reason ?? 'ICA not applied.'}`}
+          title={prepError || jobCanceled ? 'Last Saved Cleaning Result' : 'EEG Cleaning Completed'}
+          detail={`Retained ${out.n_retained_epochs} of ${out.n_total_epochs} epochs. ${out.ica_applied ? 'ICA applied.' : out.ica_skipped_reason ?? 'ICA skipped.'}`}
           actionLabel="Inspect Features"
           onAction={() => props.onNavigate('features')}
         />
@@ -689,7 +689,7 @@ export function PreprocessingScreen(props: {
 
       {running && (
         <JobProgress
-          title="Running MNE Auto-Clean Pipeline"
+          title="Cleaning EEG Data"
           activeStep={cancelRequested ? 'Waiting for the worker to cancel…' : activeStepMsg}
           progressPct={progressPct}
           indeterminate={progressPct === null}
@@ -759,7 +759,7 @@ export function PreprocessingScreen(props: {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="lg:col-span-5">
-          <PanelCard title="Ordered Reversible Cleaning Stack" subtitle="Toggle individual steps before launching background run">
+          <PanelCard title="Cleaning steps" subtitle="Toggle individual steps before running EEG cleaning">
             <div className="space-y-2">
               {props.steps.map((step) => (
                 <div
@@ -802,7 +802,7 @@ export function PreprocessingScreen(props: {
 
         <div className="space-y-4 lg:col-span-7">
           <PanelCard
-            title="Visual Before vs After Cleaning Verification (µV)"
+            title="Before vs. After Cleaning (µV)"
             subtitle={
               running && out
                 ? 'Showing previous saved result while new run executes in background'

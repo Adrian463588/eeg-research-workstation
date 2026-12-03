@@ -358,15 +358,15 @@ export function ImportScreen(props: {
     <div className="space-y-4">
       <SessionHeader
         title="Import EEG Recording"
-        subtitle="Ingest native EDF/BDF/BrainVision/EEGLAB/FIF files or convert tabular CSV/Excel rows into canonical SI-Volt time series."
+        subtitle="Open EDF, BDF, BrainVision, EEGLAB, FIF, or tabular CSV/Excel files for offline research analysis."
         statusBadge={
           probeError || importError
             ? { label: 'Validation Blocked', tone: 'error' }
             : headerMismatch
               ? { label: 'Header Notice · Ready to Import', tone: 'warning' }
               : probe?.supported
-                ? { label: 'Probe Verified · Ready to Import', tone: 'success' }
-                : { label: 'Immutable Raw Policy ON', tone: 'neutral' }
+                ? { label: 'File Verified · Ready to Import', tone: 'success' }
+                : { label: 'Original file protected', tone: 'neutral' }
         }
         primaryAction={{
           label: importing ? 'Importing...' : 'Validate & Import',
@@ -482,7 +482,7 @@ export function ImportScreen(props: {
                 if (droppedPath) {
                   void inspectLocalPath(droppedPath);
                 } else if (file?.name) {
-                  setImportError(`Browser drop only exposed filename "${file.name}". Use Browse Native File or paste the local full path.`);
+                  setImportError(`File selection only exposed "${file.name}". Use Choose file... or paste the full local path.`);
                 }
               }}
               className={`ws-btn flex flex-col gap-3 rounded-xl border border-dashed p-5 ${
@@ -507,7 +507,7 @@ export function ImportScreen(props: {
                     disabled={busy}
                     icon={<FolderOpen className="h-4 w-4 text-[#E5484D]" aria-hidden="true" />}
                   >
-                    Browse Native File...
+                    Choose file...
                   </ActionButton>
                 </div>
               </div>
@@ -581,35 +581,35 @@ export function ImportScreen(props: {
 
             <div className="mt-4 grid grid-cols-1 gap-3 rounded-lg border border-[#30333C] bg-[#202229] p-3 text-[12px] sm:grid-cols-2">
               <div>
-                <span className="text-[#8E939E]">Active Candidate</span>
+                <span className="text-[#8E939E]">Selected file</span>
                 <p className="font-mono-tech mt-0.5 truncate text-[#F5F5F6]">{candidateName}</p>
               </div>
               <div>
-                <span className="text-[#8E939E]">Detected Signature / Metadata</span>
+                <span className="text-[#8E939E]">File details</span>
                 {probing ? (
                   <SkeletonBlock className="mt-1 h-4 w-48 bg-[#272A34]" />
                 ) : (
                   <p className="font-mono-tech mt-0.5 text-[#F5F5F6]">
                     {!probe
-                      ? 'Awaiting file probe'
+                      ? 'Ready to check file'
                       : !probe.supported
-                        ? `REJECTED (${probe.error_code ?? probe.format})`
+                        ? `UNSUPPORTED (${probe.error_code ?? probe.format})`
                         : probe.requires_mapping
                           ? `Tabular ${probe.format.toUpperCase()} (${probe.columns?.length ?? 0} cols)`
                           : `${probe.format.toUpperCase()} · ${probe.n_channels ?? '?'} ch · ${probe.sfreq_hz ?? '?'} Hz · ${probe.duration_s ?? '?'} s`}
                   </p>
                 )}
               </div>
-              <div className="sm:col-span-2">
-                <span className="text-[#8E939E]">SHA-256 Digest (Pre-Ingest)</span>
-                {probing ? (
-                  <SkeletonBlock className="mt-1 h-4 w-72 bg-[#272A34]" />
-                ) : (
-                  <p className="font-mono-tech mt-0.5 truncate text-[#A5A8B1]">
-                    {probe?.sha256 ?? 'Not computed yet'}
+              {probe?.sha256 && (
+                <details className="sm:col-span-2 pt-1 text-[11px] text-[#A5A8B1]">
+                  <summary className="cursor-pointer font-medium hover:text-[#F5F5F6]">
+                    Technical verification details
+                  </summary>
+                  <p className="font-mono-tech mt-1 truncate text-[#A5A8B1]">
+                    File SHA-256: {probe.sha256}
                   </p>
-                )}
-              </div>
+                </details>
+              )}
             </div>
 
             <label className="mt-3 flex min-h-10 cursor-pointer items-center gap-2.5 text-[12px] text-[#A5A8B1]">
@@ -626,13 +626,13 @@ export function ImportScreen(props: {
                 className="h-4 w-4 accent-[#E5484D]"
               />
               <Lock className="h-3.5 w-3.5 text-[#45B692]" aria-hidden="true" />
-              <span>Copy raw source to data/raw/ with read-only permissions</span>
+              <span>Keep a protected read-only copy of the original recording</span>
             </label>
           </PanelCard>
 
           <details className="rounded-xl border border-[#30333C] bg-[#17191E] p-3 text-[12px]">
             <summary className="min-h-9 cursor-pointer py-1 font-medium text-[#A5A8B1] hover:text-[#F5F5F6] focus-visible:outline-[#F25F63]">
-              Supported Formats & Adapter Capability Registry (6 formats)
+              Supported file formats (6)
             </summary>
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
               {['EDF / EDF+', 'BDF (BioSemi)', 'BrainVision (.vhdr)', 'EEGLAB (.set)', 'MNE FIF (.fif)', 'Mapped CSV / XLSX'].map((fmt) => (
@@ -974,12 +974,12 @@ export function OverviewScreen(props: {
       }
     : !props.session.parquetPath
       ? {
-          message: 'Cleaned epochs saved. Extract Welch PSD & Parquet features next.',
+          message: 'EEG cleaning complete. Extract features or open brain maps next.',
           buttonLabel: 'Open Feature Explorer',
           route: 'features',
         }
       : {
-          message: 'Features extracted. Inspect 32-channel EDA, correlations, and guarded tests.',
+          message: 'Features extracted. Inspect EDA, correlations, and statistical tests next.',
           buttonLabel: 'Open Statistics & EDA',
           route: 'statistics',
         };
@@ -988,9 +988,9 @@ export function OverviewScreen(props: {
     <div className="space-y-4">
       <SessionHeader
         title={`Session Overview · ${props.session.fileName}`}
-        subtitle={`Participant ${props.session.participantId} · ${props.session.protocolName} · SHA-256 ${props.session.sha256.slice(0, 12)}...`}
+        subtitle={`Participant ${props.session.participantId} · ${props.session.protocolName}`}
         statusBadge={{
-          label: props.session.epochsFifPath ? 'Cleaned Epochs Persisted' : 'Raw Imported',
+          label: props.session.epochsFifPath ? 'Cleaned data saved' : 'Raw Imported',
           tone: props.session.epochsFifPath ? 'success' : 'neutral',
         }}
         secondaryActions={[

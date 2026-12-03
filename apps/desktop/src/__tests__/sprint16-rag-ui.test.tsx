@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { BatchResultsExplorer } from '../components/qeeg/BatchResultsExplorer';
 import { ToastProvider } from '../components/ToastProvider';
 import { AssistantScreen } from '../screens/AssistantScreen';
 import { SignalExplorerScreen } from '../screens/SignalPreprocessScreens';
@@ -161,18 +162,112 @@ describe('Sprint 16 GelombangAI Evidence RAG UI & Raw/Cleaned Interpret Flow', (
     await waitFor(() => expect(screen.getByText(/Raw Uncleaned/i)).toBeInTheDocument());
     expect(screen.getByText(/GelombangAI · Ask your EEG data/i)).toBeInTheDocument();
 
-    // Evidence Table & Sources Drawer render cleanly
-    fireEvent.click(screen.getByRole('button', { name: /Evidence table \(1\)/i }));
+    // Supporting data table, References drawer, and clean zero-session canvas render properly
+    expect(screen.queryByText(/No persisted sessions yet/i)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Supporting data \(1\)/i }));
     expect(screen.getByText('global_rms_amplitude')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Sources \(1\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /References \(1\)/i }));
     expect(screen.getByText(/Pending Domain Review/i)).toBeInTheDocument();
     expect(screen.getByText(/MNE overview/i)).toBeInTheDocument();
 
-    // Send prompt and verify fallback + provenance drawer + source navigation
+    // Send prompt and verify fallback + Analysis details drawer + source navigation
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
-    await waitFor(() => expect(screen.getByText(/Deterministic evidence-only summary active/i)).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: /Method & provenance details/i }));
+    await waitFor(() => expect(screen.getByText(/Prepared directly from verified EEG measurements/i)).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /Analysis details/i }));
     expect(screen.getByText(/model_digest: sha256:e2b111/i)).toBeInTheDocument();
+  });
+
+  it('collapses Python tracebacks into concise Unable to respond alerts and triggers Interpret Batch Results', async () => {
+    (window as unknown as { __TAURI_INTERNALS__: Record<string, unknown> }).__TAURI_INTERNALS__ = {
+      invoke: invokeMock,
+    };
+
+    const interpretBatchSpy = vi.fn();
+    render(
+      <BatchResultsExplorer
+        result={{
+          items: [
+            { item: 1, label: '0000325.BDF', status: 'MAPPED', issue: null },
+            { item: 2, label: '0000888.EDF', status: 'MAPPED', issue: null },
+          ],
+          normative: 'none',
+        }}
+        activeItem={null}
+        busy={false}
+        onSelectPreview={() => {}}
+        onOpenExportModal={() => {}}
+        selectedItems={[]}
+        onToggleSelectItem={() => {}}
+        onToggleSelectAll={() => {}}
+        onInterpretBatch={interpretBatchSpy}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Interpret Batch Results/i }));
+    expect(interpretBatchSpy).toHaveBeenCalledTimes(1);
+
+    cleanup();
+
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'probe_ollama_runtime') {
+        return {
+          status: 'running',
+          installed: true,
+          version: '0.40.19',
+          hardware: { gpu_name: 'RTX 2060', vram_mib: 6144, ram_gb: 32 },
+          local_models: [{ name: 'gemma4:e2b', runtime: 'local', size_bytes: 4_590_000_000, size_gb: 4.59, vram_fit: 'fits_vram' }],
+          cloud_models: [],
+          running_models: [],
+          recommended_local: [],
+          cloud_key_configured: false,
+        };
+      }
+      if (cmd === 'list_ai_sessions') return [];
+      if (cmd === 'build_ai_evidence_packet') {
+        return {
+          schema_version: '1.0',
+          snapshot_id: 'snap-batch-01',
+          snapshot_sha256: 'd'.repeat(64),
+          stage: 'preprocessed',
+          scope: { scope_key: 'batch_qeeg:latest', analysis_kind: 'batch_qeeg', batch_mode: true },
+          refs: [
+            { id: 'EV-QEEG-ALPHA-ABS', section: 'qeeg', metric: 'alpha_abs_uv2', value: 12.4, unit: 'uV^2', source_artifact: 'batch_summary.csv' },
+          ],
+          unavailable_sections: [],
+          untrusted_notes_filtered: false,
+          analysis_revision: 'rev-batch',
+          evidence_packet_sha256: 'd'.repeat(64),
+        };
+      }
+      if (cmd === 'run_ai_assistant_chat') {
+        throw new Error(
+          'python sidecar exited with code 1: Traceback (most recent call last): File "cli.py", line 607 TypeError: boom',
+        );
+      }
+      return null;
+    });
+
+    render(
+      <ToastProvider>
+        <AssistantScreen
+          onNavigate={vi.fn()}
+          activeContext={{
+            scopeKey: 'batch_qeeg:latest',
+            batchMode: true,
+            analysisKind: 'batch_qeeg',
+            label: 'Batch QEEG (2 participants)',
+          }}
+        />
+      </ToastProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText(/Batch Cohort/i)).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /Summarize cohort brain map findings/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+
+    await waitFor(() => expect(screen.getByText('Unable to respond')).toBeInTheDocument());
+    expect(screen.getAllByText(/Technical details/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument();
   });
 });

@@ -1,6 +1,7 @@
 import { memo, useMemo, type ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2, FileUp, Loader2, ShieldAlert, XCircle } from 'lucide-react';
 import { RESEARCH_DISCLAIMER } from '../data/fixtures';
+import { formatUserError } from '../lib/formatError';
 import type { ChannelState, EventMarkerItem, OperationStatus, WaveformTrace } from '../types/eeg';
 import { InfoTooltip, OperationStatusBadge } from './UiControls';
 
@@ -136,6 +137,10 @@ export function QCNotice(props: {
     },
   }[props.tone];
 
+  const formattedError = props.tone === 'error' ? formatUserError(props.detail) : null;
+  const visibleDetail = formattedError ? formattedError.summary : props.detail;
+  const technicalDetail = formattedError?.technicalDetail;
+
   return (
     <div
       role={styles.role}
@@ -146,7 +151,15 @@ export function QCNotice(props: {
         <div className="mt-0.5">{styles.icon}</div>
         <div className="min-w-0">
           <p className="text-[13px] font-semibold">{props.title}</p>
-          <p className="break-words text-[12px] text-[#A5A8B1]">{props.detail}</p>
+          <p className="break-words text-[12px] text-[#A5A8B1]">{visibleDetail}</p>
+          {technicalDetail && (
+            <details className="mt-1.5 text-[11px] text-[#E6B8BA]">
+              <summary className="cursor-pointer font-medium hover:underline">Technical details</summary>
+              <pre className="mt-1 max-h-32 overflow-auto rounded border border-[#5D2A2F] bg-[#1E1012] p-2 font-mono-tech text-[10px] whitespace-pre-wrap">
+                {technicalDetail}
+              </pre>
+            </details>
+          )}
         </div>
       </div>
       {props.actionLabel && props.onAction && (

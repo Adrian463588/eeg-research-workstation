@@ -108,6 +108,80 @@ pub async fn delete_ollama_cloud_key() -> Result<Value, String> {
     .map_err(|e| e.to_string())?
 }
 
+fn clean_local_path(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\") {
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && (bytes[2] == b'\\' || bytes[2] == b'/') {
+            return rest.to_string();
+        }
+    }
+    s.to_string()
+}
+
+fn find_latest_qeeg_run_dir(root: &Path, recording_id: Option<&str>, require_batch: bool) -> Option<PathBuf> {
+    let qeeg_dir = root.join("data").join("qeeg");
+    if !qeeg_dir.is_dir() {
+        return None;
+    }
+    let mut dirs: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
+    if let Ok(entries) = fs::read_dir(&qeeg_dir) {
+        for entry in entries.flatten() {
+            let folder = entry.path();
+            if !folder.is_dir() {
+                continue;
+            }
+            let outcome = folder.join("outcome.json");
+            if outcome.is_file() {
+                if let Ok(mtime) = fs::metadata(&outcome).and_then(|m| m.modified()) {
+                    dirs.push((mtime, folder));
+                }
+            }
+        }
+    }
+    dirs.sort_by(|a, b| b.0.cmp(&a.0));
+
+    for (_t, folder) in dirs {
+        let Ok(out_txt) = fs::read_to_string(folder.join("outcome.json")) else {
+            continue;
+        };
+        let Ok(out_val) = serde_json::from_str::<Value>(&out_txt) else {
+            continue;
+        };
+        let item_count = out_val["items"].as_array().map(|a| a.len()).unwrap_or(0);
+        if item_count == 0 {
+            continue;
+        }
+        if require_batch && item_count < 2 {
+            continue;
+        }
+        if let Some(rec) = recording_id {
+            let mut matched = false;
+            if let Ok(items) = fs::read_dir(&folder) {
+                for ent in items.flatten() {
+                    let p = ent.path();
+                    if p.is_dir() && ent.file_name().to_string_lossy().starts_with("item-") {
+                        let man_p = p.join("figure_manifest.json");
+                        if let Ok(m_txt) = fs::read_to_string(&man_p) {
+                            if let Ok(m_val) = serde_json::from_str::<Value>(&m_txt) {
+                                if m_val["inputs"][0]["identity"]["recording_id"].as_str() == Some(rec) {
+                                    matched = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !matched {
+                continue;
+            }
+        }
+        return Some(folder);
+    }
+    None
+}
+
 fn find_latest_qeeg_summary(root: &Path, recording_id: Option<&str>) -> Option<Value> {
     let qeeg_dir = root.join("reports").join("qeeg");
     if !qeeg_dir.is_dir() {
@@ -153,12 +227,27 @@ pub async fn build_ai_evidence_packet(scope: Value) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let root = workspace_root();
         let db = open_db(&root)?;
-        let rec_id = scope
+        let analysis_kind = scope
+            .get("analysis_kind")
+            .and_then(|v| v.as_str())
+            .unwrap_or("workspace_summary");
+        let batch_mode = scope.get("batch_mode").and_then(|v| v.as_bool()).unwrap_or(false)
+            || analysis_kind == "batch_qeeg";
+
+        let mut rec_id = scope
             .get("recording_id")
             .and_then(|v| v.as_str())
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string);
+        if rec_id.is_none() && !batch_mode {
+            if let Ok(recs) = db.list_recordings() {
+                if let Some(latest) = recs.into_iter().next() {
+                    rec_id = Some(latest.recording_id);
+                }
+            }
+        }
+
         let model_id = scope
             .get("model_id")
             .and_then(|v| v.as_str())
@@ -174,6 +263,7 @@ pub async fn build_ai_evidence_packet(scope: Value) -> Result<Value, String> {
             .unwrap_or("preprocessed");
 
         let mut raw_abs_path: Option<PathBuf> = None;
+        let mut features_pq_abs: Option<PathBuf> = None;
         let mut participant_id = scope
             .get("participant_id")
             .and_then(|v| v.as_str())
@@ -198,35 +288,75 @@ pub async fn build_ai_evidence_packet(scope: Value) -> Result<Value, String> {
                         raw_abs_path = Some(p);
                     }
                 }
-            }
-        }
-
-        let mut qeeg_summary = scope.get("qeeg_summary").cloned().filter(|v| !v.is_null());
-        if qeeg_summary.is_none() && stage != "raw" {
-            qeeg_summary = find_latest_qeeg_summary(&root, rec_id.as_deref());
-        }
-
-        let mut statistics_bundle = scope.get("statistics_bundle").cloned().filter(|v| !v.is_null());
-        if statistics_bundle.is_none() && stage != "raw" {
-            if let Ok(runs) = db.list_statistics_runs() {
-                let matched_run = runs.into_iter().find(|r| {
-                    rec_id.as_ref().map(|id| &r.recording_id == id).unwrap_or(true)
-                });
-                if let Some(first) = matched_run {
-                    if let Ok(Some(bundle)) = db.load_statistics_run(&first.id) {
-                        if let Ok(parsed) = serde_json::from_str::<Value>(&bundle.test_result_json) {
-                            statistics_bundle = Some(parsed);
+                if let Some(feat_row) = bundle.latest_feature {
+                    if let Ok(fp) = eeg_workstation_core::storage::resolve_sandboxed_path(&root, &feat_row.parquet_path) {
+                        if fp.is_file() {
+                            features_pq_abs = Some(fp);
                         }
                     }
                 }
             }
         }
 
-        let eda_summary = scope.get("eda_summary").cloned().filter(|v| !v.is_null());
+        let explicit_qeeg_run_id = scope
+            .get("qeeg_run_id")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|id| root.join("data").join("qeeg").join(id))
+            .filter(|p| p.is_dir());
+
+        let qeeg_run_dir = explicit_qeeg_run_id.or_else(|| {
+            if stage == "raw" {
+                None
+            } else if batch_mode {
+                find_latest_qeeg_run_dir(&root, None, true)
+                    .or_else(|| find_latest_qeeg_run_dir(&root, None, false))
+            } else {
+                find_latest_qeeg_run_dir(&root, rec_id.as_deref(), false)
+            }
+        });
+
+        let mut qeeg_summary = scope.get("qeeg_summary").cloned().filter(|v| !v.is_null());
+        if qeeg_summary.is_none() && qeeg_run_dir.is_none() && stage != "raw" && !batch_mode {
+            qeeg_summary = find_latest_qeeg_summary(&root, rec_id.as_deref());
+        }
+
+        let mut statistics_bundle = scope.get("statistics_bundle").cloned().filter(|v| !v.is_null());
+        let mut eda_summary = scope.get("eda_summary").cloned().filter(|v| !v.is_null());
+        if (statistics_bundle.is_none() || eda_summary.is_none()) && stage != "raw" && !batch_mode {
+            if let Ok(runs) = db.list_statistics_runs() {
+                let matched_run = runs.into_iter().find(|r| {
+                    rec_id.as_ref().map(|id| &r.recording_id == id).unwrap_or(true)
+                });
+                if let Some(first) = matched_run {
+                    if let Ok(Some(bundle)) = db.load_statistics_run(&first.id) {
+                        if statistics_bundle.is_none() {
+                            if let Ok(parsed) = serde_json::from_str::<Value>(&bundle.test_result_json) {
+                                let has_est = parsed["status"].as_str() == Some("ESTIMATED")
+                                    || parsed["effective_n"].as_u64().is_some_and(|n| n > 0)
+                                    || parsed["pairs"].as_array().is_some_and(|a| !a.is_empty());
+                                if has_est {
+                                    statistics_bundle = Some(parsed);
+                                }
+                            }
+                        }
+                        if eda_summary.is_none() {
+                            if let Ok(parsed_eda) = serde_json::from_str::<Value>(&bundle.eda_json) {
+                                if parsed_eda.get("n_channels").is_some() || parsed_eda.get("channel_stats").is_some() {
+                                    eda_summary = Some(parsed_eda);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         let feature_summary = scope.get("feature_summary").cloned().filter(|v| !v.is_null());
 
         let mut ml_metrics = scope.get("ml_metrics").cloned().filter(|v| !v.is_null());
-        if ml_metrics.is_none() && stage != "raw" {
+        if ml_metrics.is_none() && stage != "raw" && !batch_mode {
             if let Ok(models) = db.list_models() {
                 let picked = if let Some(ref mid) = model_id {
                     models.into_iter().find(|m| &m.id == mid)
@@ -242,22 +372,36 @@ pub async fn build_ai_evidence_packet(scope: Value) -> Result<Value, String> {
         }
 
         let mut clean_scope = scope.as_object().cloned().unwrap_or_default();
-        clean_scope.entry("workspace_path").or_insert_with(|| json!(root.to_string_lossy()));
+        clean_scope.entry("workspace_path").or_insert_with(|| json!(clean_local_path(&root)));
 
-        let mut packet_val = if raw_abs_path.is_some() || scope.get("resolve_snapshot").and_then(|v| v.as_bool()).unwrap_or(false) {
+        let should_snapshot = raw_abs_path.is_some()
+            || qeeg_run_dir.is_some()
+            || batch_mode
+            || features_pq_abs.is_some()
+            || qeeg_summary.is_some()
+            || statistics_bundle.is_some()
+            || eda_summary.is_some()
+            || feature_summary.is_some()
+            || ml_metrics.is_some()
+            || scope.get("resolve_snapshot").and_then(|v| v.as_bool()).unwrap_or(false);
+
+        let mut packet_val = if should_snapshot {
             let snap_payload = json!({
-                "workspace_root": root.to_string_lossy(),
+                "workspace_root": clean_local_path(&root),
                 "stage": stage,
-                "raw_path": raw_abs_path.as_ref().map(|p| p.to_string_lossy().to_string()),
+                "raw_path": raw_abs_path.as_ref().map(|p| clean_local_path(p)),
                 "recording_id": rec_id.clone().unwrap_or_default(),
                 "participant_id": participant_id,
                 "session_id": session_id,
                 "condition": scope.get("condition").cloned().unwrap_or(Value::Null),
                 "window_seconds": scope.get("window_seconds").cloned().unwrap_or(Value::Null),
                 "qeeg_summary": qeeg_summary,
+                "qeeg_run_dir": qeeg_run_dir.as_ref().map(|p| clean_local_path(p)),
+                "batch_mode": batch_mode,
                 "statistics_bundle": statistics_bundle,
                 "eda_summary": eda_summary,
                 "feature_summary": feature_summary,
+                "features_parquet_path": features_pq_abs.as_ref().map(|p| clean_local_path(p)),
                 "ml_metrics": ml_metrics,
             });
             let tmp = std::env::temp_dir().join(format!("eeg_snap_{}.json", unix_ms()));
@@ -285,15 +429,34 @@ pub async fn build_ai_evidence_packet(scope: Value) -> Result<Value, String> {
             res?
         };
 
-        // Attach preview retrieved knowledge cards for immediate evidence drawer visibility
-        let kb_query = scope
-            .get("analysis_kind")
-            .and_then(|v| v.as_str())
-            .unwrap_or("eeg interpretation signal quality");
+        // Attach relevant retrieved knowledge references immediately so Sources / References drawer is populated
+        let mut fkeys: Vec<String> = packet_val["features"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|item| item.get("metric").or_else(|| item.get("name")).and_then(|v| v.as_str()).map(str::to_string))
+                    .take(10)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if fkeys.is_empty() && qeeg_run_dir.is_some() {
+            fkeys.push("qeeg".into());
+        }
+        let kb_query = if batch_mode {
+            "batch qeeg spectral power session comparison participants limitation"
+        } else if qeeg_summary.is_some() || qeeg_run_dir.is_some() {
+            "qeeg spectral band power scalp topography frontal alpha asymmetry signal quality"
+        } else if stage == "raw" {
+            "raw eeg signal quality artifacts reference montage"
+        } else {
+            analysis_kind
+        };
         let kb_payload = json!({
             "query": kb_query,
             "stage": stage,
-            "top_k": 4,
+            "feature_keys": fkeys,
+            "qc_status": packet_val["qc"]["status"].as_str().unwrap_or("unknown"),
+            "top_k": 5,
         });
         let kb_tmp = std::env::temp_dir().join(format!("eeg_kb_{}.json", unix_ms()));
         if fs::write(&kb_tmp, kb_payload.to_string()).is_ok() {
@@ -345,16 +508,23 @@ pub async fn run_ai_assistant_chat(
         let history = request["history"].clone();
         let req_id = request["request_id"].as_str().unwrap_or(&cancel_key_inner).to_string();
 
-        let py_payload = json!({
-            "prompt": prompt,
-            "evidence_packet": evidence_packet,
-            "snapshot": if evidence_packet.get("snapshot_id").is_some() { evidence_packet.clone() } else { Value::Null },
-            "use_rag": request["use_rag"].as_bool().unwrap_or(false) || evidence_packet.get("snapshot_id").is_some(),
-            "mode": mode,
-            "model": model,
-            "history": if history.is_array() { history } else { json!([]) },
-            "consent_approved": consent_approved,
-        });
+        let has_snapshot = evidence_packet
+            .get("snapshot_id")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.trim().is_empty());
+        let use_rag = request["use_rag"].as_bool().unwrap_or(false) || has_snapshot;
+        let mut py_obj = serde_json::Map::new();
+        py_obj.insert("prompt".into(), json!(prompt));
+        py_obj.insert("evidence_packet".into(), evidence_packet.clone());
+        if has_snapshot {
+            py_obj.insert("snapshot".into(), evidence_packet.clone());
+        }
+        py_obj.insert("use_rag".into(), json!(use_rag));
+        py_obj.insert("mode".into(), json!(mode));
+        py_obj.insert("model".into(), json!(model));
+        py_obj.insert("history".into(), if history.is_array() { history } else { json!([]) });
+        py_obj.insert("consent_approved".into(), json!(consent_approved));
+        let py_payload = Value::Object(py_obj);
         let tmp = std::env::temp_dir().join(format!("eeg_chat_{}.json", unix_ms()));
         fs::write(&tmp, py_payload.to_string()).map_err(|e| e.to_string())?;
         let sid_ev = session_id.clone();

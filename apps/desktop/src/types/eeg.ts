@@ -771,7 +771,10 @@ export interface EvidencePacketDto {
     participant_id?: string;
     session_id?: string;
     analysis_kind?: string;
+    batch_mode?: boolean;
+    qeeg_run_id?: string;
   };
+  batch_qeeg_summary?: Record<string, unknown>;
   refs: EvidenceRefItem[];
   features?: EvidenceRefItem[];
   limitations?: string[];
@@ -795,6 +798,9 @@ export interface AssistantContextSeed {
   analysisKind: string;
   label: string;
   autoPrompt?: string;
+  batchMode?: boolean;
+  qeegRunId?: string;
+  recordingFileName?: string;
   qeegSummary?: Record<string, unknown>;
   statisticsBundle?: Record<string, unknown>;
   edaSummary?: Record<string, unknown>;

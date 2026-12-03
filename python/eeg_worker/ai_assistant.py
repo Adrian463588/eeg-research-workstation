@@ -361,6 +361,38 @@ def validate_structured_rag_response(
     }
 
 
+_METRIC_LABELS: dict[str, str] = {
+    "global_rms_amplitude": "Global RMS amplitude",
+    "mean_peak_to_peak": "Mean peak-to-peak amplitude",
+    "usable_duration": "Usable recording duration",
+    "bad_channel_count": "Flagged bad channels",
+    "delta_abs_uv2": "Delta absolute power",
+    "delta_rel_pct": "Delta relative power",
+    "theta_abs_uv2": "Theta absolute power",
+    "theta_rel_pct": "Theta relative power",
+    "alpha_abs_uv2": "Alpha absolute power",
+    "alpha_rel_pct": "Alpha relative power",
+    "beta_abs_uv2": "Beta absolute power",
+    "beta_rel_pct": "Beta relative power",
+    "gamma_abs_uv2": "Gamma absolute power",
+    "gamma_rel_pct": "Gamma relative power",
+    "gamma_band_status": "Gamma band (30-45 Hz) status",
+    "total_power_uv2": "Total spectral power",
+    "n_channels_mapped": "Mapped scalp channels",
+    "passband_low_hz": "Filter low cutoff",
+    "passband_high_hz": "Filter high cutoff",
+    "batch_pooled_participants": "Comparable pooled participants",
+    "batch_excluded_items": "Excluded / incompatible items",
+}
+
+
+def _human_metric(name: str) -> str:
+    clean = str(name or "").strip()
+    if clean in _METRIC_LABELS:
+        return _METRIC_LABELS[clean]
+    return clean.replace("_", " ").capitalize()
+
+
 def _build_deterministic_fallback(
     *,
     snapshot: dict[str, Any],
@@ -390,7 +422,7 @@ def _build_deterministic_fallback(
                 cited_src.append(sid)
         findings.append(
             {
-                "text": f"{f['name']}: {f['value']} {f['unit']} [{fid}].",
+                "text": f"{_human_metric(str(f['name']))}: {f['value']} {f['unit']}.",
                 "evidence_ids": [fid],
                 "source_ids": default_sids,
             }
@@ -398,12 +430,12 @@ def _build_deterministic_fallback(
 
     limitations = list(snapshot.get("limitations") or []) + list(qc.get("warnings") or [])
     for card in cards:
-        limitations.append(f"[{card['id']} · {card['review_status']}] {card['limitations_id']}")
-    limitations.append(f"Deterministic evidence-only fallback active ({reason}).")
+        limitations.append(f"{card['title']} ({card['review_status']}): {card['limitations_id']}")
+    limitations.append(f"Summary built directly from saved measurements ({reason}).")
 
     summary = (
-        f"Verified {snapshot.get('stage', 'unknown')} recording evidence summary "
-        f"({proto.get('sampling_hz', '?')} Hz, usable {qc.get('usable_seconds', 0)} s, QC {qc.get('status', 'unknown')})."
+        f"Measured {snapshot.get('stage', 'unknown')} EEG summary "
+        f"({proto.get('sampling_hz', '?')} Hz, usable {qc.get('usable_seconds', 0)} s, quality {qc.get('status', 'unknown')})."
     )
     structured = {
         "status": status_out,
@@ -423,22 +455,21 @@ def _build_deterministic_fallback(
 
 
 def _format_structured_markdown(structured: dict[str, Any], cited_sources: list[dict[str, Any]]) -> str:
-    lines = [f"### Findings (`{structured['status']}`)", "", structured["summary"], ""]
-    for item in structured.get("findings") or []:
-        ev_tags = " ".join(f"[{eid}]" for eid in (item.get("evidence_ids") or []))
-        src_tags = " ".join(f"[{sid}]" for sid in (item.get("source_ids") or []))
-        tags = " ".join(t for t in (ev_tags, src_tags) if t)
-        lines.append(f"- {item['text']} {tags}".strip())
-    if cited_sources:
-        lines.extend(["", "### Evidence References"])
-        for src in cited_sources:
-            lines.append(f"- `{src['id']}` — {src['title']} ({src['url']})")
+    lines = [structured["summary"], ""]
+    if structured.get("findings"):
+        lines.append("### What the data show")
+        for item in structured["findings"]:
+            lines.append(f"- {item['text']}")
     if structured.get("limitations"):
-        lines.extend(["", "### Limitations"])
+        lines.extend(["", "### Limitations & Caveats"])
         for lim in structured["limitations"]:
             lines.append(f"- {lim}")
+    if cited_sources:
+        lines.extend(["", "### References"])
+        for idx, src in enumerate(cited_sources, start=1):
+            lines.append(f"{idx}. {src['title']} — {src['url']}")
     if structured.get("next_research_steps"):
-        lines.extend(["", "### Suggested Research Steps"])
+        lines.extend(["", "### Suggested Next Steps"])
         for step in structured["next_research_steps"]:
             lines.append(f"- {step}")
     return "\n".join(lines).strip()
@@ -462,8 +493,10 @@ def run_evidence_rag_assistant(
     """Execute Sprint 16 structured EEG Evidence + SQLite FTS5 RAG assistant with 1-retry & deterministic fallback."""
     stage = str(snapshot.get("stage") or "preprocessed")
     qc = snapshot.get("qc") or {}
-    feats = list(snapshot.get("features") or [])
-    feat_keys = [str(f.get("metric") or f.get("name") or "") for f in feats[:10]]
+    all_feats = list(snapshot.get("features") or [])
+    sec_priority = {"batch": 0, "qeeg": 1, "statistics": 2, "features": 3, "models": 4, "psd": 5, "raw": 6, "signal": 7}
+    feats = sorted(all_feats, key=lambda item: sec_priority.get(str(item.get("section") or ""), 8))
+    feat_keys = [str(f.get("metric") or f.get("name") or "") for f in feats[:12]]
     retrieved_kb = retrieve_knowledge(
         prompt,
         kb_path=kb_path,
@@ -479,7 +512,8 @@ def run_evidence_rag_assistant(
         "stage": stage,
         "protocol": snapshot.get("protocol"),
         "qc": qc,
-        "features": [{"id": f["id"], "name": f["name"], "value": f["value"], "unit": f["unit"]} for f in feats[:20]],
+        "batch_summary": snapshot.get("batch_summary"),
+        "features": [{"id": f["id"], "name": f["name"], "value": f["value"], "unit": f["unit"]} for f in feats[:36]],
         "limitations": snapshot.get("limitations") or [],
         "retrieved_cards": [
             {
@@ -498,11 +532,12 @@ def run_evidence_rag_assistant(
         compact_ctx = redact_context_for_cloud(compact_ctx)
 
     rag_system = (
-        "You are GelombangAI, an offline EEG scientific interpretation assistant. STRICT CONTRACT:\n"
+        "You are GelombangAI, an offline EEG scientific interpretation assistant for psychology researchers. STRICT CONTRACT:\n"
         "1. Output MUST obey the provided JSON Schema (status: ok/limited/insufficient, summary, findings, limitations, next_research_steps, classifier_ref).\n"
-        "2. Every number in summary and findings MUST come from SNAPSHOT_AND_RAG_JSON without new calculations.\n"
-        "3. Populate evidence_ids strictly from snapshot feature IDs and source_ids strictly from allowed_source_ids.\n"
-        "4. Never diagnose clinical disorders, disease probabilities, or normal/abnormal labels; note raw/QC/review_status limitations."
+        "2. Answer concisely in clear Indonesian or English matching the user's question, explaining what measurements show, research context, and limitations without robotic EV-* codes in prose.\n"
+        "3. Every number in summary and findings MUST come from SNAPSHOT_AND_RAG_JSON without new math.\n"
+        "4. Populate findings[].evidence_ids strictly from snapshot feature IDs and source_ids strictly from allowed_source_ids.\n"
+        "5. Never diagnose clinical disorders, disease probabilities, or normal/abnormal labels; state raw/QC/review_status caveats explicitly."
     )
     messages: list[dict[str, str]] = [
         {"role": "system", "content": rag_system},

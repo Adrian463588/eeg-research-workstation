@@ -2,9 +2,17 @@
 
 All notable changes to the offline **EEG Research Workstation** Windows desktop application are documented here.
 
-## [0.9.0] - 2026-12-01
+## [0.9.0] - 2026-12-03
 
-### Sprint 16 — GelombangAI: Evidence-Based EEG Interpretation & Health Research Screening
+### Sprint 16 — GelombangAI: Evidence-Based EEG Interpretation, Batch Integration & Clean UI/UX
+
+- **CLI/IPC Grounded Interpretation & Auto-Discovery Fixes (`python/eeg_worker/cli.py`, `evidence_adapter.py`, `ai_assistant.py`, `apps/desktop/src-tauri/src/ai.rs`)**:
+  - Fixed `TypeError: run_grounded_assistant() got an unexpected keyword argument 'snapshot'` by routing RAG/snapshot chats cleanly, sanitizing null IPC keys, and wrapping sidecar argument mismatches into actionable `WORKER_ERROR` responses.
+  - Connected `data/qeeg/qeeg-*/` outcomes (`item-*/figure_manifest.json`, `band_power.csv`), `latest_feature` Parquet summaries, `eda_json`, and latest imported SQLite recordings automatically to AI Research Assistant, filtering unestimated zero-participant statistics pills.
+  - Added Batch QEEG cohort aggregation (`_resolve_qeeg_run_artifacts`, `batch_mode`) reporting participant counts, passband isolation, excluded items, and grand-average spectral summaries.
+- **Batch QEEG → AI Workflows & Clean Researcher UX (`BatchResultsExplorer.tsx`, `BatchStepPanels.tsx`, `QeegScreen.tsx`, `BatchScreen.tsx`, `AssistantScreen.tsx`, `App.tsx`)**:
+  - Added `Interpret Batch Results` launch buttons in `BatchResultsExplorer` (`QeegScreen`) and `BatchCompletedPanel` (`BatchScreen`), plus active recording/batch switching directly inside `AssistantScreen` (`session` + `recordingsList` props wired from `App.tsx`).
+  - Redesigned `AssistantScreen` into a streamlined conversational workspace: collapsed tracebacks behind `Unable to respond` + `Technical details`, hidden empty `Saved Sessions` clutter (`0` sessions), humanized labels (`Research data`, `Supporting data`, `References`, `Analysis details`, plain-English metrics), and concise bilingual EN/ID interpretation formatting.
 
 - **Canonical Evidence Schema & Validated Seed Knowledge Bank (`schemas/EEG_EVIDENCE.schema.json`, `knowledge/eeg/EEG_KNOWLEDGE_BANK.json`, `knowledge_rag.py`)**:
   - Defined immutable EEG Evidence Snapshot JSON contract (`raw`, `cleaned`, `preprocessed`) capturing `snapshot_id`, `source_sha256`, `parent_processing_ids`, `protocol`, `psd_settings`, `bands`, `qc`, provenance-backed `features`, and explicit `unavailable_sections`/`limitations`.

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CheckCircle2, Download, Eye, Filter, RefreshCw, Search, XCircle } from 'lucide-react';
+import { CheckCircle2, Download, Eye, Filter, RefreshCw, Search, Sparkles, XCircle } from 'lucide-react';
 import { ACTION_CLS, PRIMARY_CLS, type Result } from './qeegTypes';
 
 export interface BatchItemSummary {
@@ -21,6 +21,7 @@ export interface BatchResultsExplorerProps {
   onToggleSelectItem: (item: number) => void;
   onToggleSelectAll: () => void;
   onRetryItem?: (item: number) => void;
+  onInterpretBatch?: () => void;
 }
 
 export function BatchResultsExplorer({
@@ -33,6 +34,7 @@ export function BatchResultsExplorer({
   onToggleSelectItem,
   onToggleSelectAll,
   onRetryItem,
+  onInterpretBatch,
 }: BatchResultsExplorerProps) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'MAPPED' | 'FAILED' | 'OTHER'>('all');
@@ -101,6 +103,17 @@ export function BatchResultsExplorer({
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Export All ({mappedCount} Mapped)</span>
           </button>
+          {onInterpretBatch && mappedCount > 0 && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onInterpretBatch}
+              className={ACTION_CLS + ' !min-h-8 !py-1 text-xs flex items-center gap-1.5'}
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[#E5484D]" aria-hidden="true" />
+              <span>Interpret Batch Results</span>
+            </button>
+          )}
         </div>
       </div>
 

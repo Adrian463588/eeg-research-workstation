@@ -16,10 +16,12 @@ import {
   ShieldAlert,
   Square,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useToast } from '../components/ToastProvider';
 import { ExportArtifactPanel } from '../components/UiControls';
-import { PanelCard, QCNotice } from '../components/WorkstationPrimitives';
+import { PanelCard } from '../components/WorkstationPrimitives';
+import { formatUserError } from '../lib/formatError';
 import {
   buildAiEvidencePacket,
   cancelAiChat,
@@ -36,7 +38,10 @@ import type {
   AiSessionRow,
   AssistantContextSeed,
   EvidencePacketDto,
+  EvidenceRefItem,
   OllamaRuntimeStatus,
+  RecordingListRow,
+  RecordingSession,
   RetrievedKbBundle,
   RouteId,
   StructuredAssistantPayload,
@@ -46,6 +51,9 @@ export interface AssistantScreenProps {
   onNavigate: (route: RouteId) => void;
   activeContext?: AssistantContextSeed | null;
   initialPrompt?: string;
+  session?: RecordingSession | null;
+  recordingsList?: RecordingListRow[];
+  onSelectRecording?: (recordingId: string) => void;
 }
 
 interface ChatTurn {
@@ -53,6 +61,7 @@ interface ChatTurn {
   role: 'user' | 'assistant';
   content: string;
   status: 'completed' | 'validation_failed' | 'canceled' | 'error' | string;
+  technicalDetail?: string;
   citedIds?: string[];
   citedSourceIds?: string[];
   structured?: StructuredAssistantPayload;
@@ -64,18 +73,133 @@ interface ChatTurn {
   retryPrompt?: string;
 }
 
-const QUICK_STARTERS: Array<{ label: string; prompt: string }> = [
-  { label: 'Explain this brain map', prompt: 'Explain this brain map spectral band power distribution and cite verified EV-* and KB source IDs.' },
-  { label: 'Compare two sessions', prompt: 'Compare session conditions and statistical findings with sample sizes and limitations.' },
-  { label: 'Check signal quality', prompt: 'Check signal quality, rejected segments, bad channels, and passband limits for this recording.' },
-  { label: 'Explore health research findings', prompt: 'Summarize relevant research literature caveats and classifier applicability without clinical diagnosis.' },
+const SINGLE_STARTERS: Array<{ label: string; prompt: string }> = [
+  {
+    label: 'Explain this brain map',
+    prompt: 'Explain the EEG brain map and spectral band power patterns measured in this recording.',
+  },
+  {
+    label: 'Compare EEG frequency bands',
+    prompt: 'Compare delta, theta, alpha, and beta band power and highlight any notable hemispheric patterns and limitations.',
+  },
+  {
+    label: 'Check signal quality',
+    prompt: 'Review signal quality, usable duration, rejected channels or segments, and passband settings for this recording.',
+  },
+  {
+    label: 'Explain findings in a psychology context',
+    prompt: 'Explain how these EEG spectral and asymmetry patterns relate to psychological research literature, noting study limitations without clinical diagnosis.',
+  },
 ];
+
+const BATCH_STARTERS: Array<{ label: string; prompt: string }> = [
+  {
+    label: 'Summarize cohort brain map findings',
+    prompt: 'Summarize batch QEEG cohort averages, participant differences, excluded recordings, and methodological limitations.',
+  },
+  ...SINGLE_STARTERS.slice(1),
+];
+
+const SECTION_LABELS: Record<string, string> = {
+  raw: 'Signal quality',
+  qeeg: 'EEG brain maps',
+  features: 'Feature metrics',
+  stats: 'Statistical tests',
+  statistics: 'Statistical tests',
+  eda: 'Exploratory statistics',
+  models: 'Trained models',
+};
+
+const METRIC_LABELS: Record<string, string> = {
+  'EV-RAW-RMS': 'Global RMS',
+  'EV-RAW-PTP': 'Peak-to-peak',
+  'EV-RAW-USABLE-S': 'Usable signal',
+  'EV-RAW-BAD-CH': 'Flagged channels',
+  'EV-QEEG-DELTA-ABS': 'Delta power',
+  'EV-QEEG-DELTA-REL': 'Relative delta',
+  'EV-QEEG-THETA-ABS': 'Theta power',
+  'EV-QEEG-THETA-REL': 'Relative theta',
+  'EV-QEEG-ALPHA-ABS': 'Alpha power',
+  'EV-QEEG-ALPHA-REL': 'Relative alpha',
+  'EV-QEEG-BETA-ABS': 'Beta power',
+  'EV-QEEG-BETA-REL': 'Relative beta',
+  'EV-QEEG-GAMMA-ABS': 'Gamma power',
+  'EV-QEEG-GAMMA-REL': 'Relative gamma',
+  'EV-QEEG-THETA-ALPHA': 'Theta/Alpha ratio',
+  'EV-QEEG-THETA-BETA': 'Theta/Beta ratio',
+  'EV-QEEG-FAA': 'Frontal asymmetry',
+  'EV-PSD-DELTA-ABS': 'Delta PSD',
+  'EV-PSD-THETA-ABS': 'Theta PSD',
+  'EV-PSD-ALPHA-ABS': 'Alpha PSD',
+  'EV-PSD-BETA-ABS': 'Beta PSD',
+  'EV-PSD-GAMMA-ABS': 'Gamma PSD',
+  'EV-PSD-DELTA-REL': 'Relative delta',
+  'EV-PSD-THETA-REL': 'Relative theta',
+  'EV-PSD-ALPHA-REL': 'Relative alpha',
+  'EV-PSD-BETA-REL': 'Relative beta',
+  'EV-PSD-GAMMA-REL': 'Relative gamma',
+  'EV-BATCH-POOLED-N': 'Included subjects',
+  'EV-BATCH-EXCLUDED-N': 'Excluded recordings',
+  'EV-BATCH-ALPHA-MEAN': 'Cohort alpha mean',
+  'EV-BATCH-THETA-MEAN': 'Cohort theta mean',
+  'EV-BATCH-BETA-MEAN': 'Cohort beta mean',
+  'EV-STAT-N': 'Participants',
+  'EV-STAT-STATISTIC': 'Test statistic',
+  'EV-STAT-P-RAW': 'P-value',
+  'EV-STAT-P-ADJ': 'Adjusted p-value',
+};
+
+const QUICK_PRIORITY_IDS: string[] = [
+  'EV-BATCH-POOLED-N',
+  'EV-BATCH-ALPHA-MEAN',
+  'EV-BATCH-THETA-MEAN',
+  'EV-BATCH-BETA-MEAN',
+  'EV-QEEG-ALPHA-ABS',
+  'EV-QEEG-THETA-ABS',
+  'EV-QEEG-BETA-ABS',
+  'EV-QEEG-DELTA-ABS',
+  'EV-QEEG-THETA-ALPHA',
+  'EV-QEEG-FAA',
+  'EV-PSD-ALPHA-ABS',
+  'EV-PSD-THETA-ABS',
+  'EV-PSD-BETA-ABS',
+  'EV-PSD-DELTA-ABS',
+  'EV-STAT-P-RAW',
+  'EV-STAT-N',
+  'EV-RAW-RMS',
+  'EV-RAW-USABLE-S',
+];
+
+function quickChipRank(refItem: EvidenceRefItem): number {
+  const idx = QUICK_PRIORITY_IDS.indexOf(refItem.id);
+  if (idx !== -1) return idx;
+  if (refItem.id.startsWith('EV-ML-')) return 20;
+  if (refItem.id.startsWith('EV-FEAT-')) return 30;
+  if (refItem.id.startsWith('EV-QEEG-')) return 40;
+  if (refItem.id.startsWith('EV-PSD-')) return 50;
+  return 90;
+}
+
+function formatMetricLabel(refItem: EvidenceRefItem): string {
+  const mapped = METRIC_LABELS[refItem.id];
+  if (mapped) return mapped;
+  const raw = (refItem.name || refItem.metric || refItem.id).trim();
+  return raw
+    .replaceAll('_', ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+function isAvailableValue(val: EvidenceRefItem['value']): boolean {
+  if (val === null || val === undefined) return false;
+  const s = String(val).trim().toLowerCase();
+  return s !== '' && s !== 'null' && s !== 'none' && !s.includes('unavailable');
+}
 
 export function AssistantScreen(props: AssistantScreenProps) {
   const { pushToast } = useToast();
   const [runtime, setRuntime] = useState<OllamaRuntimeStatus | null>(null);
   const [selectedModel, setSelectedModel] = useState('');
-  const [contextSeed, setContextSeed] = useState<AssistantContextSeed | null>(props.activeContext ?? null);
+  const [manualSeed, setManualSeed] = useState<AssistantContextSeed | null>(props.activeContext ?? null);
   const [packet, setPacket] = useState<EvidencePacketDto | null>(null);
   const [loadingContext, setLoadingContext] = useState(false);
 
@@ -88,23 +212,44 @@ export function AssistantScreen(props: AssistantScreenProps) {
 
   const [sending, setSending] = useState(false);
   const [streamingText, setStreamingText] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
+  const [errorInfo, setErrorInfo] = useState<{ summary: string; technicalDetail?: string } | null>(null);
   const [exportedPaths, setExportedPaths] = useState<Array<{ label: string; path: string }>>([]);
-  const [historyOpen, setHistoryOpen] = useState(true);
+  const [historyToggle, setHistoryToggle] = useState<boolean | null>(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
-  const [evidenceTableOpen, setEvidenceTableOpen] = useState(false);
-  const [methodOpen, setMethodOpen] = useState(false);
+  const [supportingDataOpen, setSupportingDataOpen] = useState(false);
+  const [openDetailsByTurn, setOpenDetailsByTurn] = useState<Record<string, boolean>>({});
   const activeReqId = useRef('');
 
   useEffect(() => {
     if (props.activeContext) {
-      setContextSeed(props.activeContext);
+      setManualSeed(props.activeContext);
       if (props.activeContext.autoPrompt) {
         setDraft(props.activeContext.autoPrompt);
       }
       setStaleRevision(null);
     }
   }, [props.activeContext]);
+
+  const derivedSessionSeed = useMemo<AssistantContextSeed | null>(() => {
+    if (!props.session) return null;
+    return {
+      scopeKey: `recording:${props.session.recordingId}`,
+      recordingId: props.session.recordingId,
+      participantId: props.session.participantId,
+      sessionId: '',
+      stage: props.session.processingRunId ? 'preprocessed' : 'raw',
+      analysisKind: 'workspace_summary',
+      label: props.session.fileName,
+      recordingFileName: props.session.fileName,
+    };
+  }, [
+    props.session?.recordingId,
+    props.session?.participantId,
+    props.session?.processingRunId,
+    props.session?.fileName,
+  ]);
+
+  const contextSeed = manualSeed ?? derivedSessionSeed;
 
   const allModels = useMemo(() => {
     const local = (runtime?.local_models ?? []).map((m) => ({ ...m, tag: 'local' as const }));
@@ -147,17 +292,19 @@ export function AssistantScreen(props: AssistantScreenProps) {
             stage: seed.stage ?? 'preprocessed',
             window_seconds: seed.windowSeconds ?? null,
             analysis_kind: seed.analysisKind,
+            batch_mode: Boolean(seed.batchMode),
+            qeeg_run_id: seed.qeegRunId ?? '',
             qeeg_summary: seed.qeegSummary ?? null,
             statistics_bundle: seed.statisticsBundle ?? null,
             eda_summary: seed.edaSummary ?? null,
             feature_summary: seed.featureSummary ?? null,
             ml_metrics: seed.mlMetrics ?? null,
           }
-        : { scope_key: 'workspace:latest', stage: 'preprocessed', analysis_kind: 'workspace_summary' };
+        : { scope_key: 'workspace:latest', stage: 'preprocessed', analysis_kind: 'workspace_summary', batch_mode: false };
       const res = await buildAiEvidencePacket(scopePayload);
       setPacket(res);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorInfo(formatUserError(err));
     } finally {
       setLoadingContext(false);
     }
@@ -187,7 +334,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
 
   async function handleSelectSession(sess: AiSessionRow) {
     if (!isTauriRuntime()) return;
-    setErrorMsg('');
+    setErrorInfo(null);
     try {
       const bundle = await loadAiSession(sess.id);
       if (!bundle) return;
@@ -229,7 +376,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
         setStaleRevision(null);
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorInfo(formatUserError(err));
     }
   }
 
@@ -241,7 +388,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
         handleNewChat();
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorInfo(formatUserError(err));
     }
   }
 
@@ -250,29 +397,64 @@ export function AssistantScreen(props: AssistantScreenProps) {
     setTurns([]);
     setStreamingText('');
     setStaleRevision(null);
-    setErrorMsg('');
+    setErrorInfo(null);
     setExportedPaths([]);
+  }
+
+  function handleScopeSwitch(value: string) {
+    setErrorInfo(null);
+    if (value === '__batch__') {
+      setManualSeed({
+        scopeKey: 'batch_qeeg:latest',
+        batchMode: true,
+        analysisKind: 'batch_qeeg',
+        label: 'Batch QEEG Cohort',
+        nonce: Date.now(),
+      });
+      return;
+    }
+    if (value === '__workspace__') {
+      setManualSeed({
+        scopeKey: 'workspace:latest',
+        analysisKind: 'workspace_summary',
+        label: 'Workspace overview',
+        nonce: Date.now(),
+      });
+      return;
+    }
+    const row = props.recordingsList?.find((r) => r.recording_id === value);
+    props.onSelectRecording?.(value);
+    setManualSeed({
+      scopeKey: `recording:${value}`,
+      recordingId: value,
+      participantId: row?.participant_id ?? '',
+      sessionId: row?.session_id ?? '',
+      stage: 'preprocessed',
+      analysisKind: 'workspace_summary',
+      label: row ? `${row.participant_id} (${row.recording_id.slice(0, 8)})` : value,
+      nonce: Date.now(),
+    });
   }
 
   async function submitPrompt(promptText: string) {
     const clean = promptText.trim();
     if (!clean || sending) return;
     if (!packet) {
-      setErrorMsg('Load or select a verified research context before messaging the assistant.');
+      setErrorInfo({ summary: 'Select or refresh research data before asking the assistant.' });
       return;
     }
     if (!selectedModel) {
-      setErrorMsg('Select a local or consented cloud model first (configure in Settings).');
+      setErrorInfo({ summary: 'Select a local or consented cloud model first (configure in Settings).' });
       return;
     }
     if (activeMode === 'cloud' && !cloudConsent) {
-      setErrorMsg('Cloud models require ticking the de-identified EvidencePacket consent checkbox.');
+      setErrorInfo({ summary: 'Cloud models require ticking the de-identified research data consent checkbox.' });
       return;
     }
 
     const reqId = `req-${Date.now()}`;
     activeReqId.current = reqId;
-    setErrorMsg('');
+    setErrorInfo(null);
     setStreamingText('');
     setSending(true);
     const userTurn: ChatTurn = { id: `u-${Date.now()}`, role: 'user', content: clean, status: 'completed' };
@@ -304,7 +486,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
           role: 'assistant',
           content:
             res.status === 'validation_failed'
-              ? res.draft_rejected_reason || 'Draft rejected by post-generation validation.'
+              ? res.draft_rejected_reason || 'Draft could not be verified against measured workspace numbers.'
               : res.response_markdown,
           status: res.status,
           citedIds: res.cited_evidence_ids,
@@ -321,11 +503,18 @@ export function AssistantScreen(props: AssistantScreenProps) {
       const updated = await listAiSessions();
       if (Array.isArray(updated)) setSessions(updated);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setErrorMsg(msg);
+      const parsed = formatUserError(err);
+      setErrorInfo(parsed);
       setTurns((prev) => [
         ...prev,
-        { id: `e-${Date.now()}`, role: 'assistant', content: msg, status: 'error', retryPrompt: clean },
+        {
+          id: `e-${Date.now()}`,
+          role: 'assistant',
+          content: parsed.summary,
+          technicalDetail: parsed.technicalDetail,
+          status: 'error',
+          retryPrompt: clean,
+        },
       ]);
     } finally {
       activeReqId.current = '';
@@ -345,7 +534,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
   async function handleExportChat() {
     const sid = activeSessionId || sessions[0]?.id;
     if (!sid) {
-      setErrorMsg('Send or load a session before exporting.');
+      setErrorInfo({ summary: 'Send or load a conversation before exporting.' });
       return;
     }
     try {
@@ -356,7 +545,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
       ]);
       pushToast({ tone: 'success', title: 'Transcript Exported', detail: out.markdown_path });
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setErrorInfo(formatUserError(err));
     }
   }
 
@@ -368,22 +557,55 @@ export function AssistantScreen(props: AssistantScreenProps) {
     else if (evId.startsWith('EV-ML')) props.onNavigate('results');
   }
 
-  const refList = packet?.refs ?? packet?.features ?? [];
-  const refCount = refList.length;
+  const refList = useMemo(
+    () => (packet?.refs && packet.refs.length > 0 ? packet.refs : (packet?.features ?? [])),
+    [packet?.refs, packet?.features],
+  );
+  const availableQuickRefs = useMemo(
+    () =>
+      refList
+        .filter((item) => {
+          if (!isAvailableValue(item.value)) return false;
+          if (item.id === 'EV-RAW-BAD-CH' && Number(item.value) === 0) return false;
+          if (item.id.startsWith('EV-QEEG-PASSBAND') || item.id === 'EV-QEEG-CHANNELS') return false;
+          return true;
+        })
+        .sort((a, b) => quickChipRank(a) - quickChipRank(b)),
+    [refList],
+  );
   const activeKb = [...turns].reverse().find((t) => Boolean(t.retrievedKb))?.retrievedKb ?? packet?.retrieved_kb ?? null;
+  const referenceCount = activeKb?.cited_sources.length ?? 0;
+  const showHistory = historyToggle ?? sessions.length > 0;
+  const isBatchContext = Boolean(contextSeed?.batchMode || packet?.scope?.batch_mode);
+  const starters = isBatchContext ? BATCH_STARTERS : SINGLE_STARTERS;
+
+  const missingLabels = useMemo(
+    () =>
+      (packet?.unavailable_sections ?? []).map(
+        (sec) => SECTION_LABELS[sec.toLowerCase()] ?? sec,
+      ),
+    [packet?.unavailable_sections],
+  );
+
+  const selectedScopeValue = useMemo(() => {
+    if (contextSeed?.batchMode) return '__batch__';
+    if (contextSeed?.recordingId) return contextSeed.recordingId;
+    if (packet?.scope?.recording_id) return packet.scope.recording_id;
+    return '__workspace__';
+  }, [contextSeed?.batchMode, contextSeed?.recordingId, packet?.scope?.recording_id]);
 
   return (
     <div className="mx-auto flex h-full max-w-6xl flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#30333C] pb-3">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#30333C] pb-3">
+        <div className="min-w-0">
           <h1 className="text-[20px] font-bold tracking-tight text-[#F5F5F6]">AI Research Assistant</h1>
           <p className="text-[12px] text-[#A5A8B1]">
             GelombangAI · Ask your EEG data. See the evidence. (Non-diagnostic research scope)
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-2 rounded-lg border border-[#30333C] bg-[#17191E] px-3 py-1.5 text-[12px] text-[#F5F5F6]">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-1.5 rounded-lg border border-[#30333C] bg-[#17191E] px-2.5 py-1.5 text-[12px] text-[#F5F5F6]">
             <Cpu className="h-3.5 w-3.5 text-[#A5A8B1]" aria-hidden="true" />
             <label htmlFor="ai-model-select" className="sr-only">
               Select model
@@ -396,7 +618,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
                 setSelectedModel(e.target.value);
                 setCloudConsent(false);
               }}
-              className="bg-transparent text-[12px] font-medium text-[#F5F5F6] focus:outline-none"
+              className="max-w-44 truncate bg-transparent text-[12px] font-medium text-[#F5F5F6] focus:outline-none"
             >
               {allModels.length === 0 ? (
                 <option value="" className="bg-[#17191E] text-[#F5F5F6]">
@@ -413,7 +635,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
           </div>
 
           <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-medium ${
               activeMode === 'cloud'
                 ? 'border-[#E0AF5A]/50 bg-[#2E2618] text-[#E0AF5A]'
                 : 'border-[#30333C] bg-[#17191E] text-[#A5A8B1]'
@@ -427,18 +649,18 @@ export function AssistantScreen(props: AssistantScreenProps) {
             type="button"
             onClick={() => setSourcesOpen((v) => !v)}
             aria-expanded={sourcesOpen}
-            className="ws-btn inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] font-medium text-[#F5F5F6] hover:border-[#434754]"
+            className="ws-btn inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 text-[12px] font-medium text-[#F5F5F6] hover:border-[#434754]"
           >
             <BookOpen className="h-3.5 w-3.5 text-[#E0AF5A]" aria-hidden="true" />
-            <span>Sources ({activeKb?.cited_sources.length ?? 0})</span>
+            <span>References ({referenceCount})</span>
           </button>
 
           <button
             type="button"
             onClick={handleNewChat}
-            className="ws-btn inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] font-medium text-[#F5F5F6] hover:border-[#434754] hover:bg-[#272A34]"
+            className="ws-btn inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 text-[12px] font-medium text-[#F5F5F6] hover:border-[#434754] hover:bg-[#272A34]"
           >
-            <MessageSquarePlus className="h-3.5 w-3.5 text-[#E5484D]" aria-hidden="true" />
+            <MessageSquarePlus className="h-3.5 w-3.5 text-[#A5A8B1]" aria-hidden="true" />
             <span>New chat</span>
           </button>
 
@@ -446,7 +668,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
             type="button"
             onClick={() => { void handleExportChat(); }}
             disabled={!activeSessionId && sessions.length === 0}
-            className="ws-btn inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] font-medium text-[#F5F5F6] hover:border-[#434754] disabled:opacity-50"
+            className="ws-btn inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 text-[12px] font-medium text-[#F5F5F6] hover:border-[#434754] disabled:opacity-50"
           >
             <Download className="h-3.5 w-3.5 text-[#45B692]" aria-hidden="true" />
             <span>Export Chat</span>
@@ -454,7 +676,8 @@ export function AssistantScreen(props: AssistantScreenProps) {
 
           <button
             type="button"
-            onClick={() => setHistoryOpen((v) => !v)}
+            onClick={() => setHistoryToggle((prev) => !(prev ?? sessions.length > 0))}
+            aria-expanded={showHistory}
             className="ws-btn inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#30333C] bg-[#17191E] px-2.5 text-[12px] text-[#A5A8B1] hover:text-[#F5F5F6]"
           >
             <History className="h-3.5 w-3.5" aria-hidden="true" />
@@ -463,7 +686,35 @@ export function AssistantScreen(props: AssistantScreenProps) {
         </div>
       </div>
 
-      {errorMsg && <QCNotice tone="error" title="AI Research Assistant Notice" detail={errorMsg} />}
+      {errorInfo && (
+        <div
+          role="alert"
+          className="rounded-xl border border-[#F36C70]/50 bg-[#351B1E] px-4 py-3 text-[12px] text-[#F5F5F6]"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <p className="font-semibold text-[#F36C70]">Unable to respond</p>
+              <p className="text-[#F5F5F6]">{errorInfo.summary}</p>
+              {errorInfo.technicalDetail && (
+                <details className="pt-1 text-[11px] text-[#E6B8BA]">
+                  <summary className="cursor-pointer font-medium hover:underline">Technical details</summary>
+                  <pre className="mt-1.5 max-h-32 overflow-auto rounded border border-[#5D2A2F] bg-[#1E1012] p-2 font-mono-tech text-[10px] whitespace-pre-wrap">
+                    {errorInfo.technicalDetail}
+                  </pre>
+                </details>
+              )}
+            </div>
+            <button
+              type="button"
+              aria-label="Dismiss alert"
+              onClick={() => setErrorInfo(null)}
+              className="rounded p-1 text-[#E6B8BA] hover:bg-[#492226] hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {staleRevision && (
         <div
@@ -472,46 +723,80 @@ export function AssistantScreen(props: AssistantScreenProps) {
         >
           <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>
-            Stale analysis revision detected: loaded session was generated on revision{' '}
-            <code className="font-mono-tech">{staleRevision.slice(0, 10)}</code>, which differs from the active analysis. Start a new turn to refresh metrics.
+            Stale analysis revision detected: this conversation was recorded on revision{' '}
+            <code className="font-mono-tech">{staleRevision.slice(0, 10)}</code>, which differs from your active research data. Ask a follow-up question to refresh.
           </span>
         </div>
       )}
 
       <PanelCard
-        title="Research context"
+        title="Research data"
         subtitle={
-          contextSeed?.label
-            ? `Active scope: ${contextSeed.label} (${refCount} verified refs)`
-            : `Workspace summary (${refCount} verified refs)`
+          packet?.scope?.participant_id
+            ? `Participant ${packet.scope.participant_id} · ${availableQuickRefs.length} key metrics ready`
+            : contextSeed?.label
+              ? `${contextSeed.label} · ${availableQuickRefs.length} key metrics ready`
+              : `Workspace results · ${availableQuickRefs.length} key metrics ready`
         }
         rightSlot={
-          <button
-            type="button"
-            onClick={() => { void loadContextPacket(contextSeed); }}
-            disabled={loadingContext || !isTauriRuntime()}
-            className="ws-btn inline-flex min-h-8 items-center gap-1 rounded-md border border-[#E5484D]/50 bg-[#302024] px-2.5 text-[11px] font-semibold text-[#F36C70] hover:bg-[#42272D]"
-          >
-            <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{loadingContext ? 'Refreshing...' : 'Refresh analysis'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {(props.recordingsList?.length ?? 0) > 0 && (
+              <div className="flex items-center rounded-md border border-[#30333C] bg-[#111216] px-2 py-1 text-[11px] text-[#F5F5F6]">
+                <label htmlFor="ai-scope-select" className="sr-only">
+                  Active research data
+                </label>
+                <select
+                  id="ai-scope-select"
+                  aria-label="Active research data"
+                  value={selectedScopeValue}
+                  onChange={(e) => handleScopeSwitch(e.target.value)}
+                  className="max-w-52 bg-transparent text-[11px] font-medium text-[#F5F5F6] focus:outline-none"
+                >
+                  <option value="__workspace__" className="bg-[#17191E] text-[#F5F5F6]">
+                    Latest Workspace Results
+                  </option>
+                  {props.recordingsList?.map((r) => (
+                    <option key={r.recording_id} value={r.recording_id} className="bg-[#17191E] text-[#F5F5F6]">
+                      {r.participant_id} · {r.raw_rel_path.split(/[/\\]/).pop() || r.recording_id.slice(0, 8)}
+                    </option>
+                  ))}
+                  <option value="__batch__" className="bg-[#17191E] text-[#F5F5F6]">
+                    Batch QEEG Cohort
+                  </option>
+                </select>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => { void loadContextPacket(contextSeed); }}
+              disabled={loadingContext || !isTauriRuntime()}
+              className="ws-btn inline-flex min-h-8 items-center gap-1 rounded-md border border-[#30333C] bg-[#202229] px-2.5 text-[11px] font-medium text-[#F5F5F6] hover:border-[#434754] disabled:opacity-50"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-[#A5A8B1]" aria-hidden="true" />
+              <span>{loadingContext ? 'Refreshing...' : 'Refresh data'}</span>
+            </button>
+          </div>
         }
       >
         {packet && refList.length > 0 ? (
           <div className="space-y-2 text-[12px]">
             <div className="flex flex-wrap items-center gap-2 text-[11px]">
-              {packet.stage && (
+              {(isBatchContext || packet.stage) && (
                 <span
                   className={`rounded-full border px-2 py-0.5 font-semibold uppercase ${
-                    packet.stage === 'raw'
+                    packet.stage === 'raw' && !isBatchContext
                       ? 'border-[#E0AF5A]/50 bg-[#2E2618] text-[#E0AF5A]'
                       : 'border-[#45B692]/50 bg-[#182B26] text-[#45B692]'
                   }`}
                 >
-                  {packet.stage === 'raw' ? 'Raw Uncleaned' : packet.stage}
+                  {isBatchContext
+                    ? 'Batch Cohort'
+                    : packet.stage === 'raw'
+                      ? 'Raw Uncleaned'
+                      : packet.stage}
                 </span>
               )}
-              {packet.protocol && (
+              {packet.protocol && packet.protocol.sampling_hz > 0 && (
                 <span className="font-mono-tech text-[#A5A8B1]">
                   {packet.protocol.sampling_hz} Hz · {packet.protocol.reference}
                   {packet.protocol.window_seconds ? ` · ${packet.protocol.window_seconds[0]}–${packet.protocol.window_seconds[1]}s` : ''}
@@ -519,38 +804,42 @@ export function AssistantScreen(props: AssistantScreenProps) {
               )}
               <button
                 type="button"
-                onClick={() => setEvidenceTableOpen((v) => !v)}
+                onClick={() => setSupportingDataOpen((v) => !v)}
+                aria-expanded={supportingDataOpen}
                 className="ml-auto inline-flex items-center gap-1 text-[#A5A8B1] hover:text-[#F5F5F6]"
               >
-                <span>Evidence table ({refList.length})</span>
-                {evidenceTableOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                <span>Supporting data ({refList.length})</span>
+                {supportingDataOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
               </button>
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {refList.slice(0, 12).map((refItem) => (
-                <button
-                  key={refItem.id}
-                  type="button"
-                  onClick={() => navigateForEvidenceId(refItem.id)}
-                  className="inline-flex items-center gap-1 rounded border border-[#30333C] bg-[#111216] px-2 py-1 text-[11px] text-[#F5F5F6] hover:border-[#45B692]"
-                >
-                  <span className="font-mono-tech text-[#45B692]">{refItem.id}</span>
-                  <span className="tnum text-[#A5A8B1]">
-                    {refItem.value} {refItem.unit}
-                  </span>
-                </button>
-              ))}
-            </div>
-            {evidenceTableOpen && (
+            {availableQuickRefs.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {availableQuickRefs.slice(0, 8).map((refItem) => (
+                  <button
+                    key={refItem.id}
+                    type="button"
+                    title={`${formatMetricLabel(refItem)} (${refItem.id})`}
+                    onClick={() => navigateForEvidenceId(refItem.id)}
+                    className="inline-flex items-center gap-1.5 rounded border border-[#30333C] bg-[#111216] px-2.5 py-1 text-[11px] text-[#F5F5F6] hover:border-[#45B692]"
+                  >
+                    <span className="font-medium text-[#45B692]">{formatMetricLabel(refItem)}</span>
+                    <span className="tnum text-[#F5F5F6]">
+                      {refItem.value} {refItem.unit}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {supportingDataOpen && (
               <div className="max-h-48 overflow-auto rounded-lg border border-[#30333C] bg-[#111216] p-2">
                 <table className="w-full text-left text-[11px]">
-                  <thead className="text-[#8E939E]">
+                  <thead className="text-[#A5A8B1]">
                     <tr>
                       <th className="px-2 py-1">ID</th>
                       <th className="px-2 py-1">Metric</th>
                       <th className="px-2 py-1">Value</th>
                       <th className="px-2 py-1">Unit</th>
-                      <th className="px-2 py-1">Artifact</th>
+                      <th className="px-2 py-1">Source</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#30333C]/60 font-mono-tech">
@@ -562,37 +851,37 @@ export function AssistantScreen(props: AssistantScreenProps) {
                           </button>
                         </td>
                         <td className="px-2 py-1 text-[#F5F5F6]">{r.name ?? r.metric}</td>
-                        <td className="px-2 py-1 tnum text-[#F5F5F6]">{String(r.value ?? 'null')}</td>
+                        <td className="px-2 py-1 tnum text-[#F5F5F6]">{String(r.value ?? 'not available')}</td>
                         <td className="px-2 py-1 text-[#A5A8B1]">{r.unit}</td>
-                        <td className="px-2 py-1 text-[#8E939E]">{r.artifact_ref ?? r.source_artifact}</td>
+                        <td className="px-2 py-1 text-[#A5A8B1]">{r.artifact_ref ?? r.source_artifact}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
             )}
-            {packet.unavailable_sections.length > 0 && (
-              <p className="text-[11px] text-[#8E939E]">
-                Unavailable sections (never inferred): {packet.unavailable_sections.join(', ')}
+            {missingLabels.length > 0 && (
+              <p className="text-[11px] text-[#A5A8B1]">
+                Not yet available for this recording: {missingLabels.join(', ')}.
               </p>
             )}
           </div>
         ) : (
           <p className="text-[12px] text-[#A5A8B1]">
-            Select a recording to begin — run Signal Explorer, QEEG, Statistics & EDA, or Model Training, then click Refresh analysis.
+            Import or select a recording, run QEEG Brain Mapping, Signal Explorer, or Statistics &amp; EDA, then click Refresh data.
           </p>
         )}
       </PanelCard>
 
       {sourcesOpen && activeKb && (
         <PanelCard
-          title="Retrieved Scientific Knowledge Sources"
-          subtitle={`Engine: ${activeKb.retrieval_engine ?? 'sqlite_fts5_bm25'} · KB SHA-256: ${activeKb.kb_sha256.slice(0, 12)}`}
+          title="Scientific Literature & Evidence Bank"
+          subtitle={`${activeKb.cited_sources.length} cited source(s) · ${activeKb.cards.length} topic note(s)`}
         >
           <div className="space-y-2 text-[12px]">
             {activeKb.pending_review_present && (
               <div className="rounded-lg border border-[#E0AF5A]/50 bg-[#2E2618] px-3 py-2 text-[11px] text-[#E0AF5A]">
-                Seed Knowledge Bank cards carry <span className="font-semibold">Pending Domain Review</span> — use strictly for research context alongside verified numbers.
+                Knowledge notes carry <span className="font-semibold">Pending Domain Review</span> — review alongside measured EEG values before reporting results.
               </div>
             )}
             <div className="grid gap-2 md:grid-cols-2">
@@ -605,7 +894,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
                     <span className="font-mono-tech text-[10px] text-[#E0AF5A]">{card.review_status}</span>
                   </div>
                   <p className="text-[11px] text-[#A5A8B1]">{card.text_id}</p>
-                  <p className="text-[11px] text-[#8E939E]">Limitation: {card.limitations_id}</p>
+                  <p className="text-[11px] text-[#A5A8B1]">Limitation: {card.limitations_id}</p>
                 </div>
               ))}
             </div>
@@ -614,7 +903,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
                 {activeKb.cited_sources.map((src) => (
                   <li key={src.id} className="break-all">
                     <span className="font-mono-tech font-semibold text-[#45B692]">{src.id}</span> · {src.title} —{' '}
-                    <span className="font-mono-tech text-[#8E939E]">{src.url}</span>
+                    <span className="font-mono-tech text-[#A5A8B1]">{src.url}</span>
                   </li>
                 ))}
               </ul>
@@ -630,7 +919,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
             <span>Opt-In Cloud Transmission Disclosure</span>
           </div>
           <p className="text-[11px] text-[#A5A8B1]">
-            Only the de-identified EvidencePacket JSON (local file paths and usernames redacted) and your prompt will be sent to Ollama Cloud using your DPAPI-encrypted key.
+            Only de-identified summary metrics (local file paths and participant identifiers redacted) and your prompt will be sent to Ollama Cloud.
           </p>
           <label className="flex items-center gap-2 text-[12px] font-medium">
             <input
@@ -639,17 +928,17 @@ export function AssistantScreen(props: AssistantScreenProps) {
               onChange={(e) => setCloudConsent(e.target.checked)}
               className="h-4 w-4 accent-[#E5484D]"
             />
-            <span>I consent to send this de-identified EvidencePacket to external Ollama Cloud</span>
+            <span>I consent to send this de-identified research summary to external Ollama Cloud</span>
           </label>
         </div>
       )}
 
-      <div className={`grid flex-1 gap-4 ${historyOpen ? 'lg:grid-cols-12' : 'grid-cols-1'}`}>
-        {historyOpen && (
+      <div className={`grid flex-1 gap-4 ${showHistory ? 'lg:grid-cols-12' : 'grid-cols-1'}`}>
+        {showHistory && (
           <aside className="rounded-xl border border-[#30333C] bg-[#111216] p-3 lg:col-span-4 space-y-2">
             <p className="text-[11px] font-semibold tracking-wider text-[#A5A8B1] uppercase">Saved Sessions</p>
             {sessions.length === 0 ? (
-              <p className="text-[11px] text-[#8E939E]">No persisted sessions yet.</p>
+              <p className="text-[11px] text-[#A5A8B1]">No saved conversations yet.</p>
             ) : (
               <ul className="space-y-1.5 max-h-80 overflow-y-auto">
                 {sessions.map((s) => (
@@ -660,7 +949,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
                       className="min-w-0 flex-1 text-left"
                     >
                       <p className="truncate text-[12px] font-medium text-[#F5F5F6]">{s.title}</p>
-                      <p className="truncate text-[10px] text-[#8E939E]">
+                      <p className="truncate text-[10px] text-[#A5A8B1]">
                         {s.model_name} · {s.execution_mode}
                       </p>
                     </button>
@@ -668,7 +957,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
                       type="button"
                       aria-label={`Delete session ${s.title}`}
                       onClick={() => { void handleDeleteSession(s.id); }}
-                      className="ws-btn rounded p-1.5 text-[#8E939E] hover:bg-[#351B1E] hover:text-[#F36C70]"
+                      className="ws-btn rounded p-1.5 text-[#A5A8B1] hover:bg-[#351B1E] hover:text-[#F36C70]"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -679,18 +968,18 @@ export function AssistantScreen(props: AssistantScreenProps) {
           </aside>
         )}
 
-        <div className={`flex flex-col rounded-xl border border-[#30333C] bg-[#17191E]/60 p-4 ${historyOpen ? 'lg:col-span-8' : ''}`}>
+        <div className={`flex flex-col rounded-xl border border-[#30333C] bg-[#17191E]/60 p-4 ${showHistory ? 'lg:col-span-8' : ''}`}>
           {turns.length === 0 && !streamingText ? (
             <div className="flex flex-1 flex-col items-center justify-center py-6">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#30333C] bg-[#202229] text-[#E5484D]">
                 <Bot className="h-5 w-5" aria-hidden="true" />
               </div>
               <h2 className="mt-3 text-[16px] font-semibold text-[#F5F5F6]">Explore your EEG results</h2>
-              <p className="mt-1 text-center text-[12px] text-[#A5A8B1]">
-                Answers are grounded strictly in verified EV-* references with post-generation numeric validation.
+              <p className="mt-1 max-w-md text-center text-[12px] text-[#A5A8B1]">
+                Responses stay grounded in your measured workspace values and cited EEG literature, with transparent limitations.
               </p>
               <div className="mt-4 grid w-full max-w-xl gap-2">
-                {QUICK_STARTERS.map((starter) => (
+                {starters.map((starter) => (
                   <button
                     key={starter.label}
                     type="button"
@@ -698,89 +987,108 @@ export function AssistantScreen(props: AssistantScreenProps) {
                     className="ws-btn flex min-h-10 items-center justify-between rounded-lg border border-[#30333C] bg-[#111216] px-4 py-2 text-left text-[12px] font-medium text-[#F5F5F6] hover:border-[#E5484D]/60 hover:bg-[#202229]"
                   >
                     <span>{starter.label}</span>
-                    <ArrowUpRight className="h-3.5 w-3.5 text-[#8E939E]" aria-hidden="true" />
+                    <ArrowUpRight className="h-3.5 w-3.5 text-[#A5A8B1]" aria-hidden="true" />
                   </button>
                 ))}
               </div>
             </div>
           ) : (
             <div className="flex-1 space-y-3 overflow-y-auto max-h-96 pr-1">
-              {turns.map((turn) => (
-                <div
-                  key={turn.id}
-                  className={`rounded-xl border p-3 text-[12px] ${
-                    turn.role === 'user'
-                      ? 'ml-auto max-w-[85%] border-[#434754] bg-[#202229] text-[#F5F5F6]'
-                      : turn.status === 'validation_failed' || turn.status === 'error'
-                        ? 'border-[#F36C70]/50 bg-[#351B1E] text-[#F5F5F6]'
-                        : 'border-[#30333C] bg-[#111216] text-[#F5F5F6]'
-                  }`}
-                >
-                  <p className="whitespace-pre-wrap leading-relaxed">{turn.content}</p>
-                  {turn.fallbackUsed && (
-                    <p className="mt-1.5 text-[11px] text-[#E0AF5A]">
-                      Deterministic evidence-only summary active (local Ollama unavailable or unverified output replaced cleanly).
-                    </p>
-                  )}
-                  {turn.citedIds && turn.citedIds.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {turn.citedIds.map((cid) => (
+              {turns.map((turn) => {
+                const detailsOpen = Boolean(openDetailsByTurn[turn.id]);
+                const turnSources =
+                  turn.retrievedKb?.cited_sources.filter((src) => (turn.citedSourceIds ?? []).includes(src.id)) ?? [];
+                return (
+                  <div
+                    key={turn.id}
+                    className={`rounded-xl border p-3.5 text-[12px] ${
+                      turn.role === 'user'
+                        ? 'ml-auto max-w-[85%] border-[#434754] bg-[#202229] text-[#F5F5F6]'
+                        : turn.status === 'validation_failed' || turn.status === 'error'
+                          ? 'border-[#F36C70]/50 bg-[#351B1E] text-[#F5F5F6]'
+                          : 'border-[#30333C] bg-[#111216] text-[#F5F5F6]'
+                    }`}
+                  >
+                    <p className="whitespace-pre-wrap leading-relaxed">{turn.content}</p>
+                    {turn.technicalDetail && (
+                      <details className="mt-2 text-[11px] text-[#E6B8BA]">
+                        <summary className="cursor-pointer font-medium hover:underline">Technical details</summary>
+                        <pre className="mt-1 max-h-32 overflow-auto rounded border border-[#5D2A2F] bg-[#1E1012] p-2 font-mono-tech text-[10px] whitespace-pre-wrap">
+                          {turn.technicalDetail}
+                        </pre>
+                      </details>
+                    )}
+                    {turn.fallbackUsed && (
+                      <p className="mt-2 text-[11px] text-[#E0AF5A]">
+                        Prepared directly from verified EEG measurements (local AI model unavailable or unverified text replaced).
+                      </p>
+                    )}
+                    {((turn.citedIds && turn.citedIds.length > 0) || (turn.citedSourceIds && turn.citedSourceIds.length > 0)) && (
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                        {turn.citedIds?.map((cid) => (
+                          <button
+                            key={cid}
+                            type="button"
+                            onClick={() => navigateForEvidenceId(cid)}
+                            className="font-mono-tech rounded border border-[#45B692]/40 bg-[#182B26] px-1.5 py-0.5 text-[10px] text-[#45B692] hover:border-[#45B692]"
+                          >
+                            {cid}
+                          </button>
+                        ))}
+                        {(turn.citedSourceIds ?? []).map((sid) => {
+                          const match = turnSources.find((s) => s.id === sid);
+                          return (
+                            <button
+                              key={sid}
+                              type="button"
+                              title={match ? `${match.title} — ${match.url}` : `Open reference ${sid}`}
+                              onClick={() => setSourcesOpen(true)}
+                              className="font-mono-tech rounded border border-[#E0AF5A]/40 bg-[#2E2618] px-1.5 py-0.5 text-[10px] text-[#E0AF5A] hover:border-[#E0AF5A]"
+                            >
+                              {match ? `${sid}: ${match.title.slice(0, 32)}` : sid}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {turn.role === 'assistant' && turn.status !== 'error' && packet && (
+                      <div className="mt-2">
                         <button
-                          key={cid}
                           type="button"
-                          onClick={() => navigateForEvidenceId(cid)}
-                          className="font-mono-tech rounded border border-[#45B692]/40 bg-[#182B26] px-1.5 py-0.5 text-[10px] text-[#45B692] hover:border-[#45B692]"
+                          onClick={() =>
+                            setOpenDetailsByTurn((prev) => ({ ...prev, [turn.id]: !prev[turn.id] }))
+                          }
+                          aria-expanded={detailsOpen}
+                          className="inline-flex items-center gap-1 text-[10px] text-[#A5A8B1] hover:text-[#F5F5F6]"
                         >
-                          {cid}
+                          <span>Analysis details</span>
+                          {detailsOpen ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
                         </button>
-                      ))}
-                      {(turn.citedSourceIds ?? []).map((sid) => (
-                        <button
-                          key={sid}
-                          type="button"
-                          onClick={() => setSourcesOpen(true)}
-                          className="font-mono-tech rounded border border-[#E0AF5A]/40 bg-[#2E2618] px-1.5 py-0.5 text-[10px] text-[#E0AF5A]"
-                        >
-                          {sid}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {turn.role === 'assistant' && packet && (
-                    <div className="mt-2">
+                        {detailsOpen && (
+                          <div className="mt-1 rounded border border-[#30333C] bg-[#17191E] p-2 font-mono-tech text-[10px] text-[#A5A8B1] break-all space-y-0.5">
+                            <div>snapshot_sha256: {packet.snapshot_sha256 ?? packet.evidence_packet_sha256}</div>
+                            {turn.modelDigest && <div>model_digest: {turn.modelDigest}</div>}
+                            {turn.retrievedKb?.kb_sha256 && <div>kb_sha256: {turn.retrievedKb.kb_sha256}</div>}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {turn.repairRetried && turn.status === 'completed' && (
+                      <p className="mt-1 text-[10px] text-[#45B692]">Numeric citation check passed after automatic repair.</p>
+                    )}
+                    {turn.retryPrompt && (turn.status === 'validation_failed' || turn.status === 'error' || turn.status === 'canceled') && (
                       <button
                         type="button"
-                        onClick={() => setMethodOpen((v) => !v)}
-                        aria-expanded={methodOpen}
-                        className="inline-flex items-center gap-1 text-[10px] text-[#8E939E] hover:text-[#F5F5F6]"
+                        onClick={() => { void submitPrompt(turn.retryPrompt!); }}
+                        className="ws-btn mt-2 inline-flex items-center gap-1 rounded border border-[#434754] bg-[#202229] px-2.5 py-1 text-[11px] font-medium text-[#F5F5F6] hover:border-[#606578]"
                       >
-                        <span>Method &amp; provenance details</span>
-                        {methodOpen ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                        <RefreshCw className="h-3 w-3" aria-hidden="true" />
+                        <span>Retry</span>
                       </button>
-                      {methodOpen && (
-                        <div className="mt-1 rounded border border-[#30333C] bg-[#17191E] p-2 font-mono-tech text-[10px] text-[#A5A8B1] break-all space-y-0.5">
-                          <div>snapshot_sha256: {packet.snapshot_sha256 ?? packet.evidence_packet_sha256}</div>
-                          {turn.modelDigest && <div>model_digest: {turn.modelDigest}</div>}
-                          {turn.retrievedKb?.kb_sha256 && <div>kb_sha256: {turn.retrievedKb.kb_sha256}</div>}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  {turn.repairRetried && turn.status === 'completed' && (
-                    <p className="mt-1 text-[10px] text-[#45B692]">Verified after 1 automatic citation/numeric repair pass.</p>
-                  )}
-                  {turn.retryPrompt && (turn.status === 'validation_failed' || turn.status === 'error' || turn.status === 'canceled') && (
-                    <button
-                      type="button"
-                      onClick={() => { void submitPrompt(turn.retryPrompt!); }}
-                      className="ws-btn mt-2 inline-flex items-center gap-1 rounded border border-[#434754] bg-[#202229] px-2 py-1 text-[11px] text-[#F5F5F6]"
-                    >
-                      <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                      <span>Retry</span>
-                    </button>
-                  )}
-                </div>
-              ))}
+                    )}
+                  </div>
+                );
+              })}
               {sending && !streamingText && (
                 <div role="status" className="rounded-xl border border-[#30333C] bg-[#111216] p-3 text-[12px] text-[#A5A8B1]">
                   Checking recording, finding relevant references, and preparing explanation...
@@ -816,12 +1124,18 @@ export function AssistantScreen(props: AssistantScreenProps) {
               rows={2}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                  e.preventDefault();
+                  void submitPrompt(draft);
+                }
+              }}
               placeholder="Ask about your research..."
-              className="w-full resize-none bg-transparent px-2 py-1 text-[13px] text-[#F5F5F6] placeholder-[#8E939E] focus:outline-none"
+              className="w-full resize-none bg-transparent px-2 py-1 text-[13px] text-[#F5F5F6] placeholder-[#A5A8B1] focus:outline-none"
             />
             <div className="mt-1.5 flex items-center justify-between gap-2">
-              <span className="text-[11px] text-[#8E939E]">
-                {activeMode === 'cloud' ? 'Cloud mode · Redacted EvidencePacket only' : 'Offline localhost · Zero external calls'}
+              <span className="text-[11px] text-[#A5A8B1]">
+                {activeMode === 'cloud' ? 'Cloud mode · Redacted research summary only' : 'Runs locally on this device'}
               </span>
               <div className="flex items-center gap-2">
                 {sending && (
@@ -839,7 +1153,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
                   type="submit"
                   aria-label="Send message"
                   disabled={!draft.trim() || sending}
-                  className="ws-btn inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#C63338] text-white hover:bg-[#D63E43] disabled:cursor-not-allowed disabled:bg-[#272124] disabled:text-[#8E939E]"
+                  className="ws-btn inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#C63338] text-white hover:bg-[#D63E43] disabled:cursor-not-allowed disabled:bg-[#272124] disabled:text-[#A5A8B1]"
                 >
                   <Send className="h-4 w-4" aria-hidden="true" />
                 </button>

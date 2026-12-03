@@ -461,12 +461,12 @@ test.describe('Sprint 09 Browser UI/UX Regression (Mocked Tauri IPC)', () => {
     await page.getByRole('button', { name: /Send message/i }).click();
     await expect(page.getByText(/Alpha power is 14\.5/i)).toBeVisible();
 
-    const evBtn = page.getByRole('button', { name: /Evidence table/i });
+    const evBtn = page.getByRole('button', { name: /Supporting data/i });
     await evBtn.click();
     await expect(page.getByRole('table').getByRole('button', { name: 'EV-QEEG-ALPHA-ABS', exact: true })).toBeVisible();
     await expect(page.getByRole('table').getByRole('button', { name: 'EV-PSD-GAMMA', exact: true })).toBeVisible();
 
-    const srcBtn = page.getByRole('button', { name: /Sources/i });
+    const srcBtn = page.getByRole('button', { name: /References \(/i });
     await srcBtn.click();
     await expect(page.getByText(/Pending Domain Review/i).first()).toBeVisible();
     await expect(page.getByText(/KB-004/i).first()).toBeVisible();
