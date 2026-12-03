@@ -17,16 +17,21 @@ jobs:
     name: Build, Verify & Publish Windows Release
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@v4
         with:
           node-version: "24"
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
-      - name: Verify tag & hygiene
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: python/eeg_worker/uv.lock
+
+      - name: Verify tag & git hygiene
         shell: bash
         run: |
           set -euo pipefail
@@ -34,55 +39,56 @@ jobs:
           version=$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")
           test "$GITHUB_REF_NAME" = "v$version"
           sh scripts/check-git-hygiene.sh --history
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-      - uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
-        with:
-          enable-cache: true
-          cache-dependency-glob: python/eeg_worker/uv.lock
-      - name: Build & package
-        shell: powershell
-        run: |
-          npm --prefix apps/desktop ci
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          uv sync --project python/eeg_worker --python 3.12 --managed-python --locked
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          powershell -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1 -BundlePython
-      - name: Smoke check & publish
-        shell: bash
+
+      - run: npm --prefix apps/desktop ci
+      - run: uv sync --project python/eeg_worker --python 3.12 --managed-python --locked
+      - run: .\scripts\package-windows.ps1 -BundlePython
+
+      - name: Verify artifacts & publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          setup="EEG-Research-Workstation-${GITHUB_REF_NAME}-win64-setup.exe"
-          portable="EEG-Research-Workstation-${GITHUB_REF_NAME}-win64-offline-portable.zip"
-          tmp=$(cygpath -u "$RUNNER_TEMP")
-          smoke="$tmp/smoke"
-          nsis_smoke="$tmp/nsis-install"
-          dist="$tmp/dist"
-          rm -rf "$smoke" "$nsis_smoke" "$dist" && mkdir -p "$smoke" "$dist"
-          win_tar="$(cygpath -u "${SYSTEMROOT:-C:/Windows}")/System32/tar.exe"
-          smoke_win="$(cygpath -w "$smoke")"
-          nsis_win="$(cygpath -w "$nsis_smoke")"
-          "$win_tar" -xf "target/release/bundle/portable/$portable" -C "$smoke_win"
-          powershell -NoProfile -ExecutionPolicy Bypass -File "$smoke_win\\run-workstation.ps1" -Offline -DryRun
-          powershell -NoProfile -Command "Start-Process -Wait -FilePath 'target/release/bundle/nsis/$setup' -ArgumentList \"/S /D=$nsis_win\""
-          test -f "$nsis_smoke/eeg-research-workstation.exe"
-          test -f "$nsis_smoke/resources/python/runtime/python.exe"
-          MSYS_NO_PATHCONV=1 PATH="/c/Windows/System32:/c/Windows" PYTHONPATH="$nsis_win\\resources\\python" PYTHONNOUSERSITE=1 \
-            "$nsis_smoke/resources/python/runtime/python.exe" -u -m eeg_worker health --fast
-          cp "target/release/bundle/nsis/$setup" "target/release/bundle/portable/$portable" target/release/bundle/SHA256SUMS.txt "$dist/"
-          cd "$dist"
-          sed -i 's/\r$//' SHA256SUMS.txt
-          sha256sum --check SHA256SUMS.txt
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$setup" "$portable" SHA256SUMS.txt \
-              --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit "$GITHUB_REF_NAME" \
-              --repo "$GITHUB_REPOSITORY" --latest \
-              --title "EEG Research Workstation $GITHUB_REF_NAME"
-          else
-            gh release create "$GITHUB_REF_NAME" "$setup" "$portable" SHA256SUMS.txt \
-              --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
-              --title "EEG Research Workstation $GITHUB_REF_NAME" \
-              --generate-notes
-          fi
+          $tag = $env:GITHUB_REF_NAME
+          $bundle = "target\release\bundle"
+          $setup = "$bundle\nsis\EEG-Research-Workstation-$tag-win64-setup.exe"
+          $portable = "$bundle\portable\EEG-Research-Workstation-$tag-win64-offline-portable.zip"
+          $sums = "$bundle\SHA256SUMS.txt"
+
+          $smoke = Join-Path $env:RUNNER_TEMP "smoke"
+          $nsisOut = Join-Path $env:RUNNER_TEMP "nsis-install"
+          Remove-Item $smoke, $nsisOut -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $smoke | Out-Null
+
+          & "$env:SystemRoot\System32\tar.exe" -xf $portable -C $smoke
+          if ($LASTEXITCODE -ne 0) { throw "Failed to extract portable ZIP" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$smoke\run-workstation.ps1" -Offline -DryRun
+          if ($LASTEXITCODE -ne 0) { throw "Portable dry-run failed" }
+
+          Start-Process -Wait -FilePath $setup -ArgumentList "/S /D=$nsisOut"
+          if (-not (Test-Path "$nsisOut\eeg-research-workstation.exe")) { throw "Missing installed executable" }
+          $env:PYTHONPATH = "$nsisOut\resources\python"
+          $env:PYTHONNOUSERSITE = "1"
+          & "$nsisOut\resources\python\runtime\python.exe" -u -m eeg_worker health --fast
+          if ($LASTEXITCODE -ne 0) { throw "Bundled python health check failed" }
+
+          foreach ($line in Get-Content $sums) {
+            $expected, $name = $line -split '\s+', 2
+            $match = @($setup, $portable) | Where-Object { (Split-Path -Leaf $_) -eq $name } | Select-Object -First 1
+            if (-not $match) { throw "Missing artifact for $name" }
+            $actual = (Get-FileHash $match -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $expected) { throw "SHA-256 mismatch for $name" }
+          }
+
+          $ErrorActionPreference = 'Continue'
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = 'Stop'
+
+          if ($exists) {
+            gh release upload $tag $setup $portable $sums --repo $env:GITHUB_REPOSITORY --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
+            gh release edit $tag --repo $env:GITHUB_REPOSITORY --latest --title "EEG Research Workstation $tag"
+          } else {
+            gh release create $tag $setup $portable $sums --repo $env:GITHUB_REPOSITORY --verify-tag --latest --title "EEG Research Workstation $tag" --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { throw "gh release publish failed" }
