@@ -120,6 +120,15 @@ def _extract_qeeg_refs(qeeg: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _extract_stats_refs(stats: dict[str, Any]) -> list[dict[str, Any]]:
+    has_numeric_stat = any(
+        (_is_finite_num(stats.get(k)) and (k != "effective_n" or float(stats[k]) > 0))
+        for k in ("effective_n", "statistic", "p_raw", "p_adjusted", "ci_low", "ci_high")
+    )
+    eff = stats.get("effect_size")
+    has_effect = isinstance(eff, dict) and _is_finite_num(eff.get("value"))
+    if not has_numeric_stat and not has_effect and not stats.get("pairs"):
+        return []
+
     refs: list[dict[str, Any]] = []
     if stats.get("method"):
         refs.append(
@@ -152,18 +161,19 @@ def _extract_stats_refs(stats: dict[str, Any]) -> list[dict[str, Any]]:
         ("ci_high", "EV-STAT-CI-HIGH", "ci"),
     ):
         val = stats.get(key)
+        if not _is_finite_num(val):
+            continue
         refs.append(
             {
                 "id": ev_id,
                 "section": "statistics",
                 "metric": key,
-                "value": round(float(val), 5) if _is_finite_num(val) else "unavailable",
+                "value": round(float(val), 5),
                 "unit": unit,
                 "source_artifact": "statistics_run",
             }
         )
-    eff = stats.get("effect_size")
-    if isinstance(eff, dict) and _is_finite_num(eff.get("value")):
+    if has_effect:
         refs.append(
             {
                 "id": "EV-STAT-EFFECT",
@@ -373,11 +383,20 @@ def check_revision_freshness(saved_revision: str, current_packet: dict[str, Any]
     return {"stale": bool(saved and curr and saved != curr), "saved_revision": saved, "current_revision": curr}
 
 
-def _assert_safe_file_path(path: Path) -> Path:
+def _normalize_local_path(path: Path) -> Path:
+    """Strip Windows local verbatim drive prefix (`\\\\?\\D:\\...`) while strictly rejecting network UNCs and traversal."""
     raw_str = str(path)
-    if raw_str.startswith("\\\\") or ".." in path.parts:
-        raise ValueError(f"Unsafe or network UNC path rejected: '{raw_str}'.")
-    resolved = path.resolve()
+    if re.match(r"^\\\\\?\\[A-Za-z]:[/\\]", raw_str):
+        raw_str = raw_str[4:]
+        path = Path(raw_str)
+    if raw_str.startswith(("\\\\", "//")) or ".." in path.parts:
+        raise ValueError(f"Unsafe or network UNC path rejected: '{path}'.")
+    return path
+
+
+def _assert_safe_file_path(path: Path) -> Path:
+    normalized = _normalize_local_path(path)
+    resolved = normalized.resolve()
     if not resolved.is_file():
         raise FileNotFoundError(f"Recording artifact not found: '{resolved}'.")
     return resolved
@@ -467,6 +486,217 @@ def _make_feature(
     }
 
 
+def _assert_safe_dir_path(path: Path, must_exist: bool = True) -> Path:
+    normalized = _normalize_local_path(path)
+    resolved = normalized.resolve()
+    if must_exist and not resolved.is_dir():
+        raise FileNotFoundError(f"Directory not found: '{resolved}'.")
+    return resolved
+
+
+def _summarize_qeeg_item(item_dir: Path) -> dict[str, Any] | None:
+    manifest_file = item_dir / "figure_manifest.json"
+    if not manifest_file.is_file():
+        return None
+    try:
+        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    first_input = (manifest.get("inputs") or [{}])[0]
+    ident = first_input.get("identity") or {}
+    proc = first_input.get("processing") or {}
+    mont = first_input.get("montage") or {}
+    mapping = mont.get("mapping") or {}
+    band_elig = manifest.get("band_eligibility") or first_input.get("band_eligibility") or {}
+
+    band_uv2: dict[str, float] = {}
+    band_rel: dict[str, float] = {}
+    unavailable: list[dict[str, str]] = []
+    for b_name, info in (band_elig.items() if isinstance(band_elig, dict) else ()):
+        if isinstance(info, dict) and info.get("eligible") is False:
+            unavailable.append({"band": str(b_name).lower(), "reason": str(info.get("code") or "OUTSIDE_EFFECTIVE_PASSBAND")})
+
+    csv_file = item_dir / "band_power.csv"
+    pq_file = item_dir / "band_power.parquet"
+    df = None
+    if csv_file.is_file() or pq_file.is_file():
+        import pandas as pd
+
+        try:
+            df = pd.read_csv(csv_file) if csv_file.is_file() else pd.read_parquet(pq_file)
+        except Exception:
+            df = None
+
+    if df is not None and not df.empty and "band" in df.columns:
+        unavail_names = {u["band"] for u in unavailable}
+        for band in ("delta", "theta", "alpha", "beta", "gamma"):
+            sub = df[df["band"].astype(str).str.lower() == band]
+            if sub.empty:
+                continue
+            if band in unavail_names:
+                continue
+            if "absolute_uv2" in sub.columns:
+                vals = sub["absolute_uv2"].dropna()
+                if not vals.empty:
+                    band_uv2[band] = round(float(vals.mean()), 4)
+            if "relative_percent" in sub.columns:
+                rvals = sub["relative_percent"].dropna()
+                if not rvals.empty:
+                    band_rel[band] = round(float(rvals.mean()), 3)
+
+    passband = proc.get("effective_passband_hz")
+    return {
+        "recording_id": str(ident.get("recording_id") or ""),
+        "participant_id": str(ident.get("participant_id") or ""),
+        "session_id": str(ident.get("session_id") or ""),
+        "status": str(manifest.get("status") or "UNKNOWN"),
+        "montage": str(mont.get("source") or "standard_1020") if mapping else None,
+        "reference": str(proc.get("reference_applied") or "as_recorded"),
+        "passband_hz": [float(passband[0]), float(passband[1])] if isinstance(passband, list) and len(passband) == 2 else None,
+        "channels": [str(k) for k in mapping] if isinstance(mapping, dict) and mapping else [],
+        "n_channels_mapped": len(mapping) if isinstance(mapping, dict) else 0,
+        "band_summary_uv2": band_uv2,
+        "band_summary_rel_pct": band_rel,
+        "unavailable_bands": unavailable,
+    }
+
+
+def _resolve_qeeg_run_artifacts(
+    qeeg_dir: Path,
+    *,
+    recording_id: str = "",
+    batch_mode: bool = False,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, list[str]]:
+    import statistics
+
+    safe_dir = _assert_safe_dir_path(qeeg_dir)
+    outcome_file = safe_dir / "outcome.json"
+    outcome_items: list[dict[str, Any]] = []
+    if outcome_file.is_file():
+        try:
+            outcome_items = list(json.loads(outcome_file.read_text(encoding="utf-8")).get("items") or [])
+        except Exception:
+            outcome_items = []
+
+    item_dirs = sorted(
+        (p for p in safe_dir.iterdir() if p.is_dir() and p.name.startswith("item-")),
+        key=lambda p: p.name,
+    )
+    parsed_items = [row for row in (_summarize_qeeg_item(p) for p in item_dirs) if row is not None]
+    if not batch_mode:
+        if recording_id:
+            for item in parsed_items:
+                if item["recording_id"] == recording_id:
+                    return item, None, []
+        mapped = [it for it in parsed_items if it["status"] == "MAPPED"] or parsed_items
+        return (mapped[0] if mapped else None), None, []
+
+    # Multi-participant Batch QEEG cohort aggregation (isolate incompatible passband/reference runs cleanly)
+    extra_limits: list[str] = []
+    mapped_items = [it for it in parsed_items if it["status"] == "MAPPED" and it["band_summary_uv2"]]
+    failed_items = [row for row in outcome_items if row.get("status") != "MAPPED"]
+    if not mapped_items:
+        return None, {
+            "run_dir": str(safe_dir.name),
+            "pooled_count": 0,
+            "excluded_count": len(failed_items),
+            "incompatible_items": [],
+            "failed_items": [str(r.get("label") or r.get("item")) for r in failed_items],
+            "band_stats": {},
+        }, ["No MAPPED items available in Batch QEEG output."]
+
+    # Pick dominant protocol (passband_hz, reference) and avoid silently pooling mismatched configs
+    def _proto_sig(it: dict[str, Any]) -> tuple[str, str]:
+        pb = it.get("passband_hz")
+        pb_key = f"{pb[0]}-{pb[1]}" if pb else "unknown"
+        return (pb_key, str(it.get("reference") or "unknown"))
+
+    sig_counts: dict[tuple[str, str], int] = {}
+    for it in mapped_items:
+        sig = _proto_sig(it)
+        sig_counts[sig] = sig_counts.get(sig, 0) + 1
+    anchor_sig = max(sig_counts, key=lambda s: sig_counts[s])
+
+    pooled: list[dict[str, Any]] = []
+    incompatible: list[str] = []
+    for it in mapped_items:
+        if _proto_sig(it) == anchor_sig:
+            pooled.append(it)
+        else:
+            incompatible.append(f"{it['participant_id'] or it['recording_id']} ({_proto_sig(it)[0]} Hz)")
+
+    if incompatible:
+        extra_limits.append(
+            f"Excluded {len(incompatible)} recording(s) with incompatible passband/reference ({', '.join(incompatible[:5])}) from cohort pooling."
+        )
+    if failed_items:
+        extra_limits.append(
+            f"{len(failed_items)} batch item(s) failed/skipped and excluded from averages."
+        )
+
+    band_stats: dict[str, dict[str, Any]] = {}
+    for band in ("delta", "theta", "alpha", "beta", "gamma"):
+        vals = [float(it["band_summary_uv2"][band]) for it in pooled if band in it["band_summary_uv2"]]
+        if vals:
+            band_stats[band] = {
+                "n": len(vals),
+                "mean_uv2": round(statistics.mean(vals), 4),
+                "sd_uv2": round(statistics.stdev(vals), 4) if len(vals) >= 2 else 0.0,
+                "median_uv2": round(statistics.median(vals), 4),
+            }
+
+    batch_summary = {
+        "run_dir": str(safe_dir.name),
+        "anchor_passband": anchor_sig[0],
+        "anchor_reference": anchor_sig[1],
+        "pooled_count": len(pooled),
+        "excluded_count": len(incompatible) + len(failed_items),
+        "incompatible_items": incompatible,
+        "failed_items": [str(r.get("label") or r.get("item")) for r in failed_items],
+        "band_stats": band_stats,
+        "participants": [
+            {
+                "participant_id": it["participant_id"],
+                "session_id": it["session_id"],
+                "band_summary_uv2": it["band_summary_uv2"],
+            }
+            for it in pooled[:24]
+        ],
+    }
+    anchor_qeeg = pooled[0] if pooled else mapped_items[0]
+    return anchor_qeeg, batch_summary, extra_limits
+
+
+def _summarize_features_parquet(parquet_path: Path) -> dict[str, Any] | None:
+    safe_pq = _assert_safe_file_path(parquet_path)
+    import pandas as pd
+
+    df = pd.read_parquet(safe_pq)
+    if df.empty:
+        return None
+    skip_cols = {"recording_id", "participant_id", "session_id", "epoch_index", "condition", "label"}
+    summary_rows: list[dict[str, Any]] = []
+    for col in df.columns:
+        if col in skip_cols:
+            continue
+        if not pd.api.types.is_numeric_dtype(df[col]):
+            continue
+        series = df[col].dropna()
+        if series.empty:
+            continue
+        summary_rows.append(
+            {
+                "column": str(col),
+                "metric": str(col),
+                "median": float(series.median()),
+                "unit": "uV^2" if "uv2" in col.lower() else ("%" if "rel" in col.lower() else "uV" if "rms" in col.lower() else ""),
+            }
+        )
+        if len(summary_rows) >= 8:
+            break
+    return {"n_rows": int(len(df)), "summary_rows": summary_rows}
+
+
 def resolve_evidence_snapshot(
     *,
     workspace_root: Path,
@@ -479,9 +709,12 @@ def resolve_evidence_snapshot(
     window_seconds: tuple[float, float] | list[float] | None = None,
     parent_processing_ids: list[str] | None = None,
     qeeg_summary: dict[str, Any] | None = None,
+    qeeg_run_dir: str | Path | None = None,
+    batch_mode: bool = False,
     statistics_bundle: dict[str, Any] | None = None,
     eda_summary: dict[str, Any] | None = None,
     feature_summary: dict[str, Any] | None = None,
+    features_parquet_path: str | Path | None = None,
     ml_metrics: dict[str, Any] | None = None,
     untrusted_notes: list[str] | None = None,
 ) -> dict[str, Any]:
@@ -505,7 +738,7 @@ def resolve_evidence_snapshot(
     if stage not in {"raw", "cleaned", "preprocessed"}:
         raise ValueError(f"Unsupported evidence snapshot stage '{stage}'.")
 
-    ws_root = Path(workspace_root).resolve()
+    ws_root = _assert_safe_dir_path(Path(workspace_root), must_exist=False)
     ev_dir = ws_root / "data" / "evidence"
     ev_dir.mkdir(parents=True, exist_ok=True)
 
@@ -614,24 +847,71 @@ def resolve_evidence_snapshot(
         if _is_finite_num(total_pow):
             features.append(_make_feature("EV-PSD-TOTAL", "total_power_uv2", float(total_pow), "uV^2", art_name, method_tag, section="psd"))
 
+    batch_summary: dict[str, Any] | None = None
+    if qeeg_run_dir is not None:
+        resolved_qeeg, resolved_batch, batch_limits = _resolve_qeeg_run_artifacts(
+            Path(qeeg_run_dir), recording_id=recording_id, batch_mode=batch_mode
+        )
+        limitations.extend(batch_limits)
+        if batch_mode and resolved_batch is not None:
+            batch_summary = resolved_batch
+            m_tag = {"engine": "batch_qeeg", "run": resolved_batch["run_dir"], "version": PIPELINE_VERSION}
+            features.append(
+                _make_feature("EV-BATCH-POOLED-N", "batch_pooled_participants", resolved_batch["pooled_count"], "participants", "outcome.json", m_tag, section="batch")
+            )
+            features.append(
+                _make_feature("EV-BATCH-EXCLUDED-N", "batch_excluded_items", resolved_batch["excluded_count"], "recordings", "outcome.json", m_tag, section="batch")
+            )
+            for b_name, st_row in (resolved_batch.get("band_stats") or {}).items():
+                features.append(
+                    _make_feature(
+                        f"EV-BATCH-{b_name.upper()}-MEAN",
+                        f"batch_{b_name}_mean_uv2",
+                        st_row["mean_uv2"],
+                        "uV^2",
+                        "batch_qeeg_cohort",
+                        m_tag,
+                        section="batch",
+                    )
+                )
+                features.append(
+                    _make_feature(
+                        f"EV-BATCH-{b_name.upper()}-SD",
+                        f"batch_{b_name}_sd_uv2",
+                        st_row["sd_uv2"],
+                        "uV^2",
+                        "batch_qeeg_cohort",
+                        m_tag,
+                        section="batch",
+                    )
+                )
+        if qeeg_summary is None and resolved_qeeg is not None:
+            qeeg_summary = resolved_qeeg
+
+    if feature_summary is None and features_parquet_path is not None:
+        feature_summary = _summarize_features_parquet(Path(features_parquet_path))
+
     # Merge any existing QEEG / Stats / Features / ML artifacts seamlessly
     if qeeg_summary:
         for ref in _extract_qeeg_refs(qeeg_summary):
             features.append(_make_feature(ref["id"], ref["metric"], ref["value"], ref["unit"], ref["source_artifact"], {"engine": "qeeg_topomap", "scale": qeeg_summary.get("color_scale_mode")}, section="qeeg"))
+        seen_unavail = {f["id"] for f in features}
         for ub in qeeg_summary.get("unavailable_bands") or []:
             if isinstance(ub, dict) and ub.get("band"):
                 b_slug = str(ub["band"]).strip().lower()
-                features.append(
-                    _make_feature(
-                        f"EV-QEEG-{b_slug.upper()}-STATUS",
-                        f"{b_slug}_band_status",
-                        f"unavailable ({ub.get('reason', 'OUTSIDE_PASSBAND')})",
-                        "status",
-                        "qeeg_metrics.json",
-                        {"engine": "qeeg_topomap", "scale": qeeg_summary.get("color_scale_mode")},
-                        section="qeeg",
+                st_id = f"EV-QEEG-{b_slug.upper()}-STATUS"
+                if st_id not in seen_unavail:
+                    features.append(
+                        _make_feature(
+                            st_id,
+                            f"{b_slug}_band_status",
+                            f"unavailable ({ub.get('reason', 'OUTSIDE_PASSBAND')})",
+                            "status",
+                            "qeeg_metrics.json",
+                            {"engine": "qeeg_topomap", "scale": qeeg_summary.get("color_scale_mode")},
+                            section="qeeg",
+                        )
                     )
-                )
         if qeeg_summary.get("channels"):
             channels = [str(c) for c in qeeg_summary["channels"]]
         if _is_finite_num(qeeg_summary.get("sampling_hz")):
@@ -648,11 +928,12 @@ def resolve_evidence_snapshot(
         if not montage:
             limitations.append("Missing verified scalp montage coordinates: spatial topography interpretation is blocked.")
 
-    if statistics_bundle:
-        for ref in _extract_stats_refs(statistics_bundle):
-            features.append(_make_feature(ref["id"], ref["metric"], ref["value"], ref["unit"], ref["source_artifact"], {"engine": "scipy_statsmodels"}, section="statistics"))
+    stats_refs = _extract_stats_refs(statistics_bundle) if statistics_bundle else []
+    for ref in stats_refs:
+        features.append(_make_feature(ref["id"], ref["metric"], ref["value"], ref["unit"], ref["source_artifact"], {"engine": "scipy_statsmodels"}, section="statistics"))
 
-    for ref in _extract_feature_refs(feature_summary, eda_summary):
+    feat_refs = _extract_feature_refs(feature_summary, eda_summary)
+    for ref in feat_refs:
         features.append(_make_feature(ref["id"], ref["metric"], ref["value"], ref["unit"], ref["source_artifact"], {"engine": "eeg_features"}, section="features"))
 
     if ml_metrics:
@@ -666,7 +947,7 @@ def resolve_evidence_snapshot(
         "recording_id": str(recording_id),
         "participant_id": str(participant_id),
         "session_id": str(session_id),
-        "analysis_kind": f"evidence_snapshot_{stage}",
+        "analysis_kind": "batch_qeeg" if batch_mode else f"evidence_snapshot_{stage}",
     }
     rev_hash = _canonical_sha256({"scope": clean_scope, "source_sha256": source_sha, "stage": stage, "features": features, "qc": {"status": qc_status, "usable_seconds": usable_seconds}})
     snapshot_id = f"snap-{stage}-{rev_hash[:12]}"
@@ -701,13 +982,19 @@ def resolve_evidence_snapshot(
         },
         "features": features,
         "refs": features,
-        "statistics": statistics_bundle,
+        "batch_summary": batch_summary,
+        "statistics": statistics_bundle if stats_refs else None,
         "classifier": ml_metrics,
         "limitations": limitations,
         "unavailable_sections": [
             s
-            for s, obj in (("qeeg", qeeg_summary), ("statistics", statistics_bundle), ("models", ml_metrics))
-            if not obj
+            for s, has_data in (
+                ("qeeg", bool(qeeg_summary) or bool(batch_summary)),
+                ("statistics", bool(stats_refs)),
+                ("features", bool(feat_refs)),
+                ("models", bool(ml_metrics)),
+            )
+            if not has_data
         ],
         "untrusted_notes": clean_notes,
         "untrusted_notes_filtered": filtered_any,

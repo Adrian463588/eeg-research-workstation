@@ -1646,6 +1646,21 @@ export function QeegScreen({
               selectedItems={batchSelectedItems}
               onToggleSelectItem={handleToggleSelectItem}
               onToggleSelectAll={handleToggleSelectAll}
+              onInterpretBatch={
+                onInterpretResults
+                  ? () =>
+                      onInterpretResults({
+                        scopeKey: `batch_qeeg:${runId ?? 'latest'}`,
+                        qeegRunId: runId || undefined,
+                        batchMode: true,
+                        analysisKind: 'batch_qeeg',
+                        label: `Batch QEEG (${result.items.filter((i) => i.status === 'MAPPED').length} participants)`,
+                        autoPrompt:
+                          'Summarize cohort brain maps, participant differences, excluded recordings, and limitations.',
+                        nonce: Date.now(),
+                      })
+                  : undefined
+              }
             />
           )}
 

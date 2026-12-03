@@ -1337,7 +1337,7 @@ export function SettingsScreen(props: {
 
       <PanelCard
         title="AI Engine · Local Ollama & Opt-In Cloud"
-        subtitle="Strict separation between offline localhost execution and explicit user-consented cloud calls"
+        subtitle="Runs locally on this device by default; cloud models require explicit consent"
         rightSlot={
           <ActionButton
             variant="secondary"

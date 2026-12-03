@@ -606,7 +606,7 @@ export default function App() {
             </div>
           </header>
 
-          <main className="mx-auto w-full max-w-[1280px] flex-1 p-5 lg:p-6">
+          <main className="mx-auto w-full max-w-[1440px] flex-1 p-5 lg:p-6">
             {showChecklist && (
               <DockableTaskChecklist
                 workflowState={workflowState}
@@ -629,13 +629,6 @@ export default function App() {
               />
             )}
             <div hidden={activeRoute !== 'batch'}>
-              {batchOnboarding.batchPath && ['COMPLETED', 'COMPLETED_WITH_ERRORS'].includes(batchOnboarding.status) && (
-                <button type="button" className="mb-3 min-h-11 rounded-lg border border-[#434754] px-3 text-sm hover:bg-[#272A34] focus-visible:outline-2 focus-visible:outline-[#F25F63]"
-                  onClick={() => {
-                    setQeegSeed({ source: 'batch', path: batchOnboarding.batchPath!, nonce: Date.now() });
-                    navigateTo('qeeg');
-                  }}>Map batch band power</button>
-              )}
               <BatchScreen
                 initialSource={batchSeed?.source}
                 onRecordRecentStudy={recordRecentStudy}
@@ -644,6 +637,19 @@ export default function App() {
                 openQeeg={(batchPath) => {
                   setQeegSeed({ source: 'batch', path: batchPath, nonce: Date.now() });
                   navigateTo('qeeg');
+                }}
+                onInterpretBatch={(batchPath) => {
+                  const batchLabel = batchPath.split(/[/\\]/).filter(Boolean).pop() || 'latest';
+                  setAssistantContext({
+                    scopeKey: `batch_qeeg:${batchLabel}`,
+                    batchMode: true,
+                    analysisKind: 'batch_qeeg',
+                    label: `Batch Cohort (${batchLabel})`,
+                    autoPrompt:
+                      'Summarize cohort brain maps, participant differences, excluded recordings, and limitations.',
+                    nonce: Date.now(),
+                  });
+                  navigateTo('assistant');
                 }}
                 openResearch={(batch, sources, linkedWorkspacePath) => {
                   setResearchSeed({
@@ -892,6 +898,11 @@ export default function App() {
               <AssistantScreen
                 onNavigate={navigateTo}
                 activeContext={assistantContext}
+                session={session}
+                recordingsList={recordingsList}
+                onSelectRecording={(id) => {
+                  void selectRecordingById(id);
+                }}
               />
             )}
             {activeRoute === 'settings' && (

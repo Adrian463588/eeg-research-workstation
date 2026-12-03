@@ -578,12 +578,14 @@ def main(argv: list[str] | None = None) -> int:
             from .ai_assistant import run_evidence_rag_assistant, run_grounded_assistant
 
             payload = json.loads(Path(args.payload_json).read_text(encoding="utf-8"))
-            if payload.get("use_rag") or payload.get("snapshot"):
-                snap = payload.get("snapshot") or payload.get("evidence_packet")
+            snap = payload.get("snapshot")
+            ev_pkt = payload.get("evidence_packet")
+            if payload.get("use_rag") or snap or (isinstance(ev_pkt, dict) and ev_pkt.get("snapshot_id")):
+                resolved_snap = snap if isinstance(snap, dict) and snap else ev_pkt
                 return _emit_ok(
                     run_evidence_rag_assistant(
                         prompt=str(payload.get("prompt") or ""),
-                        snapshot=snap,
+                        snapshot=resolved_snap if isinstance(resolved_snap, dict) else {},
                         mode=str(payload.get("mode") or "local"),
                         model=str(payload.get("model") or "gemma4:e4b"),
                         model_digest=payload.get("model_digest"),
@@ -604,13 +606,17 @@ def main(argv: list[str] | None = None) -> int:
                     flush=True,
                 )
 
-            return _emit_ok(run_grounded_assistant(**payload, on_token=on_token))
+            grounded_keys = ("prompt", "evidence_packet", "mode", "model", "history", "consent_approved", "api_key", "base_url")
+            grounded_args = {k: payload[k] for k in grounded_keys if k in payload}
+            if "evidence_packet" not in grounded_args or grounded_args["evidence_packet"] is None:
+                grounded_args["evidence_packet"] = {"scope": {"scope_key": "workspace"}, "refs": [], "unavailable_sections": []}
+            return _emit_ok(run_grounded_assistant(**grounded_args, on_token=on_token))
     except ImportValidationError as exc:
         return _emit_error(exc.code, exc.message, exc.remediation)
     except ApprovalRequiredError as exc:
         return _emit_error("APPROVAL_REQUIRED", str(exc))
     except OllamaRuntimeError as exc:
         return _emit_error(exc.code, str(exc))
-    except (OSError, ValueError, RuntimeError, KeyError) as exc:
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
         return _emit_error("WORKER_ERROR", str(exc))
     return 0

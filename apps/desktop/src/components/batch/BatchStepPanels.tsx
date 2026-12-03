@@ -1543,6 +1543,7 @@ export function BatchCompletedPanel({
   recordsSectionRef,
   openResearch,
   openQeeg,
+  onInterpretBatch,
   onChangeRecordFilter,
   onChangeRecordSearch,
   onOpenFolder,
@@ -1557,6 +1558,7 @@ export function BatchCompletedPanel({
   recordsSectionRef: RefObject<HTMLDivElement | null>;
   openResearch?: (batch: string, sources: string[], linkedWorkspacePath?: string) => void;
   openQeeg?: (batchPath: string) => void;
+  onInterpretBatch?: (batchPath: string) => void;
   onChangeRecordFilter: (f: 'all' | 'SUCCEEDED' | 'FAILED' | 'SKIPPED' | 'REUSED') => void;
   onChangeRecordSearch: (val: string) => void;
   onOpenFolder: (report: boolean) => void;
@@ -1631,6 +1633,16 @@ export function BatchCompletedPanel({
               View Batch Brain Maps (QEEG)
             </ActionButton>
           </div>
+        )}
+        {onInterpretBatch && result.succeeded > 0 && (
+          <ActionButton
+            variant="secondary"
+            icon={<Sparkles className="h-4 w-4 text-[#E5484D]" aria-hidden="true" />}
+            onClick={() => onInterpretBatch(result.path)}
+            className="min-h-11"
+          >
+            Interpret Batch Results
+          </ActionButton>
         )}
         {openResearch && result.succeeded > 0 && (
           <div className="inline-block" data-onboarding-target="batch-continue-research">
