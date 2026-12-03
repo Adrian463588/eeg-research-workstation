@@ -344,6 +344,7 @@ const ALL_NAV_LABELS = [
   /^Feature Explorer$/i,
   /^Statistics & EDA$/i,
   /^Research Workbench$/i,
+  /^QEEG Brain Mapping$/i,
   /^Datasets & Labels$/i,
   /^Model Training$/i,
   /^Model Results$/i,
@@ -352,12 +353,13 @@ const ALL_NAV_LABELS = [
 ];
 
 test.describe('Sprint 09 Browser UI/UX Regression (Mocked Tauri IPC)', () => {
-  test('renders all screens with zero horizontal overflow at 1024x768, 1280x720, 1440x900, and 1920x1080', async ({ page }) => {
+  test('renders all screens with zero horizontal overflow at 1024x768, 1280x720, 1366x768, 1440x900, and 1920x1080', async ({ page }) => {
     await page.addInitScript(MOCK_TAURI_INIT_SCRIPT);
 
     for (const vp of [
       { width: 1024, height: 768 },
       { width: 1280, height: 720 },
+      { width: 1366, height: 768 },
       { width: 1440, height: 900 },
       { width: 1920, height: 1080 },
     ]) {
@@ -366,7 +368,7 @@ test.describe('Sprint 09 Browser UI/UX Regression (Mocked Tauri IPC)', () => {
       if (await page.getByRole('button', { name: /^Overview$/i }).isVisible()) {
         await page.getByRole('button', { name: /^Overview$/i }).click();
       }
-      await expect(page.getByText(/session overview/i)).toBeVisible();
+      await expect(page.getByText(/Multichannel EEG Preview/i)).toBeVisible();
 
       for (const label of ALL_NAV_LABELS) {
         const navBtn = page.getByRole('navigation', { name: /primary navigation/i }).getByRole('button', { name: label });
@@ -388,7 +390,7 @@ test.describe('Sprint 09 Browser UI/UX Regression (Mocked Tauri IPC)', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
-    await expect(page.getByText(/session overview/i)).toBeVisible();
+    await expect(page.getByText(/Multichannel EEG Preview/i)).toBeVisible();
     await page.addScriptTag({ path: axeMinPath });
 
     for (const label of ALL_NAV_LABELS) {
@@ -402,6 +404,20 @@ test.describe('Sprint 09 Browser UI/UX Regression (Mocked Tauri IPC)', () => {
       });
       expect(violations, `WCAG violations on ${label}: ${JSON.stringify(violations)}`).toEqual([]);
     }
+
+    // Light theme WCAG contrast check as well
+    await page.getByRole('button', { name: /^Appearance$/i }).click();
+    await page.getByRole('button', { name: /light theme/i }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.waitForTimeout(150);
+    const lightViolations = await page.evaluate(async () => {
+      const win = window as unknown as {
+        axe: { run: (el: Element) => Promise<{ violations: Array<{ id: string; impact: string }> }> };
+      };
+      const res = await win.axe.run(document.body);
+      return res.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
+    });
+    expect(lightViolations, `WCAG violations in Light mode: ${JSON.stringify(lightViolations)}`).toEqual([]);
   });
 
   test('supports DPI scaling 125% & 150%, keyboard navigation, visible focus ring, and prefers-reduced-motion', async ({ browser, baseURL }) => {
@@ -415,7 +431,7 @@ test.describe('Sprint 09 Browser UI/UX Regression (Mocked Tauri IPC)', () => {
       const page = await ctx.newPage();
       await page.addInitScript(MOCK_TAURI_INIT_SCRIPT);
       await page.goto('/');
-      await expect(page.getByText(/session overview/i)).toBeVisible();
+      await expect(page.getByText(/Multichannel EEG Preview/i)).toBeVisible();
 
       // Overflow check under DPI scaling
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -431,10 +447,10 @@ test.describe('Sprint 09 Browser UI/UX Regression (Mocked Tauri IPC)', () => {
       });
       expect(hasFocusRing).toBe(true);
 
-      await page.getByRole('button', { name: /^Import EEG$/i }).click();
+      await page.getByRole('navigation', { name: /primary navigation/i }).getByRole('button', { name: /^Import EEG$/i }).click();
       await expect(page.getByRole('navigation', { name: /breadcrumb/i })).toContainText('Import EEG');
       await page.keyboard.press('Alt+ArrowLeft');
-      await expect(page.getByText(/session overview/i)).toBeVisible();
+      await expect(page.getByText(/Multichannel EEG Preview/i)).toBeVisible();
 
       if (scale === 1.5) {
         const duration = await page.evaluate(() => {
@@ -458,8 +474,9 @@ test.describe('Sprint 09 Browser UI/UX Regression (Mocked Tauri IPC)', () => {
     await expect(page.getByText('preprocessed', { exact: true })).toBeVisible();
 
     await page.getByRole('button', { name: /Explain this brain map/i }).click();
-    await page.getByRole('button', { name: /Send message/i }).click();
-    await expect(page.getByText(/Alpha power is 14\.5/i)).toBeVisible();
+    await expect(page.getByText(/Alpha absolute power measured at 14\.5/i)).toBeVisible();
+    await expect(page.locator('article').first()).not.toContainText('###');
+    await expect(page.locator('article').first()).not.toContainText('**');
 
     const evBtn = page.getByRole('button', { name: /Supporting data/i });
     await evBtn.click();

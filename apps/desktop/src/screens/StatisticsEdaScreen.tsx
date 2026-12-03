@@ -744,18 +744,9 @@ export function StatisticsEdaScreen(props: {
         }}
       />
 
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        <div className="rounded-xl border border-[#30333C] bg-[#17191E] px-4 py-2.5 text-[11px] text-[#A5A8B1]">
-          <span className="font-semibold text-[#F5F5F6]">Terminology Guard: </span>
-          {eda?.terminology_note ??
-            'EDA refers strictly to Exploratory Data Analysis across EEG signals and extracted features, NOT Electrodermal Activity.'}
-        </div>
-        <div className="rounded-xl border border-[#E0AF5A]/30 bg-[#2E2618]/50 px-4 py-2.5 text-[11px] text-[#E0AF5A]">
-          <span className="font-semibold">{RESEARCH_DISCLAIMER}</span> —{' '}
-          {correlation?.caveat ??
-            'Sensor-space EEG correlation is descriptive only and does not establish causal neural connectivity.'}
-        </div>
-      </div>
+      <p className="text-[12px] text-[var(--text-secondary)]">
+        Research interpretation, not a clinical diagnosis. Exploratory Data Analysis summarizes EEG signals and features across channels and participants.
+      </p>
 
       {jobBusy && (
         <JobProgress
@@ -780,7 +771,11 @@ export function StatisticsEdaScreen(props: {
           onAction={!jobBusy ? () => { void handleRunEdaCorrelation(); } : undefined}
         />
       )}
-      {noticeMsg && <QCNotice tone="success" title="Statistics Updated" detail={noticeMsg} />}
+      {noticeMsg && (
+        <p role="status" className="text-[12px] text-[var(--status-success)]">
+          {noticeMsg}
+        </p>
+      )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard

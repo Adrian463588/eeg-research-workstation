@@ -997,25 +997,32 @@ export function ResearchWorkbenchScreen({
 
                 {(() => {
                   const nextStep =
-                    unreviewed.length > 0 || (workspace.counts.included ?? 0) === 0
+                    unreviewed.length > 0
                       ? {
-                          message: `${unreviewed.length} QC-passing recording(s) need explicit Reviewer approval in QC Review to unlock cohort statistics and clean exports.`,
+                          message: `${unreviewed.length} QC-passing recording(s) need Reviewer approval in QC Review to unlock cohort statistics and clean exports.`,
                           cta: `Review QC (${unreviewed.length} pending)`,
                           targetTab: 'QC Review' as const,
                         }
-                      : workspace.runs.length === 0
+                      : (workspace.counts.included ?? 0) === 0
                         ? {
                             message:
-                              'All QC-passing recordings are included. Explore per-participant Features, run Descriptive Cohort EDA in Statistics, or load an Excel Time Frame workbook in Timeline.',
-                            cta: 'Configure Statistics & EDA',
-                            targetTab: 'Statistics' as const,
+                              'No eligible recordings are included yet. Inspect discovery status or include a recording in QC Review.',
+                            cta: 'Open QC Review',
+                            targetTab: 'QC Review' as const,
                           }
-                        : {
-                            message:
-                              'Published statistical run available. Inspect publication figures/tables or export the verified evidence pack.',
-                            cta: 'Inspect Report & Export',
-                            targetTab: 'Report' as const,
-                          };
+                        : workspace.runs.length === 0
+                          ? {
+                              message:
+                                'All QC-passing recordings are included. Explore Features, run Statistics & EDA, or load an Excel Timeline.',
+                              cta: 'Configure Statistics & EDA',
+                              targetTab: 'Statistics' as const,
+                            }
+                          : {
+                              message:
+                                'Published statistical run available. Inspect figures/tables or export the report.',
+                              cta: 'Inspect Report & Export',
+                              targetTab: 'Report' as const,
+                            };
                   return (
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#45B692]/35 bg-[#182B26]/70 px-4 py-3 text-xs">
                       <span className="text-[#F5F5F6]">

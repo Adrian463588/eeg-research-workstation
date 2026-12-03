@@ -242,7 +242,7 @@ test.describe('Sprint 10 Onboarding, Batch Continuity & WCAG AA E2E', () => {
 
     // Open Offline Help Hub via F1 and verify PDF launch
     await page.keyboard.press('F1');
-    const dialog = page.getByRole('dialog', { name: /offline help center/i });
+    const dialog = page.getByRole('dialog', { name: /Help Center & User Manual/i });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: /open pdf user manual/i }).click();
     await expect(dialog.getByText(/opened offline pdf user manual/i)).toBeVisible();

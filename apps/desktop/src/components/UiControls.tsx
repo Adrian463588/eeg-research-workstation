@@ -62,13 +62,13 @@ export function ActionButton({
   const isDisabled = Boolean(disabled || loading);
   const variantClass = {
     primary:
-      'bg-[#C63338] text-white border border-[#C63338] hover:bg-[#D63E43] hover:border-[#D63E43] active:bg-[#A8292E] disabled:bg-[#272124] disabled:border-[#433337] disabled:text-[#8E939E]',
+      'bg-[var(--accent-cta)] text-white border border-[var(--accent-cta)] hover:bg-[var(--accent-cta-hover)] hover:border-[var(--accent-cta-hover)] active:bg-[var(--accent-cta-active)] disabled:bg-[var(--bg-surface-raised)] disabled:border-[var(--border-default)] disabled:text-[var(--text-muted)]',
     secondary:
-      'border border-[#434754] bg-[#202229] text-[#F5F5F6] hover:border-[#62687A] hover:bg-[#272A34] active:bg-[#191B21] disabled:border-[#30333C] disabled:bg-[#1A1C22] disabled:text-[#8E939E]',
+      'border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] text-[var(--text-primary)] hover:border-[var(--text-muted)] hover:bg-[var(--bg-hover)] active:bg-[var(--bg-surface)] disabled:border-[var(--border-default)] disabled:bg-[var(--bg-surface)] disabled:text-[var(--text-muted)]',
     danger:
-      'border border-[#F36C70]/55 bg-[#351B1E] text-[#F36C70] hover:bg-[#492226] active:bg-[#2D1518] disabled:border-[#433337] disabled:opacity-55',
+      'border border-[var(--status-error)]/55 bg-[var(--status-error-bg)] text-[var(--status-error)] hover:opacity-90 disabled:opacity-55',
     ghost:
-      'border border-transparent bg-transparent text-[#A5A8B1] hover:bg-[#202229] hover:text-[#F5F5F6] active:bg-[#17191E] disabled:opacity-50',
+      'border border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-surface-raised)] hover:text-[var(--text-primary)] disabled:opacity-50',
   }[variant];
 
   const sizeClass =

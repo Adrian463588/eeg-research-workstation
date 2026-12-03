@@ -205,7 +205,7 @@ test.describe('QEEG Redesign 4-Section Responsive & WCAG 2.2 AA', () => {
       await dialog.getByLabel(/Montage reviewer/i).fill('Dr. QA');
       await dialog.getByRole('button', { name: 'Approve & Apply Mapping' }).click();
 
-      await page.getByRole('button', { name: 'Generate QEEG' }).click();
+      await page.getByRole('button', { name: 'Analyze', exact: true }).click();
       await expect(page.getByRole('img', { name: /Alpha Recording scalp topomap/i })).toBeVisible();
       await expect(page.getByText('Unavailable', { exact: true })).toBeVisible();
 

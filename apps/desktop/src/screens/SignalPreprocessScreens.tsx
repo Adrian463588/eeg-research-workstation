@@ -80,6 +80,7 @@ export function SignalExplorerScreen(props: {
   const [loadingWindow, setLoadingWindow] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
   const [highlightedChannel, setHighlightedChannel] = useState<string | null>(null);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
   const maxOffset = Math.max(0, (props.session?.durationS ?? 0) - windowDurationS);
 
   const badNamesKey = (props.session?.channels ?? [])
@@ -157,13 +158,14 @@ export function SignalExplorerScreen(props: {
   return (
     <div className="space-y-4">
       <SessionHeader
-        title="Signal Explorer · Multichannel Viewer (µV)"
-        subtitle={`${props.session.fileName} · Raw EEG · Min–max envelope`}
+        title="Signal Explorer"
+        subtitle={`${props.session.fileName} · Continuous waveform (µV)`}
         statusBadge={{ label: `${windowData?.montage ?? montage} · ${props.session.sfreqHz} Hz`, tone: 'neutral' }}
         secondaryActions={[
+          { label: inspectorOpen ? 'Hide channels' : 'Show channels', onClick: () => setInspectorOpen((v) => !v) },
           { label: 'Add Annotation', onClick: () => setAnnModalOpen(true) },
-          { label: 'Spectral Peek', onClick: () => props.onNavigate('features') },
-          ...(props.session.processingRunId ? [{ label: 'Interactive QEEG', onClick: () => props.onNavigate('qeeg') }] : []),
+          { label: 'Spectrum', onClick: () => props.onNavigate('features') },
+          ...(props.session.processingRunId ? [{ label: 'Brain Mapping', onClick: () => props.onNavigate('qeeg') }] : []),
           ...(props.onInterpretResults
             ? [
                 {
@@ -185,7 +187,7 @@ export function SignalExplorerScreen(props: {
               ]
             : []),
         ]}
-        primaryAction={{ label: 'Open Preprocessing', onClick: () => props.onNavigate('preprocess') }}
+        primaryAction={{ label: 'Preprocessing', onClick: () => props.onNavigate('preprocess') }}
       />
 
       <AnnotationModal
@@ -297,7 +299,7 @@ export function SignalExplorerScreen(props: {
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="space-y-3 lg:col-span-9">
+        <div className={inspectorOpen ? 'space-y-3 lg:col-span-9' : 'space-y-3 lg:col-span-12'}>
           {loadingWindow && !windowData ? (
             <ChartSkeleton heightClass="h-96" />
           ) : (
@@ -338,60 +340,62 @@ export function SignalExplorerScreen(props: {
           </div>
         </div>
 
-        <div className="lg:col-span-3">
-          <PanelCard title="Channel & QC Inspector" subtitle="Measured RMS & Good/Bad mark">
-            <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1 text-[12px]">
-              {props.session.channels.map((ch) => {
-                const live = windowData?.traces.find((t) => t.channel === ch.name);
-                return (
-                  <div
-                    key={ch.name}
-                    onMouseEnter={() => setHighlightedChannel(ch.name)}
-                    onMouseLeave={() => setHighlightedChannel(null)}
-                    className={`ws-btn flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 ${
-                      highlightedChannel === ch.name
-                        ? 'border-[#E5484D] bg-[#272A34]'
-                        : 'border-[#30333C] bg-[#202229]'
-                    }`}
-                  >
-                    <label className="flex cursor-pointer items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={ch.visible}
-                        onChange={() => props.onToggleChannelVisible(ch.name)}
-                        className="h-4 w-4 accent-[#E5484D]"
-                      />
-                      <span className="font-mono-tech font-medium text-[#F5F5F6]">{ch.name}</span>
-                    </label>
-                    <span className="tnum text-[11px] text-[#A5A8B1]">
-                      {live ? `${live.rms_uv.toFixed(1)} µV` : '-- µV'}
-                    </span>
-                    <button
-                      type="button"
-                      aria-pressed={ch.isBad}
-                      onClick={() => {
-                        props.onToggleChannelBad(ch.name);
-                        pushToast({
-                          tone: ch.isBad ? 'info' : 'warning',
-                          title: `${ch.name} marked ${ch.isBad ? 'Good' : 'Bad'}`,
-                          detail: 'Updated in channel quality state.',
-                        });
-                      }}
-                      className={`ws-btn min-h-9 rounded-md border px-2.5 text-[11px] font-semibold ${
-                        ch.isBad
-                          ? 'border-[#F36C70]/45 bg-[#351B1E] text-[#F36C70] hover:bg-[#492226]'
-                          : 'border-[#45B692]/40 bg-[#182B26] text-[#45B692] hover:bg-[#203831]'
+        {inspectorOpen && (
+          <div className="lg:col-span-3">
+            <PanelCard title="Channel & QC" subtitle="RMS & quality flag">
+              <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1 text-[12px]">
+                {props.session.channels.map((ch) => {
+                  const live = windowData?.traces.find((t) => t.channel === ch.name);
+                  return (
+                    <div
+                      key={ch.name}
+                      onMouseEnter={() => setHighlightedChannel(ch.name)}
+                      onMouseLeave={() => setHighlightedChannel(null)}
+                      className={`ws-btn flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 ${
+                        highlightedChannel === ch.name
+                          ? 'border-[var(--accent-primary)] bg-[var(--bg-hover)]'
+                          : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)]'
                       }`}
                     >
-                      {ch.isBad ? 'Flagged' : 'Unmarked'}
-                      <span className="sr-only"> · Toggle {ch.name} quality</span>
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </PanelCard>
-        </div>
+                      <label className="flex cursor-pointer items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={ch.visible}
+                          onChange={() => props.onToggleChannelVisible(ch.name)}
+                          className="h-4 w-4 accent-[var(--accent-primary)]"
+                        />
+                        <span className="font-mono-tech font-medium text-[var(--text-primary)]">{ch.name}</span>
+                      </label>
+                      <span className="tnum text-[11px] text-[var(--text-secondary)]">
+                        {live ? `${live.rms_uv.toFixed(1)} µV` : '-- µV'}
+                      </span>
+                      <button
+                        type="button"
+                        aria-pressed={ch.isBad}
+                        onClick={() => {
+                          props.onToggleChannelBad(ch.name);
+                          pushToast({
+                            tone: ch.isBad ? 'info' : 'warning',
+                            title: `${ch.name} marked ${ch.isBad ? 'Good' : 'Bad'}`,
+                            detail: 'Updated in channel quality state.',
+                          });
+                        }}
+                        className={`ws-btn min-h-8 rounded-md border px-2 text-[11px] font-semibold ${
+                          ch.isBad
+                            ? 'border-[var(--status-error)]/45 bg-[var(--status-error-bg)] text-[var(--status-error)]'
+                            : 'border-[var(--status-success)]/40 bg-[var(--status-success-bg)] text-[var(--status-success)]'
+                        }`}
+                      >
+                        {ch.isBad ? 'Flagged' : 'Good'}
+                        <span className="sr-only"> · Toggle {ch.name} quality</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </PanelCard>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -646,7 +650,7 @@ export function PreprocessingScreen(props: {
             : []),
         ]}
         primaryAction={{
-          label: running ? 'Running...' : 'Run Auto-Cleaning',
+          label: running ? 'Cleaning...' : 'Clean EEG',
           onClick: () => { void handleRunPreprocessing(); },
           disabled: running || savingClean,
           loading: running,
@@ -758,13 +762,16 @@ export function PreprocessingScreen(props: {
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="lg:col-span-5">
-          <PanelCard title="Cleaning steps" subtitle="Toggle individual steps before running EEG cleaning">
-            <div className="space-y-2">
+        <div className="lg:col-span-12">
+          <details className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
+            <summary className="cursor-pointer text-[14px] font-semibold text-[var(--text-primary)]">
+              Advanced cleaning parameters ({props.steps.filter((s) => s.enabled).length}/{props.steps.length} enabled)
+            </summary>
+            <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2">
               {props.steps.map((step) => (
                 <div
                   key={step.id}
-                  className="flex items-start justify-between gap-3 rounded-lg border border-[#30333C] bg-[#202229] p-3 text-[12px]"
+                  className="flex items-start justify-between gap-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3 text-[12px]"
                 >
                   <label className="flex cursor-pointer items-start gap-2.5">
                     <input
@@ -775,11 +782,11 @@ export function PreprocessingScreen(props: {
                         setPreset('Custom');
                         props.onToggleStep(step.id);
                       }}
-                      className="mt-0.5 h-4 w-4 accent-[#E5484D]"
+                      className="mt-0.5 h-4 w-4 accent-[var(--accent-primary)]"
                     />
                     <div>
-                      <p className="font-semibold text-[#F5F5F6]">{step.title}</p>
-                      <p className="text-[#8E939E]">
+                      <p className="font-semibold text-[var(--text-primary)]">{step.title}</p>
+                      <p className="text-[var(--text-muted)]">
                         {step.id === 'qc'
                           ? `Flatline < ${flatlineUv} µV · Raw amplitude limit ±${clipUv} µV`
                           : step.summary}
@@ -790,17 +797,17 @@ export function PreprocessingScreen(props: {
                     {STEP_TOOLTIPS[step.id] && (
                       <InfoTooltip label={`About ${step.title}`} content={STEP_TOOLTIPS[step.id]} />
                     )}
-                    <span className="rounded-md border border-[#30333C] bg-[#17191E] px-2 py-0.5 text-[11px] text-[#A5A8B1]">
+                    <span className="rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]">
                       {step.statusTag}
                     </span>
                   </div>
                 </div>
               ))}
             </div>
-          </PanelCard>
+          </details>
         </div>
 
-        <div className="space-y-4 lg:col-span-7">
+        <div className="space-y-4 lg:col-span-12">
           <PanelCard
             title="Before vs. After Cleaning (µV)"
             subtitle={
@@ -818,7 +825,7 @@ export function PreprocessingScreen(props: {
               windowDurationS={out?.after_window?.end_s ?? 10}
               mode="raw-vs-clean"
               height={260}
-              emptyMessage="Run Auto-Cleaning to compute real before-vs-after signal envelopes."
+              emptyMessage="Click Clean EEG to compute real before-vs-after signal envelopes."
             />
           </PanelCard>
 
@@ -863,8 +870,8 @@ export function PreprocessingScreen(props: {
             ) : (
               <p className="text-[12px] text-[#8E939E]">
                 {props.session.epochsFifPath
-                  ? 'Saved epochs are available. Run Auto-Cleaning to refresh the preview and measured settings.'
-                  : 'Run Auto-Cleaning to create the epoch tensor.'}
+                  ? 'Saved epochs are available. Click Clean EEG to refresh the preview and measured settings.'
+                  : 'Click Clean EEG to create the epoch tensor.'}
               </p>
             )}
             {prep && (

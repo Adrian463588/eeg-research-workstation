@@ -11,7 +11,6 @@ import {
   FileSpreadsheet,
   History,
   MessageSquarePlus,
-  RefreshCw,
   Send,
   ShieldAlert,
   Square,
@@ -19,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useToast } from '../components/ToastProvider';
+import { AssistantMessageView } from '../components/AssistantMessageView';
 import { ExportArtifactPanel } from '../components/UiControls';
 import { PanelCard } from '../components/WorkstationPrimitives';
 import { formatUserError } from '../lib/formatError';
@@ -217,7 +217,6 @@ export function AssistantScreen(props: AssistantScreenProps) {
   const [historyToggle, setHistoryToggle] = useState<boolean | null>(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [supportingDataOpen, setSupportingDataOpen] = useState(false);
-  const [openDetailsByTurn, setOpenDetailsByTurn] = useState<Record<string, boolean>>({});
   const activeReqId = useRef('');
 
   useEffect(() => {
@@ -983,119 +982,41 @@ export function AssistantScreen(props: AssistantScreenProps) {
                   <button
                     key={starter.label}
                     type="button"
-                    onClick={() => setDraft(starter.prompt)}
-                    className="ws-btn flex min-h-10 items-center justify-between rounded-lg border border-[#30333C] bg-[#111216] px-4 py-2 text-left text-[12px] font-medium text-[#F5F5F6] hover:border-[#E5484D]/60 hover:bg-[#202229]"
+                    onClick={() => {
+                      if (packet && selectedModel && (activeMode !== 'cloud' || cloudConsent)) {
+                        void submitPrompt(starter.prompt);
+                      } else {
+                        setDraft(starter.prompt);
+                      }
+                    }}
+                    className="ws-btn flex min-h-10 items-center justify-between rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2 text-left text-[13px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--bg-hover)]"
                   >
                     <span>{starter.label}</span>
-                    <ArrowUpRight className="h-3.5 w-3.5 text-[#A5A8B1]" aria-hidden="true" />
+                    <ArrowUpRight className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
                   </button>
                 ))}
               </div>
             </div>
           ) : (
-            <div className="flex-1 space-y-3 overflow-y-auto max-h-96 pr-1">
-              {turns.map((turn) => {
-                const detailsOpen = Boolean(openDetailsByTurn[turn.id]);
-                const turnSources =
-                  turn.retrievedKb?.cited_sources.filter((src) => (turn.citedSourceIds ?? []).includes(src.id)) ?? [];
-                return (
-                  <div
-                    key={turn.id}
-                    className={`rounded-xl border p-3.5 text-[12px] ${
-                      turn.role === 'user'
-                        ? 'ml-auto max-w-[85%] border-[#434754] bg-[#202229] text-[#F5F5F6]'
-                        : turn.status === 'validation_failed' || turn.status === 'error'
-                          ? 'border-[#F36C70]/50 bg-[#351B1E] text-[#F5F5F6]'
-                          : 'border-[#30333C] bg-[#111216] text-[#F5F5F6]'
-                    }`}
-                  >
-                    <p className="whitespace-pre-wrap leading-relaxed">{turn.content}</p>
-                    {turn.technicalDetail && (
-                      <details className="mt-2 text-[11px] text-[#E6B8BA]">
-                        <summary className="cursor-pointer font-medium hover:underline">Technical details</summary>
-                        <pre className="mt-1 max-h-32 overflow-auto rounded border border-[#5D2A2F] bg-[#1E1012] p-2 font-mono-tech text-[10px] whitespace-pre-wrap">
-                          {turn.technicalDetail}
-                        </pre>
-                      </details>
-                    )}
-                    {turn.fallbackUsed && (
-                      <p className="mt-2 text-[11px] text-[#E0AF5A]">
-                        Prepared directly from verified EEG measurements (local AI model unavailable or unverified text replaced).
-                      </p>
-                    )}
-                    {((turn.citedIds && turn.citedIds.length > 0) || (turn.citedSourceIds && turn.citedSourceIds.length > 0)) && (
-                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                        {turn.citedIds?.map((cid) => (
-                          <button
-                            key={cid}
-                            type="button"
-                            onClick={() => navigateForEvidenceId(cid)}
-                            className="font-mono-tech rounded border border-[#45B692]/40 bg-[#182B26] px-1.5 py-0.5 text-[10px] text-[#45B692] hover:border-[#45B692]"
-                          >
-                            {cid}
-                          </button>
-                        ))}
-                        {(turn.citedSourceIds ?? []).map((sid) => {
-                          const match = turnSources.find((s) => s.id === sid);
-                          return (
-                            <button
-                              key={sid}
-                              type="button"
-                              title={match ? `${match.title} — ${match.url}` : `Open reference ${sid}`}
-                              onClick={() => setSourcesOpen(true)}
-                              className="font-mono-tech rounded border border-[#E0AF5A]/40 bg-[#2E2618] px-1.5 py-0.5 text-[10px] text-[#E0AF5A] hover:border-[#E0AF5A]"
-                            >
-                              {match ? `${sid}: ${match.title.slice(0, 32)}` : sid}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                    {turn.role === 'assistant' && turn.status !== 'error' && packet && (
-                      <div className="mt-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setOpenDetailsByTurn((prev) => ({ ...prev, [turn.id]: !prev[turn.id] }))
-                          }
-                          aria-expanded={detailsOpen}
-                          className="inline-flex items-center gap-1 text-[10px] text-[#A5A8B1] hover:text-[#F5F5F6]"
-                        >
-                          <span>Analysis details</span>
-                          {detailsOpen ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
-                        </button>
-                        {detailsOpen && (
-                          <div className="mt-1 rounded border border-[#30333C] bg-[#17191E] p-2 font-mono-tech text-[10px] text-[#A5A8B1] break-all space-y-0.5">
-                            <div>snapshot_sha256: {packet.snapshot_sha256 ?? packet.evidence_packet_sha256}</div>
-                            {turn.modelDigest && <div>model_digest: {turn.modelDigest}</div>}
-                            {turn.retrievedKb?.kb_sha256 && <div>kb_sha256: {turn.retrievedKb.kb_sha256}</div>}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                    {turn.repairRetried && turn.status === 'completed' && (
-                      <p className="mt-1 text-[10px] text-[#45B692]">Numeric citation check passed after automatic repair.</p>
-                    )}
-                    {turn.retryPrompt && (turn.status === 'validation_failed' || turn.status === 'error' || turn.status === 'canceled') && (
-                      <button
-                        type="button"
-                        onClick={() => { void submitPrompt(turn.retryPrompt!); }}
-                        className="ws-btn mt-2 inline-flex items-center gap-1 rounded border border-[#434754] bg-[#202229] px-2.5 py-1 text-[11px] font-medium text-[#F5F5F6] hover:border-[#606578]"
-                      >
-                        <RefreshCw className="h-3 w-3" aria-hidden="true" />
-                        <span>Retry</span>
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
+            <div className="flex-1 space-y-3 overflow-y-auto max-h-[540px] pr-1">
+              {turns.map((turn) => (
+                <AssistantMessageView
+                  key={turn.id}
+                  turn={turn}
+                  packet={packet}
+                  humanMetricLabel={formatMetricLabel}
+                  onNavigateEvidence={navigateForEvidenceId}
+                  onOpenSources={() => setSourcesOpen(true)}
+                  onRetry={(p) => { void submitPrompt(p); }}
+                />
+              ))}
               {sending && !streamingText && (
-                <div role="status" className="rounded-xl border border-[#30333C] bg-[#111216] p-3 text-[12px] text-[#A5A8B1]">
+                <div role="status" className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 text-[13px] text-[var(--text-secondary)]">
                   Checking recording, finding relevant references, and preparing explanation...
                 </div>
               )}
               {streamingText && (
-                <div className="rounded-xl border border-[#30333C] bg-[#111216] p-3 text-[12px] text-[#F5F5F6]">
+                <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 text-[13px] text-[var(--text-primary)]">
                   <p className="whitespace-pre-wrap leading-relaxed">{streamingText}</p>
                 </div>
               )}

@@ -203,7 +203,7 @@ describe('QEEG Brain Mapping 4-Section Interactive Redesign', () => {
     });
 
     // Generate QEEG -> interactive 5-band grid (Delta/Theta/Alpha/Beta + Unavailable Gamma)
-    await user.click(screen.getByRole('button', { name: /generate qeeg/i }));
+    await user.click(screen.getByRole('button', { name: /^Analyze$/i }));
     expect(await screen.findByRole('img', { name: /alpha recording scalp topomap/i })).toBeInTheDocument();
     expect(screen.getByText('Unavailable')).toBeInTheDocument();
 

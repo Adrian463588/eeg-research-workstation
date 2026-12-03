@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import uuid
 import xml.etree.ElementTree as ET
@@ -620,6 +621,23 @@ def _preview_tabular(path: Path, max_rows: int = 50) -> tuple[list[str], list[di
         return [], [], str(exc)
 
 
+def _normalize_non_eeg_channel_types(raw: mne.io.BaseRaw) -> None:
+    """Classify obvious auxiliary physiological labels (ECG/EKG, EOG, EMG) so EEG QC/PSD exclude non-cortical leads."""
+    mapping: dict[str, str] = {}
+    for ch_name, cur_type in zip(raw.ch_names, raw.get_channel_types(), strict=True):
+        if cur_type != "eeg":
+            continue
+        upper = ch_name.strip().upper()
+        if re.match(r"^(?:ECG|EKG)(?:\b|\s|[-_0-9])", upper):
+            mapping[ch_name] = "ecg"
+        elif re.match(r"^(?:V?H?EOG)(?:\b|\s|[-_0-9])", upper):
+            mapping[ch_name] = "eog"
+        elif re.match(r"^(?:EMG)(?:\b|\s|[-_0-9])", upper):
+            mapping[ch_name] = "emg"
+    if mapping:
+        raw.set_channel_types(mapping, verbose=False)
+
+
 def _load_native_raw(path: Path, ext: str, preload: bool = True) -> mne.io.BaseRaw:
     import contextlib
     import io
@@ -643,6 +661,7 @@ def _load_native_raw(path: Path, ext: str, preload: bool = True) -> mne.io.BaseR
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
             raw = loader(path, preload=preload, verbose="CRITICAL")
         reject_partial_export(raw)
+        _normalize_non_eeg_channel_types(raw)
         return raw
     finally:
         mne.set_log_level(prev_level)

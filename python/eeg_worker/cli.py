@@ -462,31 +462,73 @@ def main(argv: list[str] | None = None) -> int:
 
             bads = json.loads(args.bads_json) if args.bads_json else []
             pq_path = Path(args.feature_parquet) if args.feature_parquet else None
-            return _emit_ok(
-                compute_channel_eda(
-                    Path(args.fif),
-                    start_s=args.start,
-                    end_s=args.end,
-                    bad_channels=bads,
-                    bins=args.bins,
-                    feature_parquet=pq_path,
-                    progress_cb=_emit_progress,
-                )
+            fif_path = Path(args.fif)
+            eda_res = compute_channel_eda(
+                fif_path,
+                start_s=args.start,
+                end_s=args.end,
+                bad_channels=bads,
+                bins=args.bins,
+                feature_parquet=pq_path,
+                progress_cb=_emit_progress,
             )
+            try:
+                from .analysis_artifacts import write_eda_analysis
+
+                ws_root = next((p.parent for p in fif_path.parents if p.name == "data"), fif_path.parent)
+                rec_slug = fif_path.parent.name if fif_path.stem in {"raw", "cleaned_raw", "epochs"} else fif_path.stem
+                eda_json = write_eda_analysis(
+                    ws_root,
+                    analysis_id=f"eda-{rec_slug}",
+                    recording_id=rec_slug,
+                    eda=eda_res,
+                )
+                eda_res["analysis_json_path"] = str(eda_json)
+            except Exception:
+                pass
+            return _emit_ok(eda_res)
         if args.command == "compute-correlation":
             from .eda_corr import compute_channel_correlation
 
             bads = json.loads(args.bads_json) if args.bads_json else []
-            return _emit_ok(
-                compute_channel_correlation(
-                    Path(args.fif),
-                    method=args.method,
-                    start_s=args.start,
-                    end_s=args.end,
-                    bad_channels=bads,
-                    progress_cb=_emit_progress,
-                )
+            fif_path = Path(args.fif)
+            corr_res = compute_channel_correlation(
+                fif_path,
+                method=args.method,
+                start_s=args.start,
+                end_s=args.end,
+                bad_channels=bads,
+                progress_cb=_emit_progress,
             )
+            try:
+                from .analysis_artifacts import write_eda_analysis
+
+                ws_root = next((p.parent for p in fif_path.parents if p.name == "data"), fif_path.parent)
+                rec_slug = fif_path.parent.name if fif_path.stem in {"raw", "cleaned_raw", "epochs"} else fif_path.stem
+                eda_json = ws_root / "analyses" / f"eda-{rec_slug}" / "eda_analysis.json"
+                eda_stub: dict[str, Any] = {
+                    "n_channels": corr_res.get("n_channels", 0),
+                    "sfreq_hz": None,
+                    "window_start_s": corr_res.get("window_start_s", args.start),
+                    "window_end_s": corr_res.get("window_end_s", args.end),
+                }
+                if eda_json.is_file():
+                    prev = json.loads(eda_json.read_text(encoding="utf-8"))
+                    prev_ev = next((e for e in (prev.get("evidence") or []) if e.get("id") == "EV-EDA-CHANNELS"), {})
+                    eda_stub["n_channels"] = prev_ev.get("value", eda_stub["n_channels"])
+                    eda_stub["sfreq_hz"] = (prev.get("processing") or {}).get("sampling_hz")
+                corr_res["analysis_json_path"] = str(
+                    write_eda_analysis(
+                        ws_root,
+                        analysis_id=f"eda-{rec_slug}",
+                        recording_id=rec_slug,
+                        eda=eda_stub,
+                        correlation=corr_res,
+                    )
+                )
+            except Exception:
+                pass
+            return _emit_ok(corr_res)
         if args.command == "run-stat-test":
             import pandas as pd
 
@@ -494,7 +536,10 @@ def main(argv: list[str] | None = None) -> int:
 
             _emit_progress({"event": "progress", "stage": "statistics", "completed": 1, "total": 2, "message": "Running participant-level inferential test"})
             payload = json.loads(Path(args.payload_json).read_text(encoding="utf-8"))
+            ws_root_arg = payload.pop("workspace_root", None)
+            rec_id_arg = payload.pop("recording_id", None)
             sources = payload.pop("subject_sources", None)
+            inferred_ws: Path | None = Path(ws_root_arg) if ws_root_arg else None
             if not payload.get("records") and isinstance(sources, list):
                 feat_col = str(payload.get("feature_name", "rms_uv"))
                 resolved: list[dict[str, Any]] = []
@@ -505,6 +550,8 @@ def main(argv: list[str] | None = None) -> int:
                     if not pq or not pid or not cond or cond.lower() == "unlabeled":
                         continue
                     pq_file = Path(pq)
+                    if inferred_ws is None:
+                        inferred_ws = next((p.parent for p in pq_file.parents if p.name == "data"), None)
                     if not pq_file.exists():
                         continue
                     df_pq = pd.read_parquet(pq_file)
@@ -518,6 +565,21 @@ def main(argv: list[str] | None = None) -> int:
                             })
                 payload["records"] = resolved
             res = run_statistical_analysis(**payload)
+            if inferred_ws is not None and inferred_ws.exists():
+                try:
+                    from .analysis_artifacts import write_eda_analysis
+
+                    rec_slug = str(rec_id_arg or "cohort")
+                    stat_json = write_eda_analysis(
+                        inferred_ws,
+                        analysis_id=f"stat-{rec_slug}",
+                        recording_id=rec_slug,
+                        eda={"n_channels": 0, "sfreq_hz": 0.0, "window_start_s": 0.0, "window_end_s": 0.0},
+                        statistical_test=res,
+                    )
+                    res["analysis_json_path"] = str(stat_json)
+                except Exception:
+                    pass
             _emit_progress({"event": "progress", "stage": "statistics", "completed": 2, "total": 2, "message": "Statistical test completed"})
             return _emit_ok(res)
         if args.command == "export-stats-report":

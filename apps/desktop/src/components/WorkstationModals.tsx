@@ -70,17 +70,17 @@ export function ModalFrame(props: {
         open
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`ws-modal-enter relative m-0 max-h-[90vh] w-full overflow-y-auto rounded-xl border border-[#434754] bg-[#17191E] p-5 text-[#F5F5F6] shadow-2xl ${props.maxWidthClass ?? 'max-w-md'}`}
+        className={`ws-modal-enter relative m-0 max-h-[90vh] w-full overflow-y-auto rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 text-[var(--text-primary)] shadow-2xl ${props.maxWidthClass ?? 'max-w-md'}`}
       >
-        <div className="flex items-center justify-between border-b border-[#30333C] pb-3">
-          <h2 id={titleId} className="text-[16px] font-semibold text-[#F5F5F6]">
+        <div className="flex items-center justify-between border-b border-[var(--border-default)] pb-3">
+          <h2 id={titleId} className="text-[16px] font-semibold text-[var(--text-primary)]">
             {props.title}
           </h2>
           <button
             type="button"
             aria-label="Close dialog"
             onClick={() => onCloseRef.current()}
-            className="ws-btn flex h-9 w-9 items-center justify-center rounded-lg border border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:border-[#434754] hover:bg-[#272A34] hover:text-[#F5F5F6]"
+            className="ws-btn flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>

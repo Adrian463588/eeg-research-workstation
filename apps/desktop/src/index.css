@@ -1,22 +1,23 @@
 @import "tailwindcss";
 
-:root {
-  --bg-canvas: #0B0C0F;
-  --bg-sidebar: #111216;
-  --bg-surface: #17191E;
-  --bg-surface-raised: #202229;
-  --bg-hover: #272A34;
-  --border-default: #30333C;
-  --border-strong: #434754;
-  --text-primary: #F5F5F6;
-  --text-secondary: #A5A8B1;
-  --text-muted: #8E939E;
-  --accent-primary: #E5484D;
-  --accent-hover: #F25F63;
-  --accent-subtle: #302024;
-  --accent-cta: #C63338;
-  --accent-cta-hover: #D63E43;
-  --accent-cta-active: #A8292E;
+:root,
+[data-theme="dark"] {
+  --bg-canvas: #101114;
+  --bg-sidebar: #14161A;
+  --bg-surface: #181A1E;
+  --bg-surface-raised: #202329;
+  --bg-hover: #282C34;
+  --border-default: #30343B;
+  --border-strong: #464C56;
+  --text-primary: #E9EAEC;
+  --text-secondary: #A5ABB5;
+  --text-muted: #8E95A2;
+  --accent-primary: #CE3945;
+  --accent-hover: #DC4854;
+  --accent-subtle: #311B20;
+  --accent-cta: #CE3945;
+  --accent-cta-hover: #DC4854;
+  --accent-cta-active: #B22D38;
   --focus-ring: #F25F63;
   --status-success: #45B692;
   --status-success-bg: #182B26;
@@ -24,6 +25,37 @@
   --status-warning-bg: #2E2618;
   --status-error: #F36C70;
   --status-error-bg: #351B1E;
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg-canvas: #F6F7F9;
+  --bg-sidebar: #EEF0F4;
+  --bg-surface: #FFFFFF;
+  --bg-surface-raised: #F1F3F6;
+  --bg-hover: #E6E9EF;
+  --border-default: #D5DAE2;
+  --border-strong: #9DA5B2;
+  --text-primary: #15181E;
+  --text-secondary: #414957;
+  --text-muted: #555E6E;
+  --accent-primary: #C42F3B;
+  --accent-hover: #B02530;
+  --accent-subtle: #FDEEEF;
+  --accent-cta: #C42F3B;
+  --accent-cta-hover: #B02530;
+  --accent-cta-active: #8E1B24;
+  --focus-ring: #C42F3B;
+  --status-success: #13795B;
+  --status-success-bg: #E7F5EF;
+  --status-warning: #9A6700;
+  --status-warning-bg: #FDF4E1;
+  --status-error: #C62828;
+  --status-error-bg: #FDECEA;
+  color-scheme: light;
+}
+
+:root {
   --wave-fp1: #7DC8F0;
   --wave-fp2: #B89BFA;
   --wave-f3: #79CCAA;
@@ -56,7 +88,7 @@ body,
   min-height: 100vh;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-family: "Segoe UI Variable", "Segoe UI", "Aptos", system-ui, -apple-system, sans-serif;
 }
 
 .font-mono-tech {

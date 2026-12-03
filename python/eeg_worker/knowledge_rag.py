@@ -73,6 +73,11 @@ _BILINGUAL_EXPANSIONS: dict[str, tuple[str, ...]] = {
     "topomap": ("topomap", "topography", "topografi", "scalp", "map", "mapping", "sensor"),
     "montage": ("montage", "reference", "referensi", "bipolar", "electrode", "elektroda"),
     "comparison": ("comparison", "perbandingan", "compare", "session", "sesi", "statistics", "statistik", "arithmetic", "workload"),
+    "stress": ("stress", "stres", "workload", "beban", "kognitif", "cognitive", "stroop", "sam", "stew", "arithmetic"),
+    "theta": ("theta", "teta", "alpha", "alfa", "memory", "memori", "cognitive", "kognitif", "klimesch"),
+    "gamma": ("gamma", "passband", "filter", "lowpass", "cutoff", "40", "45"),
+    "baseline": ("baseline", "dummy", "feasibility", "kelayakan", "sample", "sampel", "modma"),
+    "developmental": ("developmental", "normative", "norma", "pediatric", "hbn", "age", "usia"),
     "classifier": ("classifier", "classification", "klasifikasi", "leakage", "evaluation", "evaluasi", "prediction", "prediksi", "diagnosis", "biomarker"),
 }
 

@@ -77,9 +77,9 @@ def test_knowledge_bank_validation_and_fts5_retrieval_policy(tmp_path: Path) -> 
 
     kb_path = ROOT / "knowledge" / "eeg" / "EEG_KNOWLEDGE_BANK.json"
     kb = load_and_validate_knowledge_bank(kb_path)
-    assert len(kb["sources"]) == 8
-    assert len(kb["datasets"]) == 10
-    assert len(kb["knowledge_cards"]) == 13
+    assert len(kb["sources"]) == 14
+    assert len(kb["datasets"]) == 12
+    assert len(kb["knowledge_cards"]) == 18
     assert len(kb["kb_sha256"]) == 64
 
     # Unknown source ID must fail validation

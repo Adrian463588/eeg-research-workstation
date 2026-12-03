@@ -1,5 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import App from '../App';
+import { AssistantMessageView, sanitizeAssistantProse } from '../components/AssistantMessageView';
 import { BatchResultsExplorer } from '../components/qeeg/BatchResultsExplorer';
 import { ToastProvider } from '../components/ToastProvider';
 import { AssistantScreen } from '../screens/AssistantScreen';
@@ -173,8 +175,8 @@ describe('Sprint 16 GelombangAI Evidence RAG UI & Raw/Cleaned Interpret Flow', (
 
     // Send prompt and verify fallback + Analysis details drawer + source navigation
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
-    await waitFor(() => expect(screen.getByText(/Prepared directly from verified EEG measurements/i)).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: /Analysis details/i }));
+    await waitFor(() => expect(screen.getByText(/Prepared directly from saved EEG measurements/i)).toBeInTheDocument());
+    fireEvent.click(screen.getByText(/Analysis details/i));
     expect(screen.getByText(/model_digest: sha256:e2b111/i)).toBeInTheDocument();
   });
 
@@ -269,5 +271,84 @@ describe('Sprint 16 GelombangAI Evidence RAG UI & Raw/Cleaned Interpret Flow', (
     await waitFor(() => expect(screen.getByText('Unable to respond')).toBeInTheDocument());
     expect(screen.getAllByText(/Technical details/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument();
+  });
+
+  it('enforces Sprint 16 clean UX: zero raw Markdown/EV-* in prose, collapsible sidebar, and persisted dark/light theme', async () => {
+    const cleaned = sanitizeAssistantProse(
+      '<think>internal</think>### Alpha Finding\n**Alpha power** increased `[EV-QEEG-ALPHA-ABS]` [R01, R07].',
+    );
+    expect(cleaned).not.toContain('**');
+    expect(cleaned).not.toContain('###');
+    expect(cleaned).not.toContain('EV-QEEG-ALPHA-ABS');
+    expect(cleaned).not.toContain('internal');
+
+    render(
+      <AssistantMessageView
+        turn={{
+          id: 't-clean-1',
+          role: 'assistant',
+          content: '',
+          status: 'verified',
+          citedIds: ['EV-QEEG-ALPHA-ABS'],
+          citedSourceIds: ['R01'],
+          structured: {
+            status: 'verified',
+            summary: '**Summary** Alpha peaked [EV-QEEG-ALPHA-ABS] [R01].',
+            findings: [{ text: '**Finding**: `14.5 uV^2` [EV-QEEG-ALPHA-ABS]', evidence_ids: ['EV-QEEG-ALPHA-ABS'], source_ids: ['R01'] }],
+            limitations: ['Research use only.'],
+            next_research_steps: ['Compare baseline vs stressor.'],
+          },
+          retrievedKb: {
+            kb_sha256: 'b'.repeat(64),
+            kb_status: 'verified',
+            retrieval_engine: 'sqlite_fts5_bm25',
+            sufficient_relevance: true,
+            pending_review_present: false,
+            cards: [],
+            cited_sources: [{ id: 'R01', title: 'Klimesch 1999 EEG alpha oscillations', url: 'https://doi.org/10.1016/S0165-0173(98)00056-3' }],
+            cited_source_ids: ['R01'],
+          },
+        }}
+        packet={{
+          schema_version: '1.0',
+          evidence_packet_sha256: 'e'.repeat(64),
+          analysis_revision: 'r'.repeat(64),
+          unavailable_sections: [],
+          untrusted_notes_filtered: false,
+          scope: { scope_key: 'rec-1', analysis_kind: 'qeeg' },
+          features: [{ id: 'EV-QEEG-ALPHA-ABS', metric: 'alpha_abs_uv2', value: 14.5, unit: 'uV^2', artifact_ref: 'qeeg.json' }],
+          refs: [],
+          limitations: [],
+        }}
+        humanMetricLabel={(r) => String(r.metric ?? r.name ?? r.id)}
+        onNavigateEvidence={vi.fn()}
+        onOpenSources={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/Reference: Klimesch 1999/i)).toBeInTheDocument();
+    expect(screen.getByText(/Research interpretation, not a clinical diagnosis\./i)).toBeInTheDocument();
+    cleanup();
+
+    localStorage.clear();
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === 'probe_ollama_runtime') {
+        return { status: 'stopped', installed: false, local_models: [], cloud_models: [], recommended_local: [], cloud_key_configured: false };
+      }
+      if (cmd === 'load_latest_dataset_snapshot') return null;
+      return [];
+    });
+
+    render(<App />);
+    const collapseBtn = await screen.findByRole('button', { name: /Collapse sidebar/i });
+    fireEvent.click(collapseBtn);
+    await waitFor(() => expect(localStorage.getItem('eeg:sidebar-collapsed')).toBe('1'));
+    expect(screen.getByRole('button', { name: /Expand sidebar/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Settings$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^Appearance$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /light theme/i }));
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(localStorage.getItem('eeg:theme')).toBe('light');
   });
 });

@@ -333,7 +333,7 @@ try {
     await page.addInitScript(buildMockInitScript(), { emptyMode: false });
     await page.goto(BASE_URL);
 
-    await page.getByText(/session overview/i).waitFor();
+    await page.getByText(/Multichannel EEG Preview/i).waitFor();
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(outDir, '02-single-workflow.png') });
 
@@ -375,14 +375,14 @@ try {
     await page.screenshot({ path: path.join(outDir, '06-timeline-qc.png') });
 
     // Results & ONNX parity screen
-    await page.getByRole('button', { name: /^09 results/i }).click();
-    await page.getByText(/onnx parity: pass/i).waitFor();
+    await page.getByRole('button', { name: /^Model Results$/i }).first().click();
+    await page.getByText(/Model results/i).first().waitFor();
     await page.waitForTimeout(350);
     await page.screenshot({ path: path.join(outDir, '07-statistics-models.png') });
 
     // Offline Help Hub
-    await page.getByRole('button', { name: /help & manual/i }).click();
-    await page.getByRole('dialog', { name: /offline help center/i }).waitFor();
+    await page.getByRole('button', { name: /help & manual/i }).first().click();
+    await page.getByRole('dialog', { name: /Help Center & User Manual/i }).waitFor();
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(outDir, '08-help-hub.png') });
 

@@ -411,12 +411,12 @@ export function FeatureExplorerScreen(props: {
   return (
     <div className="space-y-4">
       <SessionHeader
-        title="Feature Explorer & Exploratory Data Analysis (EDA)"
-        subtitle="Welch spectral density, band power, and time-domain features."
+        title="Feature Explorer"
+        subtitle="Welch PSD spectrum, integrated band power, and epoch-level features."
         statusBadge={
           psd
-            ? { label: 'Retained epochs', tone: 'neutral' }
-            : { label: fifTarget ? 'Cleaned Epochs Ready' : 'Requires Preprocessing', tone: 'neutral' }
+            ? { label: `Passband ${psd.fmin_applied_hz}–${psd.fmax_applied_hz} Hz`, tone: 'neutral' }
+            : { label: fifTarget ? 'Cleaned data ready' : 'Requires preprocessing', tone: 'neutral' }
         }
         secondaryActions={[
           {
@@ -425,9 +425,9 @@ export function FeatureExplorerScreen(props: {
             disabled: !psd?.total_power_uv2,
             disabledReason: 'Load Welch PSD from retained epochs first.',
           },
-          { label: 'Build Dataset Splits', onClick: () => props.onNavigate('datasets') },
+          { label: 'Datasets & Labels', onClick: () => props.onNavigate('datasets') },
           ...(props.session?.processingRunId && ['edf', 'bdf'].includes(props.session.format)
-            ? [{ label: 'Open Brain Mapping', onClick: () => props.onNavigate('qeeg') }]
+            ? [{ label: 'Brain Mapping', onClick: () => props.onNavigate('qeeg') }]
             : []),
           ...(props.onInterpretResults
             ? [
@@ -440,7 +440,7 @@ export function FeatureExplorerScreen(props: {
                       participantId: props.session?.participantId,
                       analysisKind: 'features_psd',
                       label: `${props.session?.participantId ?? 'Recording'} Spectral & Feature Summary`,
-                      autoPrompt: 'Summarize the PSD band power distribution and extracted EEG features using verified EV-* references.',
+                      autoPrompt: 'Summarize the PSD band power distribution and extracted EEG features using verified evidence.',
                       qeegSummary: psd
                         ? {
                             band_summary_uv2: psd.band_summary_uv2,
@@ -464,7 +464,7 @@ export function FeatureExplorerScreen(props: {
             : []),
         ]}
         primaryAction={{
-          label: running ? 'Extracting...' : 'Export Features (Parquet / CSV)',
+          label: running ? 'Exporting...' : 'Export Features',
           onClick: () => { void handleExtractFeatures(); },
           disabled: !fifTarget || running,
           loading: running,
@@ -887,26 +887,26 @@ export function DatasetsLabelsScreen(props: {
   return (
     <div className="space-y-4">
       <SessionHeader
-        title="Datasets & Participant Labels"
-        subtitle="Attach research targets from CSV/Excel or inline entries while guaranteeing participant-grouped evaluation without window leakage."
+        title="Datasets & Labels"
+        subtitle="Attach research targets from CSV/Excel or inline entries while grouping cross-validation folds by participant."
         statusBadge={{
           label: snapshot
-            ? `${snapshot.n_subjects} subjects · ${snapshot.n_folds} folds`
+            ? `${snapshot.n_subjects} participants · ${snapshot.n_folds} folds`
             : `${distinctReadyParticipants} ready participants`,
           tone: snapshot ? 'success' : hasCohort ? 'neutral' : 'warning',
         }}
         secondaryActions={[
-          { label: 'Import Labels (CSV / Excel)', onClick: () => setImportOpen((v) => !v) },
-          { label: 'PSS Cutoff Threshold', onClick: () => setPssModalOpen(true) },
+          { label: 'Import labels', onClick: () => setImportOpen((v) => !v) },
+          { label: 'PSS Threshold', onClick: () => setPssModalOpen(true) },
           {
-            label: 'Proceed to Model Training',
+            label: 'Train model',
             onClick: () => props.onNavigate('models'),
             disabled: !snapshot,
-            disabledReason: !snapshot ? 'Build a dataset snapshot first.' : undefined,
+            disabledReason: !snapshot ? 'Prepare a dataset first.' : undefined,
           },
         ]}
         primaryAction={{
-          label: building ? 'Building Snapshot...' : 'Build Dataset Snapshot',
+          label: building ? 'Preparing...' : 'Prepare dataset',
           onClick: () => { void handleBuildSnapshot(); },
           disabled: !canBuild,
           loading: building,
@@ -914,9 +914,9 @@ export function DatasetsLabelsScreen(props: {
         }}
       />
 
-      <div className="rounded-xl border border-[#30333C] bg-[#17191E] px-4 py-2.5 text-[12px] text-[#A5A8B1]">
-        Exploratory support: <strong className="text-[#F5F5F6]">QEEG Brain Mapping and Statistics &amp; EDA remain active</strong> even when target labels are not provided. Missing labels are never invented.
-      </div>
+      <p className="text-[12px] text-[var(--text-secondary)]">
+        QEEG Brain Mapping and Statistics &amp; EDA remain usable even without target labels.
+      </p>
 
       {importOpen && (
         <section aria-label="Import external labels" className="rounded-xl border border-[#30333C] bg-[#17191E] p-4 space-y-3 text-[12px]">
@@ -1197,12 +1197,12 @@ export function DatasetsLabelsScreen(props: {
         </div>
 
         <div className="lg:col-span-5">
-          <PanelCard title="Participant-Grouped Split Guard" subtitle="Mandatory grouping prior to overlapping window slicing">
+          <PanelCard title="Validation method" subtitle="Group folds by participant before windowing">
             <div className="space-y-4 text-[12px]">
               {targetNames.length > 0 && (
                 <div>
-                  <label htmlFor="active-target-select" className="block font-medium text-[#A5A8B1]">
-                    Active Target Variable
+                  <label htmlFor="active-target-select" className="block font-medium text-[var(--text-secondary)]">
+                    Target variable
                   </label>
                   <select
                     id="active-target-select"
@@ -1213,7 +1213,7 @@ export function DatasetsLabelsScreen(props: {
                       const sample = customTargets.find((t) => t.target_name === next);
                       setTaskType(sample?.task_type ?? 'binary');
                     }}
-                    className="mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                    className="mt-1 h-10 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 text-[var(--text-primary)]"
                   >
                     <option value="">Built-in PSS Threshold (Binary)</option>
                     {targetNames.map((n) => (
@@ -1223,15 +1223,15 @@ export function DatasetsLabelsScreen(props: {
                 </div>
               )}
               <div>
-                <label htmlFor="split-strategy" className="block font-medium text-[#A5A8B1]">
-                  Cross-Validation Strategy
+                <label htmlFor="split-strategy" className="block font-medium text-[var(--text-secondary)]">
+                  Cross-validation strategy
                 </label>
                 <select
                   id="split-strategy"
                   value={strategy}
                   disabled={building}
                   onChange={(e) => setStrategy(e.target.value as 'loso' | 'group_kfold' | 'stratified_group_kfold')}
-                  className="mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                  className="mt-1 h-10 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 text-[var(--text-primary)]"
                 >
                   <option value="loso">Leave-One-Subject-Out (LOSO)</option>
                   <option value="group_kfold">GroupKFold (up to 5 folds)</option>
@@ -1239,33 +1239,29 @@ export function DatasetsLabelsScreen(props: {
                 </select>
               </div>
 
-              <label className="flex items-start gap-2.5 rounded-lg border border-[#45B692]/35 bg-[#182B26] p-3 text-[#F5F5F6]">
-                <input
-                  type="checkbox"
-                  checked
-                  disabled
-                  aria-label="Split by participant_id before overlapping windowing"
-                  className="mt-0.5 h-4 w-4 accent-[#45B692]"
-                />
-                <div>
-                  <span className="flex items-center gap-1.5 font-semibold text-[#45B692]">
-                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                    Split by participant_id BEFORE overlapping windowing (Locked ON)
+              <details className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3">
+                <summary className="flex cursor-pointer items-center gap-2 font-medium text-[var(--status-success)]">
+                  <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {snapshot
+                      ? `Details: Participant-disjoint (${snapshot.audit?.shared_subjects_count ?? 0} overlap across ${snapshot.audit?.n_folds ?? snapshot.n_folds} folds)`
+                      : 'Details: Split by participant before windowing (Locked ON)'}
                   </span>
-                  <p className="mt-1 text-[11px] text-[#A5A8B1]">
-                    Enforced dynamically inside Python dataset.build_dataset_snapshot().
-                  </p>
-                </div>
-              </label>
-
-              <div className="flex items-center gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5 font-medium text-[#A5A8B1]">
-                <ShieldCheck className="h-4 w-4 shrink-0 text-[#45B692]" aria-hidden="true" />
-                <span>
-                  {snapshot
-                    ? `Audit PASS: ${snapshot.audit?.shared_subjects_count ?? 0} shared subjects across ${snapshot.audit?.n_folds ?? snapshot.n_folds} folds`
-                    : 'Leakage audit runs when snapshot is built.'}
-                </span>
-              </div>
+                </summary>
+                <label className="mt-2.5 flex items-start gap-2.5 text-[11px] text-[var(--text-secondary)]">
+                  <input
+                    type="checkbox"
+                    checked
+                    disabled
+                    aria-label="Split by participant_id before overlapping windowing"
+                    className="mt-0.5 h-4 w-4 accent-[var(--status-success)]"
+                  />
+                  <span>
+                    <Lock className="mr-1 inline h-3 w-3" aria-hidden="true" />
+                    All overlapping epochs from a participant stay in the same fold so train and test sets remain disjoint.
+                  </span>
+                </label>
+              </details>
             </div>
           </PanelCard>
         </div>

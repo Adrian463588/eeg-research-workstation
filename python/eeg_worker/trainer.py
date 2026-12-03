@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 import torch
 from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
+from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression, Ridge
@@ -593,6 +594,15 @@ def train_model(
         y_true_arr = np.asarray(oof_true, dtype=np.float64)
         y_pred_arr = np.asarray(oof_preds_reg, dtype=np.float64)
         loso_metrics = _compute_regression_metrics(y_true_arr, y_pred_arr)
+        dummy_preds_reg: list[float] = []
+        for fold in folds:
+            tr_idx = fold["train_indices"]
+            te_idx = fold["test_indices"]
+            dummy = DummyRegressor(strategy="mean")
+            dummy.fit(np.zeros((len(tr_idx), 1)), y[tr_idx])
+            dummy_preds_reg.extend(dummy.predict(np.zeros((len(te_idx), 1))).tolist())
+        dummy_metrics = _compute_regression_metrics(y_true_arr, np.asarray(dummy_preds_reg, dtype=np.float64))
+        dummy_metrics["strategy"] = "dummy_mean"
         loso_metrics.update(
             {
                 "task_type": task_type,
@@ -601,6 +611,7 @@ def train_model(
                 "confusion_matrix": [],
                 "class_labels": [],
                 "per_class": {},
+                "baseline_metrics": dummy_metrics,
                 "participant_metrics": _compute_participant_regression_metrics(
                     oof_participants, y_true_arr, y_pred_arr
                 ),
@@ -624,11 +635,30 @@ def train_model(
         y_true_arr = np.asarray(oof_true, dtype=np.int64)
         y_probs_arr = np.vstack(oof_probs)
         loso_metrics = _compute_classification_metrics(y_true_arr, y_probs_arr, classes, label_map)
+        dummy_probs_list: list[np.ndarray] = []
+        for fold in folds:
+            tr_idx = fold["train_indices"]
+            te_idx = fold["test_indices"]
+            dummy_clf = DummyClassifier(strategy="most_frequent")
+            dummy_clf.fit(np.zeros((len(tr_idx), 1)), y[tr_idx])
+            d_raw = dummy_clf.predict_proba(np.zeros((len(te_idx), 1)))
+            aligned = np.zeros((len(te_idx), len(classes)), dtype=np.float64)
+            for col_i, cls_val in enumerate(dummy_clf.classes_):
+                if int(cls_val) in classes:
+                    aligned[:, classes.index(int(cls_val))] = d_raw[:, col_i]
+            dummy_probs_list.append(aligned)
+        dummy_cls_metrics = _compute_classification_metrics(y_true_arr, np.vstack(dummy_probs_list), classes, label_map)
         loso_metrics.update(
             {
                 "task_type": task_type,
                 "target": manifest.get("target", "participant_classification"),
                 "n_folds": len(folds),
+                "baseline_metrics": {
+                    "strategy": "dummy_most_frequent",
+                    "accuracy": dummy_cls_metrics["accuracy"],
+                    "balanced_accuracy": dummy_cls_metrics["balanced_accuracy"],
+                    "macro_f1": dummy_cls_metrics["macro_f1"],
+                },
                 "participant_metrics": _compute_participant_classification_metrics(
                     oof_participants, y_true_arr, y_probs_arr, classes, label_map
                 ),
@@ -671,6 +701,27 @@ def train_model(
         loso_metrics["training_history"] = agg_curve
         loso_metrics["fold_validation_details"] = fold_val_details
 
+    n_unique_participants = len(set(oof_participants))
+    n_eval_predictions = len(oof_true)
+    class_dist = (
+        {label_map.get(str(c), str(c)): int(np.sum(y == c)) for c in classes}
+        if not is_regression
+        else {}
+    )
+    loso_metrics["evaluation_scope"] = {
+        "n_participants": n_unique_participants,
+        "n_epochs": int(len(df)),
+        "n_predictions": n_eval_predictions,
+        "aggregation_method": "pooled_held_out_epochs",
+        "participant_aggregation": "mean_prediction_per_participant" if is_regression else "mean_probability_per_participant",
+        "class_distribution": class_dist,
+        "feasibility_only": n_unique_participants <= 10,
+        "feasibility_note": (
+            f"Feasibility-only sample (N={n_unique_participants} participants, {n_eval_predictions} held-out epochs): results have wide variance and are not generalizable."
+            if n_unique_participants <= 10
+            else f"Participant-disjoint held-out evaluation across N={n_unique_participants} participants ({n_eval_predictions} held-out epochs)."
+        ),
+    }
     loso_metrics["fold_imputation_leakage_free"] = track == "classical_ml"
     loso_metrics["history"] = fold_history
     loso_metrics["inference_latency_ms"] = inference_latency_ms

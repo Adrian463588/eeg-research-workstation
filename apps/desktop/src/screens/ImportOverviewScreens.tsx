@@ -357,24 +357,24 @@ export function ImportScreen(props: {
   return (
     <div className="space-y-4">
       <SessionHeader
-        title="Import EEG Recording"
-        subtitle="Open EDF, BDF, BrainVision, EEGLAB, FIF, or tabular CSV/Excel files for offline research analysis."
+        title="Import EEG"
+        subtitle="Select an EDF, BDF, BrainVision, EEGLAB, FIF, CSV, or Excel recording."
         statusBadge={
           probeError || importError
-            ? { label: 'Validation Blocked', tone: 'error' }
+            ? { label: 'Check file', tone: 'error' }
             : headerMismatch
-              ? { label: 'Header Notice · Ready to Import', tone: 'warning' }
+              ? { label: 'Header notice · Ready', tone: 'warning' }
               : probe?.supported
-                ? { label: 'File Verified · Ready to Import', tone: 'success' }
-                : { label: 'Original file protected', tone: 'neutral' }
+                ? { label: 'Ready to import', tone: 'success' }
+                : undefined
         }
         primaryAction={{
-          label: importing ? 'Importing...' : 'Validate & Import',
+          label: importing ? 'Importing...' : 'Import EEG',
           onClick: () => { void handleValidateAndImport(); },
           disabled: isBlocked,
           loading: importing,
           disabledReason: !probe
-            ? 'Probe a supported EEG file first.'
+            ? 'Select a supported EEG file first.'
             : !probe.supported
               ? 'Selected file failed validation.'
               : !csvValid
@@ -458,12 +458,12 @@ export function ImportScreen(props: {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="space-y-4 lg:col-span-7">
           <PanelCard
-            title="Recording Details & Source Verification"
-            subtitle="Files are probed locally without modification; validated copies are locked in data/raw/ read-only."
+            title="Select EEG Recording"
+            subtitle="Drop a file or choose from disk. Original source files are kept unchanged."
             rightSlot={
               <InfoTooltip
-                label="Raw file immutability policy"
-                content="Copies source files into data/raw/ with read-only permissions and records their SHA-256 digest before parsing."
+                label="Original file protection"
+                content="Original recordings are copied to your workspace in read-only mode so raw signals are never altered."
               />
             }
           >
@@ -959,13 +959,6 @@ export function OverviewScreen(props: {
   const durationMins = Math.floor(wholeSeconds / 60);
   const durationRem = wholeSeconds % 60;
 
-  const stageItems: Array<{ label: string; ready: boolean; route: RouteId }> = [
-    { label: '1. Raw Ingested', ready: Boolean(props.session), route: 'import' },
-    { label: '2. Signal Read', ready: Boolean(previewWindow), route: 'explorer' },
-    { label: '3. Epochs Saved', ready: Boolean(props.session.epochsFifPath), route: 'preprocess' },
-    { label: '4. EDA Features', ready: Boolean(props.session.parquetPath), route: 'features' },
-  ];
-
   const nextAction: { message: string; buttonLabel: string; route: RouteId } = !props.session.epochsFifPath
     ? {
         message: 'Raw recording verified. Clean & epoch channels in Preprocessing next.',
@@ -987,21 +980,21 @@ export function OverviewScreen(props: {
   return (
     <div className="space-y-4">
       <SessionHeader
-        title={`Session Overview · ${props.session.fileName}`}
+        title={props.session.fileName}
         subtitle={`Participant ${props.session.participantId} · ${props.session.protocolName}`}
         statusBadge={{
-          label: props.session.epochsFifPath ? 'Cleaned data saved' : 'Raw Imported',
+          label: props.session.epochsFifPath ? 'Cleaned data ready' : 'Raw imported',
           tone: props.session.epochsFifPath ? 'success' : 'neutral',
         }}
         secondaryActions={[
-          { label: 'Clear Session', onClick: () => setConfirmClearOpen(true) },
           { label: 'Switch File', onClick: () => props.onNavigate('import') },
           ...(props.session?.processingRunId && ['edf', 'bdf'].includes(props.session.format)
-            ? [{ label: 'Open Brain Mapping', onClick: () => props.onNavigate('qeeg') }]
+            ? [{ label: 'Brain Mapping', onClick: () => props.onNavigate('qeeg') }]
             : []),
+          { label: 'Clear Session', onClick: () => setConfirmClearOpen(true) },
         ]}
         primaryAction={{
-          label: 'Open Signal Explorer',
+          label: 'Explore Signal',
           onClick: () => props.onNavigate('explorer'),
         }}
       />
@@ -1050,32 +1043,15 @@ export function OverviewScreen(props: {
       )}
       {props.recordingError && <QCNotice tone="error" title="Cannot Open Recording" detail={props.recordingError} />}
 
-      <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#30333C] bg-[#17191E] p-3 text-[11px] md:grid-cols-4">
-        {stageItems.map((step) => (
-          <button
-            key={step.label}
-            type="button"
-            onClick={() => props.onNavigate(step.route)}
-            className={`ws-btn min-h-9 rounded-lg border px-2.5 py-2 text-left font-medium ${
-              step.ready
-                ? 'border-[#45B692]/35 bg-[#182B26] text-[#45B692] hover:bg-[#1E3730]'
-                : 'border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:border-[#434754] hover:text-[#F5F5F6]'
-            }`}
-          >
-            {step.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#45B692]/35 bg-[#182B26]/70 px-4 py-2.5 text-[12px]">
-        <span className="text-[#F5F5F6]">
-          <strong className="text-[#45B692]">Recommended Next Step:</strong> {nextAction.message}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3 text-[13px]">
+        <span className="text-[var(--text-primary)]">
+          <strong className="text-[var(--status-success)]">Next step:</strong> {nextAction.message}
         </span>
         <ActionButton
           variant="secondary"
           size="sm"
           onClick={() => props.onNavigate(nextAction.route)}
-          icon={<ArrowRight className="h-3.5 w-3.5 text-[#45B692]" aria-hidden="true" />}
+          icon={<ArrowRight className="h-3.5 w-3.5 text-[var(--status-success)]" aria-hidden="true" />}
         >
           {nextAction.buttonLabel}
         </ActionButton>

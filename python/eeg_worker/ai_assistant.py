@@ -80,6 +80,44 @@ SYSTEM_PROMPT = (
 )
 
 
+_MD_HEADING_RE = re.compile(r"(?m)^\s*#{1,6}\s+")
+_MD_BOLD_RE = re.compile(r"\*\*(.+?)\*\*|__(.+?)__")
+_MD_CODE_RE = re.compile(r"`([^`]+)`")
+_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
+_BRACKET_EV_RE = re.compile(r"\s*[\[(]\s*EV-[A-Z0-9-]+\s*(?:,\s*EV-[A-Z0-9-]+\s*)*[\])]")
+
+
+def _clean_user_prose(text: str) -> str:
+    """Strip stray Markdown tokens, <think> blocks, or raw EV-* IDs from user-facing prose."""
+    out = _THINK_BLOCK_RE.sub("", str(text or ""))
+    out = _MD_HEADING_RE.sub("", out)
+    out = _MD_BOLD_RE.sub(lambda m: m.group(1) or m.group(2) or "", out)
+    out = _MD_CODE_RE.sub(lambda m: m.group(1) or "", out)
+    out = _BRACKET_EV_RE.sub("", out)
+    out = _EV_REF_RE.sub("", out)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    return out.strip()
+
+
+def _sanitize_structured_prose(payload: dict[str, Any]) -> dict[str, Any]:
+    cleaned = dict(payload)
+    cleaned["summary"] = _clean_user_prose(str(cleaned.get("summary") or ""))
+    cleaned["findings"] = [
+        {
+            **item,
+            "text": _clean_user_prose(str(item.get("text") or "")),
+        }
+        for item in (cleaned.get("findings") or [])
+    ]
+    cleaned["limitations"] = [
+        t for t in (_clean_user_prose(str(x)) for x in (cleaned.get("limitations") or [])) if t
+    ]
+    cleaned["next_research_steps"] = [
+        t for t in (_clean_user_prose(str(x)) for x in (cleaned.get("next_research_steps") or [])) if t
+    ]
+    return cleaned
+
+
 def _allowed_numeric_pool(evidence_packet: dict[str, Any], prompt: str = "") -> list[float]:
     pool: list[float] = []
     for ref in evidence_packet.get("refs") or []:
@@ -94,6 +132,22 @@ def _allowed_numeric_pool(evidence_packet: dict[str, Any], prompt: str = "") -> 
     pid = str((evidence_packet.get("scope") or {}).get("participant_id") or "")
     for m in re.findall(r"\d+", pid):
         pool.append(float(int(m)))
+    # Include verified band bounds (Hz) so models citing standard band ranges (e.g. 8-12 Hz) pass cleanly
+    bands = evidence_packet.get("bands")
+    if isinstance(bands, dict):
+        for binfo in bands.values():
+            if isinstance(binfo, dict):
+                for bk in ("fmin", "fmax", "fmin_hz", "fmax_hz"):
+                    bv = binfo.get(bk)
+                    if isinstance(bv, (int, float)) and math.isfinite(float(bv)):
+                        pool.append(float(bv))
+    elif isinstance(bands, list):
+        for binfo in bands:
+            if isinstance(binfo, dict):
+                for bk in ("fmin", "fmax", "fmin_hz", "fmax_hz"):
+                    bv = binfo.get(bk)
+                    if isinstance(bv, (int, float)) and math.isfinite(float(bv)):
+                        pool.append(float(bv))
     # Allow user-echoed reference numbers strictly from question bounds when stating unavailability (e.g. "95%", "30-45 Hz")
     if prompt:
         for m in re.findall(r"-?\d+(?:\.\d+)?", prompt):
@@ -314,13 +368,22 @@ def validate_structured_rag_response(
 
     valid_ev_ids = {str(f["id"]) for f in (snapshot.get("features") or snapshot.get("refs") or [])}
     valid_src_ids = {str(s["id"]) for s in (retrieved_kb.get("cited_sources") or [])}
-    pool = _allowed_numeric_pool({"scope": snapshot.get("scope") or {}, "refs": snapshot.get("features") or []}, prompt=prompt)
+    pool = _allowed_numeric_pool(
+        {"scope": snapshot.get("scope") or {}, "refs": snapshot.get("features") or [], "bands": snapshot.get("bands")},
+        prompt=prompt,
+    )
     proto = snapshot.get("protocol") or {}
     if isinstance(proto.get("sampling_hz"), (int, float)):
         pool.append(float(proto["sampling_hz"]))
+    if isinstance(proto.get("channels"), list) and proto["channels"]:
+        pool.append(float(len(proto["channels"])))
     qc = snapshot.get("qc") or {}
-    if isinstance(qc.get("usable_seconds"), (int, float)):
-        pool.append(float(qc["usable_seconds"]))
+    for qk in ("usable_seconds", "rejected_epochs", "total_epochs"):
+        if isinstance(qc.get(qk), (int, float)):
+            pool.append(float(qc[qk]))
+    # Include standard canonical band edges only when spectral data exist in snapshot
+    if snapshot.get("bands") or any(str(f.get("section") or "") in {"qeeg", "psd", "batch"} for f in (snapshot.get("features") or [])):
+        pool.extend([0.5, 1.0, 4.0, 8.0, 12.0, 13.0, 30.0, 40.0, 45.0])
 
     cited_ev: list[str] = []
     cited_src: list[str] = []
@@ -534,8 +597,8 @@ def run_evidence_rag_assistant(
     rag_system = (
         "You are GelombangAI, an offline EEG scientific interpretation assistant for psychology researchers. STRICT CONTRACT:\n"
         "1. Output MUST obey the provided JSON Schema (status: ok/limited/insufficient, summary, findings, limitations, next_research_steps, classifier_ref).\n"
-        "2. Answer concisely in clear Indonesian or English matching the user's question, explaining what measurements show, research context, and limitations without robotic EV-* codes in prose.\n"
-        "3. Every number in summary and findings MUST come from SNAPSHOT_AND_RAG_JSON without new math.\n"
+        "2. Write clean plain prose in Indonesian or English matching the user's question. NEVER include Markdown symbols (**, ###, backticks), raw JSON, or EV-* codes inside summary, findings[].text, limitations, or next_research_steps.\n"
+        "3. Every number in summary and findings MUST come from SNAPSHOT_AND_RAG_JSON without inventing new numbers or unprinted calculations.\n"
         "4. Populate findings[].evidence_ids strictly from snapshot feature IDs and source_ids strictly from allowed_source_ids.\n"
         "5. Never diagnose clinical disorders, disease probabilities, or normal/abnormal labels; state raw/QC/review_status caveats explicitly."
     )
@@ -565,7 +628,7 @@ def run_evidence_rag_assistant(
         )
         chk1 = validate_structured_rag_response(first["content"], snapshot=snapshot, retrieved_kb=retrieved_kb, prompt=prompt)
         if chk1["valid"]:
-            struct = chk1["structured"]
+            struct = _sanitize_structured_prose(chk1["structured"])
             return {
                 "status": "completed",
                 "structured": struct,
@@ -603,7 +666,7 @@ def run_evidence_rag_assistant(
         )
         chk2 = validate_structured_rag_response(second["content"], snapshot=snapshot, retrieved_kb=retrieved_kb, prompt=prompt)
         if chk2["valid"]:
-            struct = chk2["structured"]
+            struct = _sanitize_structured_prose(chk2["structured"])
             return {
                 "status": "completed",
                 "structured": struct,

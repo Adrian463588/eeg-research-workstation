@@ -383,6 +383,7 @@ pub async fn build_ai_evidence_packet(scope: Value) -> Result<Value, String> {
             || eda_summary.is_some()
             || feature_summary.is_some()
             || ml_metrics.is_some()
+            || root.join("analyses").is_dir()
             || scope.get("resolve_snapshot").and_then(|v| v.as_bool()).unwrap_or(false);
 
         let mut packet_val = if should_snapshot {

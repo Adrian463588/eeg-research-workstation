@@ -4,10 +4,10 @@
 
 ## Step 1 — Load Real EDF Signal & Raw Stage Inspection
 1. Launch `EEG Research Workstation` (`v0.9.0`, fully offline Windows desktop app).
-2. In **Import EEG**, import a genuine EDF recording (`0000888.EDF` or an EEGMAT subject recording `Subject00_1.edf`).
+2. In **Import EEG**, import a genuine EDF recording (`Subject00_1.edf` from the validated EEGMAT corpus or another laboratory `.edf`/`.fif` file).
 3. Navigate to **Signal Explorer**, select an active time window (e.g., `0–20 s`), and inspect raw amplitude, bad channels, and Welch spectrum.
 4. Click **Interpret results** directly from **Signal Explorer**.
-   - *Highlight for Judges:* `GelombangAI` receives an immutable `raw`-stage `EvidenceSnapshot` (`stage: raw`, `protocol`, `qc`, `EV-RAW-*`, `EV-PSD-*`), displays the **raw** stage pill, surfaces raw artifact limitations automatically (`KB-001`, `R03`), and refuses health claims on uncleaned signals.
+   - *Highlight for Judges:* `GelombangAI` receives an immutable `raw`-stage `EvidenceSnapshot` (`stage: raw`, protocol, QC, and `raw`/`psd` metrics), displays the **raw** stage badge, surfaces raw artifact limitations automatically (`KB-001`, `R03`), and refuses health claims on uncleaned signals while keeping plain-English prose free of raw technical IDs.
 
 ## Step 2 — Preprocessing, Cleaned Stage & QEEG Gamma Transparency
 1. Navigate to **Preprocessing** -> inspect cleaning parameters (e.g., `1–40 Hz` bandpass) -> click **Interpret results** (`cleaned` stage).

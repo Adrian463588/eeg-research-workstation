@@ -124,7 +124,7 @@ describe('Sprint 12 QEEG Montage Repair & Interactive Signal Explorer', () => {
     await user.selectOptions(screen.getByLabelText(/band preset/i), 'eeg32');
     await user.click(screen.getByLabelText(/include log power/i));
 
-    await user.click(screen.getByRole('button', { name: /generate qeeg/i }));
+    await user.click(screen.getByRole('button', { name: /^Analyze$/i }));
     await user.click(await screen.findByRole('button', { name: /view results/i }));
 
     expect(await screen.findByText(/independent per-band color scales/i)).toBeInTheDocument();
@@ -368,7 +368,7 @@ describe('Sprint 12 QEEG Montage Repair & Interactive Signal Explorer', () => {
 
     const { container } = render(<QeegScreen recordingId="rec-s12-815" />);
     await user.click(screen.getByRole('button', { name: /use current cleaned recording/i }));
-    await user.click(await screen.findByRole('button', { name: /generate qeeg/i }));
+    await user.click(await screen.findByRole('button', { name: /^Analyze$/i }));
 
     const setupBtn = await screen.findByRole('button', { name: /setup standard 10–20 for eeg32/i });
     expect(setupBtn).toBeInTheDocument();
@@ -384,13 +384,13 @@ describe('Sprint 12 QEEG Montage Repair & Interactive Signal Explorer', () => {
     expect(screen.getByText(/enter the reviewing researcher's name/i)).toBeInTheDocument();
 
     // Attempting Generate QEEG while Montage reviewer is blank shows alert WITHOUT wiping existing result
-    await user.click(screen.getByRole('button', { name: /generate qeeg/i }));
+    await user.click(screen.getByRole('button', { name: /^Analyze$/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/enter the researcher who reviewed this montage/i);
     expect(screen.getByText(/scalp map requires reviewed standard 10–20 montage/i)).toBeInTheDocument();
 
     // Entering Montage reviewer and generating QEEG auto-renders the scalp topomap without needing to click View results
     await user.type(reviewerInput, 'Dr. QA');
-    await user.click(screen.getByRole('button', { name: /generate qeeg/i }));
+    await user.click(screen.getByRole('button', { name: /^Analyze$/i }));
 
     expect(await screen.findByRole('img', { name: /welch band-power scalp maps/i })).toBeInTheDocument();
     expect(screen.getByText(/figure and tables ready/i)).toBeInTheDocument();

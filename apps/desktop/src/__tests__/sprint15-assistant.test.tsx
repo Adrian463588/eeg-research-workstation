@@ -143,7 +143,7 @@ describe('Sprint 15 EP-09 & EP-10 AI Research Assistant UI', () => {
     await user.type(promptBox, 'Summarize alpha power');
     await user.click(screen.getByRole('button', { name: /Send message/i }));
     await waitFor(() => expect(screen.getByText(/Measured alpha power was 34\.2/i)).toBeInTheDocument());
-    expect(screen.getAllByText('EV-QEEG-ALPHA-ABS').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/verified_metrics: .*EV-QEEG-ALPHA-ABS/i).length).toBeGreaterThanOrEqual(1);
 
     // Export Markdown/JSON & delete prior session
     await user.click(screen.getByRole('button', { name: /Export Chat/i }));

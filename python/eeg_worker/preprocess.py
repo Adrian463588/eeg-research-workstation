@@ -402,4 +402,19 @@ def preprocess_recording(
         "manifest": manifest,
     }
     (out_dir / "preprocessing_result.json").write_text(json.dumps(result), encoding="utf-8")
+    try:
+        from .analysis_artifacts import write_cleaning_analysis
+
+        analysis_root = out_dir.parent.parent if out_dir.parent.name == "processed" else out_dir
+        cleaning_json = write_cleaning_analysis(
+            analysis_root,
+            analysis_id=f"clean-{recording_id}",
+            recording_id=recording_id,
+            manifest=manifest,
+            result=result,
+            source_hash=manifest.get("cleaned_sha256") or npy_sha256,
+        )
+        result["analysis_json_path"] = str(cleaning_json)
+    except Exception:
+        result["analysis_json_path"] = None
     return result

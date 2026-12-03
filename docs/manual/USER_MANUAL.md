@@ -47,15 +47,16 @@ EEG Research Workstation is a local, offline-first desktop application designed 
 
 Every screen shares a consistent navigation shell:
 
-- **Left Sidebar (14 Screens + Help & Manual):** Grouped under `Workspace` (`Import EEG`, `Batch EEG`, `Overview`, `Signal Explorer`, `Preprocessing`, `Feature Explorer`, `Statistics & EDA`), `Research & AI` (`Research Workbench`, `QEEG Brain Mapping`, `Datasets & Labels`, `Model Training`, `Model Results`, `AI Research Assistant`), and `System` (`Settings`, `Help & Manual`).
+- **Left Sidebar (Collapsible, 14 Screens + Help & Manual):** Grouped under `Workspace` (`Import EEG`, `Batch EEG`, `Overview`, `Signal Explorer`, `Preprocessing`, `Feature Explorer`, `Statistics & EDA`), `Research & AI` (`Research Workbench`, `QEEG Brain Mapping`, `Datasets & Labels`, `Model Training`, `Model Results`, `AI Research Assistant`), and `System` (`Settings`, `Help & Manual`). Toggle icon-only mode anytime using the sidebar collapse button.
 - **Top Header Bar:**
   - **`Back` (`Alt+Left`):** Steps backward through recent screens.
-  - **Breadcrumb:** Displays active group, current screen, and loaded SQLite session filename.
+  - **Breadcrumb:** Displays active group, current screen, and loaded recording filename when viewing single-recording workspaces.
   - **Active Job Pill:** Appears whenever background MNE/Batch/Training jobs run; clicking jumps directly to the active job screen.
-  - **`Help & Manual` (`F1`):** Accessible from the sidebar footer and top bar to open the offline Help Center and launch this PDF User Manual.
+  - **Dark / Light Theme:** Switch between Dark lab canvas and Light high-contrast mode in **`Settings → Appearance`**.
+  - **`Help & Manual` (`F1`):** Accessible from the sidebar footer to open the **Help Center & User Manual** and launch this PDF User Manual.
 - **Contextual Onboarding Primitives:**
   - **Welcome Goal Selector:** Optional starting chooser (`Process a Single EEG Recording`, `Process Multiple Participants`, `Continue Previous Research`, or `Maybe Later`). Never locks sidebar controls.
-  - **Dockable Task Checklist:** Collapsible progress header tracking real completed backend artifacts (`1..5`) for Single or Batch workflows.
+  - **Contextual Step Guidance:** Overview progress summary tracking real completed backend artifacts (`1..5`) for Single or Batch workflows.
   - **Anchored Spotlight Popover:** Non-modal contextual tip (`<= 3` consecutive steps per task) anchored directly to the next actionable button. Advances automatically when the action completes; dismiss anytime with `Maybe Later`, `Close`, or `Escape`.
   - **Requirement Badges & Tooltips:** Inputs carry semantic `Required`, `Optional`, or `Review Required` tags plus `?` help tooltips.
 
@@ -81,11 +82,11 @@ Every screen shares a consistent navigation shell:
 
 Use the `Workspace` screens (`Import EEG` through `Statistics & EDA`) when exploring or cleaning one recording at a time:
 
-1. **`Import EEG`:** Drag and drop an `.edf`, `.bdf`, `.vhdr`, `.set`, `.fif`, `.csv`, `.xlsx`, or `.rar` file (or click **`Browse Native File...`**). Tabular CSV/XLSX files expose a 50-row preview and column mapping wizard (time column, EEG channels, voltage unit `µV`/`mV`/`V`, sampling rate Hz). Click **`Validate & Import`** to lock a read-only SHA-256 copy under `data/raw/`.
+1. **`Import EEG`:** Drag and drop an `.edf`, `.bdf`, `.vhdr`, `.set`, `.fif`, `.csv`, `.xlsx`, or `.rar` file (or click **`Browse Native File...`**). Tabular CSV/XLSX files expose a 50-row preview and column mapping wizard (time column, EEG channels, voltage unit `µV`/`mV`/`V`, sampling rate Hz). Click **`Import EEG`** to lock a read-only SHA-256 copy under `data/raw/`.
    - *Tip:* If you drop a folder containing multiple recordings in `Import EEG`, click **`Open All in Batch EEG ->`** to switch to batch processing cleanly.
-2. **`Overview`:** Shows the single-recording stage tracker (`Raw Ingested` → `Signal Read` → `Epochs Saved` → `EDA Features`), `Recommended Next Step` banner, channel RMS inventory, and Recent Batch/Research Studies switcher.
-3. **`Signal Explorer`:** Inspect interactive multichannel traces (`5s` / `10s` / `20s` windows), adjust vertical gain (`µV/div`), switch montages (`As recorded`, `Average Reference`, `Bipolar Longitudinal`), toggle bad channels, or add SQLite event annotations.
-4. **`Preprocessing`:** Configure the reversible 7-step MNE pipeline (Auto-QC scan, bad-channel interpolation, 50 Hz notch, 1–40 Hz or 1–45 Hz bandpass, CAR, EOG-gated FastICA, epoch windowing) and click **`Run Auto-Cleaning`**. Compare *Before vs After* traces and optionally export a **`Clean EEG Package (ZIP)`**.
+2. **`Overview`:** Shows the loaded recording filename, channel RMS inventory, and Recent Batch/Research Studies switcher (`Workflow readiness` is available on demand).
+3. **`Signal Explorer`:** Inspect interactive multichannel traces (`5s` / `10s` / `20s` windows), toggle the channel inspector drawer (`Show channels` / `Hide channels`), adjust vertical gain (`µV/div`), switch montages (`As recorded`, `Average Reference`, `Bipolar Longitudinal`), toggle bad channels, or add SQLite event annotations.
+4. **`Preprocessing`:** Choose an EEG passband preset (`1–40 Hz`, `1–45 Hz`, etc.), expand **`Advanced cleaning parameters`** if needed, and click **`Clean EEG`**. Compare *Before vs After* traces and optionally export a **`Clean EEG Package (ZIP)`**.
 
 ![Single Recording Import and Preprocessing](screenshots/02-single-workflow.png)
 
@@ -207,10 +208,10 @@ Sprint 10 eliminates redundant folder re-entry between **`Batch EEG`** and **`Re
 
 - **Subject-Disjoint Splits & Leakage-Free Preprocessing:** Both Batch phase models and Single-Recording models split strictly by `participant_id` **before** windowing (`LeaveOneGroupOut` / `GroupKFold`), verifying `0 shared subjects` between train and test folds, and fit `SimpleImputer` + `StandardScaler` exclusively inside each fold's training split.
 - **How to Train Models (`Model Training` & `Datasets & Labels`):**
-  1. Import bulk participant labels (`Datasets & Labels`) via CSV/XLSX (`binary`, `multiclass`, or continuous regression target) with explicit unmatched/duplicate audit, OR approve timeline phase intervals (`Research Workbench → Timeline`) on `>= 2` QC-included participants.
-  2. In **`Model Training`**, pick Track A (`Logistic Regression`, `SVM-RBF`, `Random Forest`, `Shrinkage LDA`, or regression tracks `Ridge`, `SVR-RBF`, `Random Forest Reg`) or Track B (`EEGNet-v4` with train-only internal early stopping), run deterministic CPU training (`seed=42`), and click **`Inspect in Results ->`**.
-- **Calibration, Granularity Toggle & `ABSTAIN` (`Model Results`):** Switch between **Epoch-level** and **Participant-level** metrics (`Accuracy`, `Balanced Accuracy`, `Precision`, `Recall`, `Macro F1`, `ROC-AUC`, `Brier`, `ECE`, or `MAE`/`RMSE`/`R²`/`Pearson r`), inspect dynamic `C × C` confusion matrices, and verify CPU ONNX parity (`<= 1e-5`). `ABSTAIN` triggers automatically if QC fails, inputs contain NaN/Inf, or channel order mismatches the manifest.
-- **AI Research Assistant (`AI Research Assistant`, `QEEG Brain Mapping`, `Batch EEG` & `Settings`):** Connects strictly to local Ollama (`127.0.0.1:11434`) or explicitly consented opt-in cloud Ollama models (Win32 DPAPI encrypted API key). Automatically links your active recording, `data/qeeg/` brain maps, feature metrics, and Batch QEEG cohort summaries (`Interpret Batch Results`), with inspectable **Supporting data**, **References**, and non-diagnostic guardrails.
+  1. In **`Datasets & Labels`**, click **`Import labels`** to audit CSV/XLSX participant labels (`binary`, `multiclass`, or continuous regression target) with unmatched/duplicate checks, OR approve timeline phase intervals (`Research Workbench → Timeline`) on `>= 2` QC-included participants, then click **`Prepare dataset`**.
+  2. In **`Model Training`** (`Train model`), pick Classical ML (`Logistic Regression`, `SVM-RBF`, `Random Forest`, `Shrinkage LDA`, `Ridge`, `SVR-RBF`, `Random Forest Reg`) or Deep Learning (`EEGNet-v4`), optionally adjust **`Advanced settings`**, and click **`Train`**.
+- **Baseline Comparison, Evaluation Scope & `ABSTAIN` (`Model Results`):** Inspect epoch-level vs participant-level metrics against majority dummy baselines (`Balanced Accuracy`, `Macro F1`, `ROC-AUC`, `ECE`, or regression `MAE`/`RMSE`/`R²`), expand **`Advanced · ONNX & offline inference verification`** for ONNX CPU parity (`<= 1e-5`), and click **`Export report`**.
+- **AI Research Assistant (`GelombangAI` across `AI Research Assistant`, `QEEG Brain Mapping`, `Batch EEG` & `Settings`):** Connects strictly to local Ollama (`127.0.0.1:11434`) or explicitly consented opt-in cloud Ollama models (Win32 DPAPI encrypted API key under `Settings → AI models`). Automatically reads saved `analyses/` JSON artifacts, `data/qeeg/` brain maps, feature metrics, and Batch QEEG cohort summaries (`Interpret Batch Results`), presenting concise human-readable findings, clickable metric cards (`Supporting data`), scientific **`References`**, and collapsed **`Analysis details`**.
 - **External Batch Inference:** Use **`Research Workbench → Overview → Apply existing ONNX model`** to apply a verified ONNX bundle onto a newly exported `unlabeled-*` batch dataset.
 
 ---

@@ -55,10 +55,11 @@ function command<T>(request: Record<string, unknown>) {
   return invokeBackend<T>('qeeg_command', { request });
 }
 
-function loadSavedMontage(recordingId: string): PersistedMontageConfig | null {
-  if (!recordingId) return null;
+const WORKSPACE_QEEG_PREFS_KEY = 'eeg:qeeg-workspace-prefs';
+
+function loadWorkspaceMontageDefaults(): PersistedMontageConfig | null {
   try {
-    const raw = localStorage.getItem(PERSISTED_MONTAGE_PREFIX + recordingId);
+    const raw = localStorage.getItem(WORKSPACE_QEEG_PREFS_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<PersistedMontageConfig>;
     return {
@@ -73,9 +74,30 @@ function loadSavedMontage(recordingId: string): PersistedMontageConfig | null {
   }
 }
 
-function saveMontageConfig(recordingId: string, config: PersistedMontageConfig) {
-  if (!recordingId) return;
+function loadSavedMontage(recordingId: string): PersistedMontageConfig | null {
+  if (!recordingId) return loadWorkspaceMontageDefaults();
   try {
+    const raw = localStorage.getItem(PERSISTED_MONTAGE_PREFIX + recordingId);
+    if (!raw) return loadWorkspaceMontageDefaults();
+    const parsed = JSON.parse(raw) as Partial<PersistedMontageConfig>;
+    return {
+      standard: typeof parsed.standard === 'string' ? parsed.standard : '',
+      reviewer: typeof parsed.reviewer === 'string' ? parsed.reviewer : '',
+      aliases: typeof parsed.aliases === 'string' ? parsed.aliases : '',
+      useProposals: parsed.useProposals === true,
+      allowSubset: parsed.allowSubset === true,
+    };
+  } catch {
+    return loadWorkspaceMontageDefaults();
+  }
+}
+
+function saveMontageConfig(recordingId: string, config: PersistedMontageConfig) {
+  try {
+    if (config.standard) {
+      localStorage.setItem(WORKSPACE_QEEG_PREFS_KEY, JSON.stringify(config));
+    }
+    if (!recordingId) return;
     if (!config.standard) {
       localStorage.removeItem(PERSISTED_MONTAGE_PREFIX + recordingId);
       return;
@@ -1500,16 +1522,16 @@ export function QeegScreen({
                     variant="primary"
                     className="!min-h-9 !py-1 text-xs font-semibold"
                     loading={!!busy}
-                    loadingLabel={toAnalyze.length > 1 ? 'Generating Batch QEEG...' : 'Generating QEEG...'}
+                    loadingLabel={toAnalyze.length > 1 ? 'Analyzing Batch...' : 'Analyzing...'}
                     disabled={!canRun || !desktop}
                     icon={<Sparkles className="h-3.5 w-3.5" aria-hidden="true" />}
                     onClick={() => run()}
                   >
                     {toAnalyze.length > 1
-                      ? `Generate Batch QEEG (${toAnalyze.length})`
+                      ? `Analyze batch (${toAnalyze.length})`
                       : pair
-                        ? 'Generate comparison'
-                        : 'Generate QEEG'}
+                        ? 'Analyze comparison'
+                        : 'Analyze'}
                   </ActionButton>
                 </div>
               </div>

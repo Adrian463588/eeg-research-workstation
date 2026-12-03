@@ -176,6 +176,48 @@ def _http_get_json(url: str, *, headers: dict[str, str] | None = None, timeout: 
         return json.loads(resp.read().decode("utf-8"))
 
 
+def _http_post_json(url: str, payload: dict[str, Any], *, headers: dict[str, str] | None = None, timeout: float = 2.5) -> Any:
+    body = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={"Content-Type": "application/json", **(headers or {})},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def show_ollama_model(model: str, *, base_url: str = DEFAULT_LOCAL_OLLAMA_URL, timeout: float = 2.5) -> dict[str, Any] | None:
+    """Query local Ollama POST /api/show for model capabilities, parameters, context length & remote metadata."""
+    clean = str(model or "").strip()
+    if not clean:
+        return None
+    url = _validate_local_loopback_url(base_url)
+    try:
+        raw = _http_post_json(f"{url}/api/show", {"model": clean}, timeout=timeout)
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError):
+        return None
+    details = raw.get("details") or {}
+    model_info = raw.get("model_info") or {}
+    ctx_len = None
+    for key, val in model_info.items():
+        if str(key).endswith("context_length") and isinstance(val, (int, float)):
+            ctx_len = int(val)
+            break
+    caps = raw.get("capabilities")
+    return {
+        "model": clean,
+        "family": details.get("family"),
+        "parameter_size": details.get("parameter_size"),
+        "quantization": details.get("quantization_level"),
+        "context_length": ctx_len,
+        "capabilities": [str(c) for c in caps] if isinstance(caps, list) else [],
+        "remote_host": raw.get("remote_host"),
+        "remote_model": raw.get("remote_model"),
+    }
+
+
 def _validate_local_loopback_url(base_url: str) -> str:
     parsed = urllib.parse.urlparse(base_url)
     if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"}:
@@ -239,7 +281,7 @@ def probe_ollama_runtime(base_url: str = DEFAULT_LOCAL_OLLAMA_URL, *, store_dir:
         version_str = str(ver.get("version") or "unknown")
         tags = _http_get_json(f"{url}/api/tags", timeout=3.0)
         running = _http_get_json(f"{url}/api/ps", timeout=2.0)
-        return inventory_ollama_models(
+        inv = inventory_ollama_models(
             tags_response=tags,
             running_response=running,
             version_str=version_str,
@@ -247,6 +289,20 @@ def probe_ollama_runtime(base_url: str = DEFAULT_LOCAL_OLLAMA_URL, *, store_dir:
             installed=True,
             store_dir=store_dir,
         )
+        # Inspect preferred local model(s) via /api/show without delaying startup
+        inspected = 0
+        for entry in inv["local_models"]:
+            if inspected >= 2:
+                break
+            if "gemma4" in entry["name"].lower() or inspected == 0:
+                meta = show_ollama_model(entry["name"], base_url=url, timeout=1.5)
+                if meta:
+                    entry["capabilities"] = meta["capabilities"]
+                    entry["context_length"] = meta["context_length"]
+                    entry["family"] = meta["family"]
+                    entry["show_verified"] = True
+                    inspected += 1
+        return inv
     except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError):
         return inventory_ollama_models(
             tags_response=None,

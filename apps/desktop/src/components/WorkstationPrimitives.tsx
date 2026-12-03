@@ -1,6 +1,5 @@
 import { memo, useMemo, type ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2, FileUp, Loader2, ShieldAlert, XCircle } from 'lucide-react';
-import { RESEARCH_DISCLAIMER } from '../data/fixtures';
 import { formatUserError } from '../lib/formatError';
 import type { ChannelState, EventMarkerItem, OperationStatus, WaveformTrace } from '../types/eeg';
 import { InfoTooltip, OperationStatusBadge } from './UiControls';
@@ -21,26 +20,26 @@ export function SessionHeader(props: {
   secondaryActions?: HeaderAction[];
 }) {
   const badgeClasses = {
-    success: 'bg-[#182B26] text-[#45B692] border-[#45B692]/35',
-    warning: 'bg-[#2E2618] text-[#E0AF5A] border-[#E0AF5A]/35',
-    error: 'bg-[#351B1E] text-[#F36C70] border-[#F36C70]/35',
-    neutral: 'bg-[#202229] text-[#A5A8B1] border-[#30333C]',
+    success: 'bg-[var(--status-success-bg)] text-[var(--status-success)] border-[var(--status-success)]/35',
+    warning: 'bg-[var(--status-warning-bg)] text-[var(--status-warning)] border-[var(--status-warning)]/35',
+    error: 'bg-[var(--status-error-bg)] text-[var(--status-error)] border-[var(--status-error)]/35',
+    neutral: 'bg-[var(--bg-surface-raised)] text-[var(--text-secondary)] border-[var(--border-default)]',
   };
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#30333C] pb-4">
+    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-default)] pb-4">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-[20px] font-semibold tracking-tight text-[#F5F5F6]">{props.title}</h1>
+          <h1 className="text-[24px] leading-8 font-semibold tracking-tight text-[var(--text-primary)]">{props.title}</h1>
           {props.statusBadge && (
             <span
-              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${badgeClasses[props.statusBadge.tone]}`}
+              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[12px] font-medium ${badgeClasses[props.statusBadge.tone]}`}
             >
               {props.statusBadge.label}
             </span>
           )}
         </div>
-        <p className="mt-1 text-[13px] text-[#A5A8B1]">{props.subtitle}</p>
+        <p className="mt-1 text-[14px] leading-5 text-[var(--text-secondary)]">{props.subtitle}</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -54,7 +53,7 @@ export function SessionHeader(props: {
               aria-busy={action.loading || undefined}
               title={isDisabled && action.disabledReason ? action.disabledReason : undefined}
               onClick={action.onClick}
-              className="ws-btn inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-[#434754] bg-[#202229] px-3.5 text-[13px] font-medium text-[#F5F5F6] hover:border-[#62687A] hover:bg-[#272A34] active:bg-[#191B21] disabled:cursor-not-allowed disabled:border-[#30333C] disabled:bg-[#1A1C22] disabled:text-[#8E939E]"
+              className="ws-btn inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-3.5 text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {action.loading && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
               <span>{action.label}</span>
@@ -72,7 +71,7 @@ export function SessionHeader(props: {
                 : undefined
             }
             onClick={props.primaryAction.onClick}
-            className="ws-btn inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg bg-[#C63338] px-4 text-[13px] font-semibold text-white hover:bg-[#D63E43] active:bg-[#A8292E] disabled:cursor-not-allowed disabled:bg-[#272124] disabled:text-[#8E939E]"
+            className="ws-btn inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-[var(--accent-cta)] px-4 text-[13px] font-semibold text-white hover:bg-[var(--accent-cta-hover)] active:bg-[var(--accent-cta-active)] disabled:cursor-not-allowed disabled:opacity-45"
           >
             {props.primaryAction.loading && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
             <span>{props.primaryAction.label}</span>
@@ -93,21 +92,21 @@ export function MetricCard(props: {
 }) {
   const valTone =
     props.accent === 'success'
-      ? 'text-[#45B692]'
+      ? 'text-[var(--status-success)]'
       : props.accent === 'warning'
-        ? 'text-[#E0AF5A]'
-        : 'text-[#F5F5F6]';
+        ? 'text-[var(--status-warning)]'
+        : 'text-[var(--text-primary)]';
   return (
-    <div className="flex min-h-24 flex-col justify-between rounded-xl border border-[#30333C] bg-[#17191E] p-4">
+    <div className="flex min-h-24 flex-col justify-between rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
       <div className="flex items-center justify-between gap-1.5">
-        <span className="text-[11px] font-medium tracking-wide text-[#A5A8B1] uppercase">{props.label}</span>
+        <span className="text-[12px] font-medium text-[var(--text-secondary)]">{props.label}</span>
         {props.tooltip && <InfoTooltip label={`About ${props.label}`} content={props.tooltip} />}
       </div>
       <div className="mt-1.5 flex items-baseline gap-1.5">
-        <span className={`tnum text-[20px] font-semibold ${valTone}`}>{props.value}</span>
-        {props.unit && <span className="text-[12px] text-[#8E939E]">{props.unit}</span>}
+        <span className={`tnum text-[22px] font-semibold ${valTone}`}>{props.value}</span>
+        {props.unit && <span className="text-[12px] text-[var(--text-muted)]">{props.unit}</span>}
       </div>
-      <span className="mt-1 text-[11px] text-[#8E939E]">{props.sublabel}</span>
+      <span className="mt-1 text-[12px] text-[var(--text-muted)]">{props.sublabel}</span>
     </div>
   );
 }
@@ -177,10 +176,10 @@ export function QCNotice(props: {
 
 export function NonDiagnosticBanner() {
   return (
-    <div className="flex items-center gap-2.5 rounded-xl border border-[#E0AF5A]/50 bg-[#2E2618] px-4 py-2.5 text-[12px] font-semibold tracking-wide text-[#E0AF5A]">
-      <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
-      <span>{RESEARCH_DISCLAIMER}</span>
-    </div>
+    <p className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
+      <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[var(--status-warning)]" aria-hidden="true" />
+      <span>Research interpretation, not a clinical diagnosis.</span>
+    </p>
   );
 }
 
@@ -481,11 +480,11 @@ export const SignalWaveformSvg = memo(function SignalWaveformSvg(props: {
 
 export function PanelCard(props: { title: string; subtitle?: string; rightSlot?: ReactNode; children: ReactNode }) {
   return (
-    <section className="rounded-xl border border-[#30333C] bg-[#17191E] p-4">
+    <section className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-[14px] font-semibold text-[#F5F5F6]">{props.title}</h2>
-          {props.subtitle && <p className="text-[12px] text-[#A5A8B1]">{props.subtitle}</p>}
+          <h2 className="text-[16px] leading-6 font-semibold text-[var(--text-primary)]">{props.title}</h2>
+          {props.subtitle && <p className="text-[13px] text-[var(--text-secondary)]">{props.subtitle}</p>}
         </div>
         {props.rightSlot}
       </div>

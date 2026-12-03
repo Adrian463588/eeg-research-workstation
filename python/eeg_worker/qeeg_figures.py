@@ -7,7 +7,7 @@ import pandas as pd
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from matplotlib.patches import Circle, Polygon
-from matplotlib.ticker import FuncFormatter
+from matplotlib.ticker import FuncFormatter, MaxNLocator
 
 from .qeeg_spectral import SPHERE
 
@@ -41,20 +41,53 @@ def display_limits(lower, upper, metric):
     return lower, upper
 
 
-def _colorbar(figure, image, axis, limits):
-    low, high = limits
-    ticks = np.linspace(low, high, 3)
-    bar = figure.colorbar(
-        image,
-        cax=axis,
-        orientation="horizontal",
-        ticks=ticks,
-        format=FuncFormatter(lambda value, _: f"{value:.4g}"),
-    )
+def _is_constant_field(values, *, eps_abs: float = 1e-7) -> bool:
+    arr = np.asarray(values, dtype=float)
+    if arr.size == 0 or not np.isfinite(arr).all():
+        return False
+    max_abs = float(np.max(np.abs(arr)))
+    if max_abs <= eps_abs:
+        return True
+    return bool(float(np.ptp(arr)) <= 1e-6 * max_abs)
+
+
+def _build_norm(limits, *, difference: bool = False, scale_norm: str = "linear"):
+    low, high = float(limits[0]), float(limits[1])
+    if difference:
+        extent = max(abs(low), abs(high), 1e-12)
+        return mpl.colors.TwoSlopeNorm(vmin=-extent, vcenter=0.0, vmax=extent), "two_slope_zero"
+    if scale_norm == "log" and low > 0.0 and high > low:
+        return mpl.colors.LogNorm(vmin=low, vmax=high), "log"
+    if high <= low:
+        high = low + 1e-12
+    return mpl.colors.Normalize(vmin=low, vmax=high), "linear"
+
+
+def _colorbar(figure, image, axis, limits, *, difference: bool = False):
+    low, high = float(limits[0]), float(limits[1])
+    if difference and low < 0.0 < high:
+        ticks = [low, 0.0, high]
+        bar = figure.colorbar(
+            image,
+            cax=axis,
+            orientation="horizontal",
+            ticks=ticks,
+            format=FuncFormatter(lambda value, _: "0" if abs(value) < 1e-12 else f"{value:.3g}"),
+        )
+    else:
+        bar = figure.colorbar(
+            image,
+            cax=axis,
+            orientation="horizontal",
+            format=FuncFormatter(lambda value, _: f"{value:.4g}"),
+        )
+        bar.locator = MaxNLocator(nbins=3)
+        bar.update_ticks()
     bar.ax.tick_params(labelsize=7, pad=1.5, length=2.5)
     labels = bar.ax.get_xticklabels()
-    labels[0].set_ha("left")
-    labels[-1].set_ha("right")
+    if labels:
+        labels[0].set_ha("left")
+        labels[-1].set_ha("right")
 
 
 def assess_spatial_mode(names, positions):
@@ -82,7 +115,7 @@ def assess_spatial_mode(names, positions):
         return "sensor_level"
 
 
-def _draw_sensor_level_head(axis, values, positions, limits, cmap, names=None):
+def _draw_sensor_level_head(axis, values, positions, limits, cmap, names=None, *, norm=None):
     r = SPHERE[3]
     head = Circle(SPHERE[:2], r, edgecolor="#333333", facecolor="#F8F9FA", linewidth=1.2)
     axis.add_patch(head)
@@ -99,8 +132,8 @@ def _draw_sensor_level_head(axis, values, positions, limits, cmap, names=None):
     axis.add_patch(left_ear)
     axis.add_patch(right_ear)
 
-    norm = mpl.colors.Normalize(vmin=limits[0], vmax=limits[1])
-    scalar_map = mpl.cm.ScalarMappable(norm=norm, cmap=cmap)
+    eff_norm = norm if norm is not None else mpl.colors.Normalize(vmin=limits[0], vmax=limits[1])
+    scalar_map = mpl.cm.ScalarMappable(norm=eff_norm, cmap=cmap)
 
     try:
         montage = positions.get_montage() if hasattr(positions, "get_montage") else None
@@ -145,13 +178,15 @@ def _scalp_image(
     show_markers=True,
     image_interp=None,
     spatial_mode=None,
+    norm=None,
+    constant_field=False,
 ):
     eff_mode = spatial_mode or assess_spatial_mode(
         list(positions.ch_names) if hasattr(positions, "ch_names") else [],
         positions,
     )
     if eff_mode == "sensor_level" or len(values) < 4:
-        return _draw_sensor_level_head(axis, values, positions, limits, cmap, names=names)
+        return _draw_sensor_level_head(axis, values, positions, limits, cmap, names=names, norm=norm)
 
     options = {**INTERPOLATION}
     if eff_mode == "regional":
@@ -175,22 +210,41 @@ def _scalp_image(
         if show_markers
         else {"sensors": False, "mask": None}
     )
+    plot_values = (
+        np.full(len(values), float(np.mean(values)), dtype=float)
+        if constant_field and len(values) > 0
+        else values
+    )
     image, lines = mne.viz.plot_topomap(
-        values,
+        plot_values,
         positions,
         axes=axis,
         show=False,
         names=names,
         cmap=cmap,
         vlim=limits,
-        contours=contours,
+        contours=0 if constant_field else contours,
         **extra,
         **options,
     )
+    if norm is not None:
+        image.set_norm(norm)
     outline = Circle(SPHERE[:2], SPHERE[3], transform=axis.transData)
     image.set_clip_path(outline)
     if lines is not None:
         lines.set_clip_path(outline)
+    if constant_field:
+        axis.text(
+            0.5,
+            0.04,
+            "Uniform field (<eps)",
+            transform=axis.transAxes,
+            ha="center",
+            va="bottom",
+            fontsize=6.5,
+            color="#374151",
+            bbox={"boxstyle": "round,pad=0.18", "facecolor": "white", "edgecolor": "#D1D5DB", "alpha": 0.88},
+        )
     return image
 
 
@@ -259,7 +313,19 @@ def projected_electrodes(positions):
     return out
 
 
-def _export_panel_png(path, values, positions, limits, cmap, contours, image_interp, *, spatial_mode=None):
+def _export_panel_png(
+    path,
+    values,
+    positions,
+    limits,
+    cmap,
+    contours,
+    image_interp,
+    *,
+    spatial_mode=None,
+    norm=None,
+    constant_field=False,
+):
     fig = Figure(figsize=(2.2, 2.2), facecolor="white")
     FigureCanvasAgg(fig)
     axis = fig.add_axes((0.0, 0.0, 1.0, 1.0))
@@ -274,6 +340,8 @@ def _export_panel_png(path, values, positions, limits, cmap, contours, image_int
         show_markers=False,
         image_interp=image_interp,
         spatial_mode=spatial_mode,
+        norm=norm,
+        constant_field=constant_field,
     )
     axis.set_xlim(*PANEL_XLIM)
     axis.set_ylim(*PANEL_YLIM)
@@ -461,17 +529,33 @@ def export_figures(folder, analyses, bands, settings):
                     )
                     continue
                 difference = role == "After − Before"
+                constant_field = _is_constant_field(values)
                 extent = float(np.max(np.abs(values))) or max(0.01 * abs(limit), 1e-12)
-                vlim = (
-                    (-extent, extent)
-                    if difference
-                    else display_limits(lower, limit, metric)
+                if constant_field and not difference:
+                    mean_val = float(np.mean(values)) if len(values) > 0 else 0.0
+                    pad = max(abs(mean_val) * 0.1, 1e-6)
+                    vlim = display_limits(mean_val - pad, mean_val + pad, metric)
+                else:
+                    vlim = (
+                        (-extent, extent)
+                        if difference
+                        else display_limits(lower, limit, metric)
+                    )
+                scale_norm_req = str(settings.get("scale_norm") or "linear").lower()
+                norm, norm_label = _build_norm(
+                    vlim,
+                    difference=difference,
+                    scale_norm=scale_norm_req if metric == "absolute_uv2" else "linear",
                 )
                 cmap = "RdBu_r" if difference else "viridis"
                 contours = (
-                    settings["contours"]
-                    if np.ptp(values) > 0.01 * np.max(np.abs(values))
-                    else 0
+                    0
+                    if constant_field
+                    else (
+                        settings["contours"]
+                        if np.ptp(values) > 0.01 * np.max(np.abs(values))
+                        else 0
+                    )
                 )
                 image = _scalp_image(
                     values,
@@ -484,6 +568,8 @@ def export_figures(folder, analyses, bands, settings):
                     show_markers=show_markers,
                     image_interp=image_interp,
                     spatial_mode=spatial_mode,
+                    norm=norm,
+                    constant_field=constant_field,
                 )
                 color_axis = figure.add_axes(
                     (
@@ -493,7 +579,7 @@ def export_figures(folder, analyses, bands, settings):
                         0.043 * cell.height,
                     )
                 )
-                _colorbar(figure, image, color_axis, vlim)
+                _colorbar(figure, image, color_axis, vlim, difference=difference)
                 panel_file = f"panel-{len(panels):03d}.png"
                 _export_panel_png(
                     folder / panel_file,
@@ -504,6 +590,8 @@ def export_figures(folder, analyses, bands, settings):
                     contours,
                     image_interp,
                     spatial_mode=spatial_mode,
+                    norm=norm,
+                    constant_field=constant_field,
                 )
                 panels.append(
                     {
@@ -517,6 +605,8 @@ def export_figures(folder, analyses, bands, settings):
                         "limits": list(vlim),
                         "colormap": cmap,
                         "color_scale": color_scale,
+                        "normalization": norm_label,
+                        "constant_field": constant_field,
                         "contours": contours,
                         "channels": first["positions"].ch_names,
                         "values": values.tolist(),

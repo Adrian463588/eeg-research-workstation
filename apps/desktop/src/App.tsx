@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
@@ -11,13 +11,14 @@ import {
   FolderKanban,
   LineChart,
   MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
   Settings,
   ShieldCheck,
   SlidersHorizontal,
 } from 'lucide-react';
 import {
   AnchoredSpotlightPopover,
-  DockableTaskChecklist,
   OfflineHelpHub,
 } from './components/OnboardingPrimitives';
 import { ToastProvider } from './components/ToastProvider';
@@ -109,9 +110,48 @@ const ROUTE_ICONS = {
 } as const;
 
 const ALL_ROUTE_IDS = NAV_ITEMS.map((item) => item.id);
+const SINGLE_RECORDING_ROUTES = new Set<RouteId>([
+  'overview',
+  'explorer',
+  'preprocess',
+  'features',
+  'statistics',
+  'qeeg',
+  'assistant',
+]);
 const QeegScreen = lazy(() => import('./screens/QeegScreen').then(({ QeegScreen }) => ({ default: QeegScreen })));
 
 export default function App() {
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      return localStorage.getItem('eeg:theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('eeg:sidebar-collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem('eeg:theme', theme);
+    } catch {
+      // Ignore storage failures
+    }
+  }, [theme]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('eeg:sidebar-collapsed', sidebarCollapsed ? '1' : '0');
+    } catch {
+      // Ignore storage failures
+    }
+  }, [sidebarCollapsed]);
+
   const [activeRoute, setActiveRouteState] = useState<RouteId>(() =>
     isTauriRuntime() ? loadPersistedRoute(ALL_ROUTE_IDS) ?? 'overview' : 'overview',
   );
@@ -472,35 +512,51 @@ export default function App() {
     [navigateTo, recentStudies, recordingsList, selectRecordingById],
   );
 
-  const showChecklist =
-    ['import', 'batch', 'overview', 'explorer', 'preprocess', 'features', 'statistics', 'research'].includes(activeRoute) &&
-    Boolean(
-      session ||
-        batchOnboarding.scanned ||
-        batchOnboarding.batchPath ||
-        researchOnboarding.workspacePath ||
-        onboardingPrefs.selected_goal !== null,
-    );
+  const showRecordingBreadcrumb = Boolean(session && SINGLE_RECORDING_ROUTES.has(activeRoute));
 
   return (
     <ToastProvider>
-      <div className="flex min-h-screen w-full overflow-x-hidden bg-[#0B0C0F] text-[#F5F5F6]">
-        <aside className="flex w-44 shrink-0 flex-col border-r border-[#30333C] bg-[#111216] md:w-48 lg:w-56">
-          <div className="flex h-16 items-center gap-2.5 border-b border-[#30333C] px-4">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E5484D]/15 text-[#E5484D]">
-              <Activity className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-[13px] font-semibold text-[#F5F5F6]">EEG Workstation</p>
-              <p className="text-[11px] text-[#8E939E]">Offline Research</p>
+      <div className="flex min-h-screen w-full overflow-x-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+        <aside
+          className={`flex shrink-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-sidebar)] transition-[width] duration-150 ${
+            sidebarCollapsed ? 'w-16' : 'w-52 lg:w-[216px]'
+          }`}
+        >
+          <div className="flex h-14 items-center justify-between gap-2 border-b border-[var(--border-default)] px-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-primary)]/15 text-[var(--accent-primary)]">
+                <Activity className="h-4 w-4" aria-hidden="true" />
+              </span>
+              {!sidebarCollapsed && (
+                <div className="min-w-0">
+                  <p className="truncate text-[14px] font-semibold text-[var(--text-primary)]">EEG Workstation</p>
+                </div>
+              )}
             </div>
+            <button
+              type="button"
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              className="ws-btn flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
           </div>
 
-          <nav aria-label="Primary Navigation" className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4">
+          <nav aria-label="Primary Navigation" className="flex-1 space-y-4 overflow-y-auto px-2 py-3">
             {groups.map((grp) => (
               <div key={grp}>
-                <p className="mb-1.5 px-2.5 text-[11px] font-medium tracking-wider text-[#8E939E] uppercase">{grp}</p>
-                <div className="space-y-1">
+                {!sidebarCollapsed && (
+                  <p className="mb-1 px-2.5 text-[11px] font-medium tracking-wider text-[var(--text-muted)] uppercase">
+                    {grp}
+                  </p>
+                )}
+                <div className="space-y-0.5">
                   {NAV_ITEMS.filter((n) => n.group === grp).map((item) => {
                     const Icon = ROUTE_ICONS[item.id];
                     const isActive = activeRoute === item.id;
@@ -509,24 +565,28 @@ export default function App() {
                       <button
                         key={item.id}
                         type="button"
+                        title={sidebarCollapsed ? item.label : undefined}
+                        aria-label={item.label}
                         onClick={() => navigateTo(item.id)}
                         aria-current={isActive ? 'page' : undefined}
-                        className={`ws-btn relative flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[12px] font-medium ${
+                        className={`ws-btn relative flex min-h-9 w-full items-center ${
+                          sidebarCollapsed ? 'justify-center px-2' : 'gap-2.5 px-2.5'
+                        } rounded-lg text-left text-[13px] font-medium ${
                           isActive
-                            ? 'bg-[#302024] text-[#F5F5F6]'
+                            ? 'bg-[var(--accent-subtle)] text-[var(--text-primary)]'
                             : isAssistant
-                              ? 'text-[#F5F5F6] hover:bg-[#302024]/50'
-                              : 'text-[#A5A8B1] hover:bg-[#202229] hover:text-[#F5F5F6]'
+                              ? 'text-[var(--text-primary)] hover:bg-[var(--accent-subtle)]/60'
+                              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                         }`}
                       >
                         {isActive && (
                           <span
                             aria-hidden="true"
-                            className="absolute top-1.5 bottom-1.5 left-0 w-1 rounded-r bg-[#E5484D]"
+                            className="absolute top-1.5 bottom-1.5 left-0 w-1 rounded-r bg-[var(--accent-primary)]"
                           />
                         )}
-                        <Icon className={`h-4 w-4 shrink-0 ${isActive || isAssistant ? 'text-[#E5484D]' : ''}`} aria-hidden="true" />
-                        <span className="truncate">{item.label}</span>
+                        <Icon className={`h-4 w-4 shrink-0 ${isActive || isAssistant ? 'text-[var(--accent-primary)]' : ''}`} aria-hidden="true" />
+                        {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
                       </button>
                     );
                   })}
@@ -539,10 +599,12 @@ export default function App() {
                         setOnboardingPrefs((p) => saveOnboardingPrefs({ ...p, last_help_topic: defaultHelpTopic }));
                         setHelpOpen(true);
                       }}
-                      className="ws-btn relative flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[12px] font-medium text-[#A5A8B1] hover:bg-[#202229] hover:text-[#F5F5F6]"
+                      className={`ws-btn relative flex min-h-9 w-full items-center ${
+                        sidebarCollapsed ? 'justify-center px-2' : 'gap-2.5 px-2.5'
+                      } rounded-lg text-left text-[13px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]`}
                     >
                       <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span className="truncate">Help &amp; Manual</span>
+                      {!sidebarCollapsed && <span className="truncate">Help &amp; Manual</span>}
                     </button>
                   )}
                 </div>
@@ -552,7 +614,7 @@ export default function App() {
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#30333C] bg-[#111216] px-5 py-1.5 text-[12px]">
+          <header className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-sidebar)] px-5 py-1.5 text-[12px]">
             <div className="flex min-w-0 items-center gap-2.5">
               <button
                 type="button"
@@ -560,20 +622,24 @@ export default function App() {
                 title="Back (Alt+Left)"
                 disabled={routeHistory.length === 0}
                 onClick={goBack}
-                className="ws-btn inline-flex h-8 items-center gap-1 rounded-md border border-[#30333C] bg-[#202229] px-2 text-[11px] text-[#F5F5F6] hover:border-[#434754] hover:bg-[#272A34] disabled:cursor-not-allowed disabled:border-[#2A2D36] disabled:bg-[#15171C] disabled:text-[#8E939E]"
+                className="ws-btn inline-flex h-8 items-center gap-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2.5 text-[12px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:bg-[var(--bg-surface)] disabled:text-[var(--text-muted)]"
               >
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 <span className="hidden sm:inline">Back</span>
               </button>
 
-              <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-[11px] text-[#A5A8B1]">
-                <span className="hidden text-[#8E939E] md:inline">{activeNavItem.group}</span>
-                <ChevronRight className="hidden h-3 w-3 text-[#8E939E] md:inline" aria-hidden="true" />
-                <span className="font-semibold text-[#F5F5F6]">{activeNavItem.label}</span>
-                <ChevronRight className="h-3 w-3 text-[#8E939E]" aria-hidden="true" />
-                <span className="font-mono-tech truncate text-[#F5F5F6]">
-                  {session ? session.fileName : 'No active EEG file'}
-                </span>
+              <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-[12px] text-[var(--text-secondary)]">
+                <span className="hidden text-[var(--text-muted)] md:inline">{activeNavItem.group}</span>
+                <ChevronRight className="hidden h-3 w-3 text-[var(--text-muted)] md:inline" aria-hidden="true" />
+                <span className="font-semibold text-[var(--text-primary)]">{activeNavItem.label}</span>
+                {showRecordingBreadcrumb && session && (
+                  <>
+                    <ChevronRight className="h-3 w-3 text-[var(--text-muted)]" aria-hidden="true" />
+                    <span className="font-mono-tech truncate text-[var(--text-primary)]">
+                      {session.fileName}
+                    </span>
+                  </>
+                )}
               </nav>
             </div>
 
@@ -593,41 +659,17 @@ export default function App() {
                     type="button"
                     title={`Background job status: ${job.status}`}
                     onClick={() => navigateTo(job.route)}
-                    className="ws-btn inline-flex h-7 items-center gap-1.5 rounded-full border border-[#E5484D]/60 bg-[#302024] px-2.5 text-[11px] font-semibold text-[#F5F5F6] hover:bg-[#42272D]"
+                    className="ws-btn inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--accent-primary)]/60 bg-[var(--accent-subtle)] px-2.5 text-[11px] font-semibold text-[var(--text-primary)] hover:opacity-90"
                   >
                     <span>{statusWord} · {job.label}</span>
                     {job.pct !== null && <span className="tnum">({job.pct}%)</span>}
                   </button>
                 );
               })}
-              <span className="hidden text-[11px] text-[#8E939E] sm:inline">
-                Windows Offline · Non-Diagnostic Research Scope
-              </span>
             </div>
           </header>
 
           <main className="mx-auto w-full max-w-[1440px] flex-1 p-5 lg:p-6">
-            {showChecklist && (
-              <DockableTaskChecklist
-                workflowState={workflowState}
-                collapsed={onboardingPrefs.checklist_collapsed}
-                onToggleCollapsed={() =>
-                  setOnboardingPrefs((p) =>
-                    saveOnboardingPrefs({ ...p, checklist_collapsed: !p.checklist_collapsed }),
-                  )
-                }
-                onNavigateStep={(route, tab) => {
-                  if (route === 'research' && tab) {
-                    setRequestedResearchTab(tab as NonNullable<typeof requestedResearchTab>);
-                  }
-                  navigateTo(route);
-                }}
-                onOpenHelp={() => {
-                  setOnboardingPrefs((p) => saveOnboardingPrefs({ ...p, last_help_topic: defaultHelpTopic }));
-                  setHelpOpen(true);
-                }}
-              />
-            )}
             <div hidden={activeRoute !== 'batch'}>
               <BatchScreen
                 initialSource={batchSeed?.source}
@@ -907,6 +949,8 @@ export default function App() {
             )}
             {activeRoute === 'settings' && (
               <SettingsScreen
+                theme={theme}
+                onChangeTheme={setTheme}
                 onOpenHelp={() => {
                   setOnboardingPrefs((p) => saveOnboardingPrefs({ ...p, last_help_topic: defaultHelpTopic }));
                   setHelpOpen(true);
@@ -948,6 +992,10 @@ export default function App() {
         onChangeTopic={(topic) =>
           setOnboardingPrefs((p) => saveOnboardingPrefs({ ...p, last_help_topic: topic }))
         }
+        onNavigateRoute={(route) => {
+          setHelpOpen(false);
+          navigateTo(route);
+        }}
         onRestartGuidance={() => setOnboardingPrefs((p) => resetOnboardingGuidance(p))}
         onClose={() => setHelpOpen(false)}
       />

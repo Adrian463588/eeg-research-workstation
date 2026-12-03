@@ -38,7 +38,7 @@ describe('Single Import UI/UX Hardening & Production Cleanliness', () => {
     expect(screen.queryByText(/Test Unknown \.dat Binary/i)).toBeNull();
 
     // Production action button remains
-    expect(screen.getByRole('button', { name: /Validate & Import/i })).toBeDefined();
+    expect(screen.getByRole('button', { name: /^Import EEG$/i })).toBeDefined();
   });
 
   it('renders consolidated duration mismatch notice without duplicates', async () => {

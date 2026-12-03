@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { BookOpen, ExternalLink, RotateCcw } from 'lucide-react';
-import { RESEARCH_DISCLAIMER } from '../data/fixtures';
 import { useToast } from '../components/ToastProvider';
 import {
   ActionButton,
@@ -13,7 +12,6 @@ import { ReportExportModal } from '../components/WorkstationModals';
 import {
   JobProgress,
   MetricCard,
-  NonDiagnosticBanner,
   PanelCard,
   QCNotice,
   SessionHeader,
@@ -82,6 +80,25 @@ interface ParsedLosoMetrics {
   pearson_r?: number | null;
   class_labels?: string[];
   confusion_matrix?: number[][];
+  baseline_metrics?: {
+    strategy?: string;
+    accuracy?: number;
+    balanced_accuracy?: number;
+    macro_f1?: number;
+    mae?: number;
+    rmse?: number;
+    r2?: number;
+  };
+  evaluation_scope?: {
+    n_participants?: number;
+    n_epochs?: number;
+    n_predictions?: number;
+    aggregation_method?: string;
+    participant_aggregation?: string;
+    class_distribution?: Record<string, number>;
+    feasibility_only?: boolean;
+    feasibility_note?: string;
+  };
   participant_metrics?: ParticipantSummaryMetrics;
   history?: Array<{ fold: number; val_f1?: number; val_mae?: number }>;
   training_history?: Array<{ epoch: number; train_loss: number; val_loss: number; val_metric: number }>;
@@ -247,23 +264,23 @@ export function ModelsWorkbenchScreen(props: {
   return (
     <div className="space-y-4">
       <SessionHeader
-        title="Models Workbench · Python ML & Deep Learning"
-        subtitle="Train Track A Classical ML (features Parquet) & Track B EEGNet ([epochs, channels, samples]) on built snapshots."
-        statusBadge={{ label: compute, tone: 'neutral' }}
+        title="Train model"
+        subtitle="Select a method, run participant-grouped training, and compare against a dummy baseline."
+        statusBadge={compute !== 'CPU Baseline (Offline)' ? { label: compute, tone: 'neutral' } : undefined}
         secondaryActions={[
           {
-            label: 'View Results & ONNX',
+            label: 'Model results',
             onClick: () => props.onNavigate('results'),
             disabled: props.models.length === 0,
             disabledReason: 'Train at least one model first.',
           },
         ]}
         primaryAction={{
-          label: training ? 'Training...' : 'Train Model',
+          label: training ? 'Training...' : 'Train',
           onClick: () => { void handleStartTrain(); },
           disabled: !props.datasetSnapshot || training,
           loading: training,
-          disabledReason: !props.datasetSnapshot ? 'Build a labeled dataset snapshot in Datasets & Labels first.' : undefined,
+          disabledReason: !props.datasetSnapshot ? 'Prepare a labeled dataset in Datasets & Labels first.' : undefined,
         }}
       />
 
@@ -354,18 +371,18 @@ export function ModelsWorkbenchScreen(props: {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="lg:col-span-5">
           <PanelCard
-            title="Model & Hyperparameter Configurator"
-            subtitle="Seeded, subject-disjoint cross-validation"
+            title="Method & configuration"
+            subtitle="Participant-grouped cross-validation"
             rightSlot={
               <InfoTooltip
-                label="About training tracks"
-                content="Track A trains classical ML on exported Parquet features; Track B trains PyTorch EEGNet directly on raw epoch tensors and exports verified ONNX."
+                label="About model options"
+                content="Classical ML runs on spectral/time-domain features; EEGNet trains directly on EEG epochs."
               />
             }
           >
             <div className="space-y-3 text-[12px]">
               <div>
-                <label htmlFor="algo-picker" className="block font-medium text-[#A5A8B1]">
+                <label htmlFor="algo-picker" className="block font-medium text-[var(--text-secondary)]">
                   Algorithm
                 </label>
                 <select
@@ -373,41 +390,46 @@ export function ModelsWorkbenchScreen(props: {
                   value={algorithmChoice}
                   disabled={training}
                   onChange={(e) => setAlgorithmChoice(e.target.value as AlgorithmOption)}
-                  className="mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                  className="mt-1 h-10 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 text-[var(--text-primary)]"
                 >
                   {isRegression ? (
                     <>
-                      <option value="ridge">Ridge Regression (Track A)</option>
-                      <option value="svr_rbf">SVR-RBF (Track A)</option>
-                      <option value="random_forest_reg">Random Forest Regressor (Track A)</option>
+                      <option value="ridge">Ridge Regression</option>
+                      <option value="svr_rbf">SVR-RBF</option>
+                      <option value="random_forest_reg">Random Forest Regressor</option>
                     </>
                   ) : (
                     <>
-                      <option value="svm_rbf">RBF-SVM (Track A)</option>
-                      <option value="logreg">Logistic Regression (Track A)</option>
-                      <option value="random_forest">Random Forest (Track A)</option>
-                      <option value="lda">LDA Shrinkage (Track A)</option>
-                      <option value="eegnet">EEGNet-v4 (Track B PyTorch)</option>
+                      <option value="svm_rbf">RBF-SVM</option>
+                      <option value="logreg">Logistic Regression</option>
+                      <option value="random_forest">Random Forest</option>
+                      <option value="lda">LDA Shrinkage</option>
+                      <option value="eegnet">EEGNet (Deep Learning)</option>
                     </>
                   )}
                 </select>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-lg border border-[#30333C] bg-[#202229] p-2.5">
-                  <span className="text-[#8E939E]">Random Seed</span>
-                  <p className="tnum mt-0.5 font-semibold text-[#F5F5F6]">42 (Locked)</p>
+              <details className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-2.5 text-[12px]">
+                <summary className="cursor-pointer font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                  Advanced settings
+                </summary>
+                <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+                  <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-2">
+                    <span className="text-[var(--text-muted)]">Random seed</span>
+                    <p className="tnum mt-0.5 font-semibold text-[var(--text-primary)]">42 (Fixed)</p>
+                  </div>
+                  <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-2">
+                    <span className="text-[var(--text-muted)]">{isRegression ? 'Task mode' : 'Class weighting'}</span>
+                    <p className="mt-0.5 font-semibold text-[var(--status-success)]">{isRegression ? 'Regression' : 'Balanced'}</p>
+                  </div>
                 </div>
-                <div className="rounded-lg border border-[#30333C] bg-[#202229] p-2.5">
-                  <span className="text-[#8E939E]">{isRegression ? 'Task Mode' : 'Class Weighting'}</span>
-                  <p className="mt-0.5 font-semibold text-[#45B692]">{isRegression ? 'Regression (Continuous)' : 'Balanced'}</p>
-                </div>
-              </div>
+              </details>
             </div>
           </PanelCard>
         </div>
 
         <div className="space-y-4 lg:col-span-7">
-          <PanelCard title="Validation Macro F1 Across Folds" subtitle="Latest model in the selected track">
+          <PanelCard title="Validation curve" subtitle="Per-fold evaluation score across held-out participants">
             {lossPath ? (
               <svg
                 viewBox="0 0 560 150"
@@ -422,9 +444,13 @@ export function ModelsWorkbenchScreen(props: {
                   Fold Val Macro F1 (n={historyPts.length})
                 </text>
               </svg>
+            ) : visibleExperiments.length > 0 ? (
+              <div className="flex min-h-24 items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-4 text-[12px] text-[var(--text-secondary)]">
+                Saved summary metrics available below (train a new run to record per-fold curve points).
+              </div>
             ) : (
-              <div className="flex min-h-32 items-center justify-center rounded-lg bg-[#0B0C0F] text-[12px] text-[#8E939E]">
-                No trained model curve yet. Train a model on a built dataset snapshot.
+              <div className="flex min-h-24 items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-4 text-[12px] text-[var(--text-secondary)]">
+                No trained model yet. Prepare a dataset and click Train.
               </div>
             )}
           </PanelCard>
@@ -621,34 +647,18 @@ export function ResultsOnnxScreen(props: {
 
   return (
     <div className="space-y-4">
-      <NonDiagnosticBanner />
-
       <SessionHeader
-        title="Results, ONNX Parity & Offline Inference"
-        subtitle="Review held-out participant results, ONNX parity, and CPU inference on a model reference sample."
+        title="Model results"
+        subtitle="Held-out participant performance, confusion matrix, and baseline comparison."
         statusBadge={
           selectedModel
             ? {
-                label: parityPass
-                  ? `ONNX Parity: PASS (${selectedModel.parity_max_diff.toExponential(1)} <= 1e-5)`
-                  : 'ONNX Parity Blocked',
+                label: parityPass ? 'Model verified' : 'Review verification',
                 tone: parityPass ? 'success' : 'error',
               }
-            : { label: 'No Verified Model', tone: 'neutral' }
+            : { label: 'No saved model', tone: 'neutral' }
         }
         secondaryActions={[
-          {
-            label: inferring ? 'Testing ONNX…' : 'Run Reference Sample Test',
-            onClick: () => { void runInference(false); },
-            disabled: !parityPass || inferring || exporting,
-            loading: inferring,
-            disabledReason: !parityPass ? 'Requires an ONNX model passing <= 1e-5 parity.' : undefined,
-          },
-          {
-            label: 'Simulate Channel Mismatch',
-            onClick: () => { void runInference(true); },
-            disabled: !parityPass || inferring || exporting,
-          },
           ...(props.onInterpretResults
             ? [
                 {
@@ -660,7 +670,7 @@ export function ResultsOnnxScreen(props: {
                       modelId: selectedModel.id,
                       analysisKind: 'ml_results',
                       label: `Model ${selectedModel.model_name}`,
-                      autoPrompt: 'Review participant-grouped performance metrics, calibration, and ONNX verification using verified EV-* references.',
+                      autoPrompt: 'Summarize participant-grouped performance, baseline comparison, and study limitations using verified evidence.',
                       mlMetrics: metrics as unknown as Record<string, unknown>,
                       nonce: Date.now(),
                     }),
@@ -670,13 +680,18 @@ export function ResultsOnnxScreen(props: {
             : []),
         ]}
         primaryAction={{
-          label: exporting ? 'Exporting...' : 'Export Research Report (PDF / CSV / Parquet)',
+          label: exporting ? 'Exporting...' : 'Export report',
           onClick: () => setExportModalOpen(true),
           disabled: !selectedModel || exporting,
           loading: exporting,
           disabledReason: !selectedModel ? 'Train a model first to export research reports.' : undefined,
         }}
       />
+
+      <p className="text-[12px] text-[var(--text-secondary)]">
+        Research classification only, not a clinical diagnosis.
+        {metrics?.evaluation_scope?.feasibility_note ? ` ${metrics.evaluation_scope.feasibility_note}` : ''}
+      </p>
 
       <ReportExportModal
         open={exportModalOpen}
@@ -916,38 +931,89 @@ export function ResultsOnnxScreen(props: {
               </PanelCard>
             </div>
 
-            <div className="lg:col-span-7">
-              <PanelCard title="ONNX Bundle & Local Inference Sandbox" subtitle={selectedModel.onnx_path}>
-                <div role="status" aria-live="polite" className="space-y-3 text-[12px]">
+            <div className="lg:col-span-7 space-y-4">
+              {metrics?.baseline_metrics && (
+                <PanelCard
+                  title="Baseline & Evaluation Scope"
+                  subtitle={
+                    metrics.evaluation_scope
+                      ? `${metrics.evaluation_scope.n_participants ?? '?'} participants · ${metrics.evaluation_scope.n_predictions ?? '?'} held-out epochs (${metrics.evaluation_scope.aggregation_method ?? 'pooled'})`
+                      : 'Held-out comparison against dummy baseline'
+                  }
+                >
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-[13px]">
+                    <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3">
+                      <span className="text-[12px] text-[var(--text-muted)]">Dummy Baseline ({metrics.baseline_metrics.strategy ?? 'most_frequent'})</span>
+                      <p className="tnum mt-1 text-[16px] font-semibold text-[var(--text-primary)]">
+                        {isRegressionModel
+                          ? `MAE ${metrics.baseline_metrics.mae?.toFixed(3) ?? '--'}`
+                          : `Macro F1 ${metrics.baseline_metrics.macro_f1?.toFixed(3) ?? '--'}`}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3">
+                      <span className="text-[12px] text-[var(--text-muted)]">Active View Granularity</span>
+                      <p className="tnum mt-1 text-[16px] font-semibold text-[var(--text-primary)]">
+                        {metricScope === 'participant'
+                          ? `Participant-level (n=${partMetrics?.n_participants ?? metrics.evaluation_scope?.n_participants ?? '?'})`
+                          : `Epoch-level (n=${metrics.evaluation_scope?.n_predictions ?? (cm ? cm.flat().reduce((a, b) => a + b, 0) : '?')})`}
+                      </p>
+                    </div>
+                  </div>
+                </PanelCard>
+              )}
+
+              <details className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
+                <summary className="cursor-pointer text-[14px] font-semibold text-[var(--text-primary)]">
+                  Advanced · ONNX &amp; offline inference verification (max diff {selectedModel.parity_max_diff.toExponential(1)})
+                </summary>
+                <div role="status" aria-live="polite" className="mt-3 space-y-3 text-[12px]">
+                  <p className="font-mono-tech break-all text-[11px] text-[var(--text-secondary)]">
+                    Bundle: {selectedModel.onnx_path}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <ActionButton
+                      variant="secondary"
+                      size="sm"
+                      disabled={!parityPass || inferring || exporting}
+                      loading={inferring}
+                      onClick={() => { void runInference(false); }}
+                    >
+                      Run Reference Sample Test
+                    </ActionButton>
+                    <ActionButton
+                      variant="secondary"
+                      size="sm"
+                      disabled={!parityPass || inferring || exporting}
+                      onClick={() => { void runInference(true); }}
+                    >
+                      Simulate Channel Mismatch
+                    </ActionButton>
+                  </div>
                   {inferring ? (
                     <TableSkeleton rows={2} />
                   ) : !inferenceOutcome ? (
-                    <div className="rounded-xl border border-[#30333C] bg-[#202229] p-4 text-[#A5A8B1]">
+                    <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3 text-[var(--text-secondary)]">
                       Run a reference sample test or simulate a channel mismatch.
                     </div>
                   ) : inferenceOutcome.status === 'ABSTAIN' ? (
-                    <div className="rounded-xl border border-[#E0AF5A]/50 bg-[#2E2618] p-4">
-                      <p className="font-mono-tech text-[14px] font-bold text-[#E0AF5A]">status = ABSTAIN</p>
-                      <p className="mt-1 text-[#F5F5F6]">{inferenceOutcome.abstain_reason}</p>
+                    <div className="rounded-xl border border-[var(--status-warning)]/50 bg-[var(--status-warning-bg)] p-3">
+                      <p className="font-mono-tech text-[13px] font-bold text-[var(--status-warning)]">status = ABSTAIN</p>
+                      <p className="mt-1 text-[var(--text-primary)]">{inferenceOutcome.abstain_reason}</p>
                     </div>
                   ) : (
-                    <div className="rounded-xl border border-[#45B692]/40 bg-[#182B26] p-4">
-                      <p className="font-mono-tech text-[14px] font-bold text-[#45B692]">
+                    <div className="rounded-xl border border-[var(--status-success)]/40 bg-[var(--status-success-bg)] p-3">
+                      <p className="font-mono-tech text-[13px] font-bold text-[var(--status-success)]">
                         status = PREDICTED · {inferenceOutcome.predicted_label}
                       </p>
-                      <p className="tnum mt-1 text-[#A5A8B1]">
+                      <p className="tnum mt-1 text-[var(--text-secondary)]">
                         {Object.entries(inferenceOutcome.probabilities)
                           .map(([k, v]) => `${k}: ${v}`)
                           .join(' · ')}
                       </p>
                     </div>
                   )}
-
-                  <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3 font-mono-tech text-[11px] text-[#A5A8B1]">
-                    {RESEARCH_DISCLAIMER}
-                  </div>
                 </div>
-              </PanelCard>
+              </details>
             </div>
           </div>
 
@@ -1005,10 +1071,13 @@ export function ResultsOnnxScreen(props: {
 }
 
 export function SettingsScreen(props: {
+  theme?: 'dark' | 'light';
+  onChangeTheme?: (next: 'dark' | 'light') => void;
   onOpenHelp?: () => void;
   onRestartGuidance?: () => void;
 } = {}) {
   const { pushToast } = useToast();
+  const [settingsTab, setSettingsTab] = useState<'general' | 'appearance' | 'storage' | 'ai' | 'privacy' | 'advanced'>('general');
   const [diagMessage, setDiagMessage] = useState<string>('');
   const [diagError, setDiagError] = useState<string>('');
   const [diagDetails, setDiagDetails] = useState<Record<string, unknown> | null>(null);
@@ -1195,159 +1264,229 @@ export function SettingsScreen(props: {
     }
   }
 
+  const settingsTabs: Array<{ id: typeof settingsTab; label: string }> = [
+    { id: 'general', label: 'General' },
+    { id: 'appearance', label: 'Appearance' },
+    { id: 'storage', label: 'Storage' },
+    { id: 'ai', label: 'AI models' },
+    { id: 'privacy', label: 'Privacy' },
+    { id: 'advanced', label: 'Advanced' },
+  ];
+
   return (
     <div className="space-y-4">
       <SessionHeader
-        title="Settings & Local Offline Diagnostics"
-        subtitle="Verify isolated Python .venv sidecar, SQLite provenance database, read-only raw storage, and zero cloud calls."
-        statusBadge={{ label: 'Zero External Network Calls Verified', tone: 'success' }}
-        secondaryActions={[
-          {
-            label: backingUp ? 'Backing up...' : 'Backup SQLite DB',
-            onClick: () => { void handleBackupDb(); },
-            disabled: busy,
-            loading: backingUp,
-          },
-          {
-            label: exportingBundle ? 'Exporting...' : 'Export Diagnostic Bundle',
-            onClick: () => { void handleExportDiagBundle(); },
-            disabled: busy,
-            loading: exportingBundle,
-          },
-        ]}
+        title="Settings"
+        subtitle="Manage appearance, offline workspace storage, local AI models, privacy, and diagnostics."
+        statusBadge={{ label: 'Local mode', tone: 'success' }}
+        secondaryActions={
+          props.onOpenHelp
+            ? [{ label: 'Help & Manual', onClick: props.onOpenHelp }]
+            : undefined
+        }
         primaryAction={{
-          label: runningDiag ? 'Running Diagnostics...' : 'Run Diagnostics',
+          label: runningDiag ? 'Checking...' : 'Check system',
           onClick: () => { void handleRunDiagnostics(); },
           disabled: busy,
           loading: runningDiag,
         }}
       />
 
+      <nav aria-label="Settings sections" className="flex flex-wrap gap-1.5 border-b border-[var(--border-default)] pb-3">
+        {settingsTabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            aria-pressed={settingsTab === t.id}
+            onClick={() => setSettingsTab(t.id)}
+            className={`ws-btn min-h-9 rounded-lg px-3.5 text-[13px] font-medium ${
+              settingsTab === t.id
+                ? 'bg-[var(--accent-cta)] text-white'
+                : 'border border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
       {diagError && (
         <QCNotice
           tone="error"
-          title="Diagnostics Error"
+          title="System check error"
           detail={diagError}
-          actionLabel={!busy ? 'Retry Diagnostics' : undefined}
+          actionLabel={!busy ? 'Retry' : undefined}
           onAction={!busy ? () => { void handleRunDiagnostics(); } : undefined}
         />
       )}
-      {diagMessage && <QCNotice tone="success" title="Diagnostics Result" detail={diagMessage} />}
-      {savedArtifact.length > 0 && <ExportArtifactPanel title="Workspace Backup & Diagnostic Output" paths={savedArtifact} />}
+      {diagMessage && <QCNotice tone="success" title="System Check" detail={diagMessage} />}
+      {savedArtifact.length > 0 && <ExportArtifactPanel title="Backup & Export Output" paths={savedArtifact} />}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <PanelCard title="Offline User Manual & Guidance" subtitle="Bundled local documentation for single-file and batch research workflows">
-          <div className="space-y-3 text-[12px]">
-            <div className="rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5">
-              <p className="font-semibold text-[#F5F5F6]">
+      {settingsTab === 'general' && (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <PanelCard title="User Manual & Guided Assistance" subtitle="Offline research documentation and onboarding controls">
+            <div className="space-y-3 text-[13px]">
+              <p className="text-[var(--text-secondary)]">
                 EEG Research Workstation Manual (v{manualInfo?.version ?? '0.9.0'})
+                {manualInfo?.exists ? ` · ${(manualInfo.size_bytes / 1024).toFixed(0)} KiB ready offline` : ''}
               </p>
-              <p className="font-mono-tech mt-1 break-all text-[11px] text-[#A5A8B1]">
-                {manualInfo
-                  ? manualInfo.exists
-                    ? `${manualInfo.path} · ${(manualInfo.size_bytes / 1024).toFixed(0)} KiB`
-                    : `Bundled PDF pending at ${manualInfo.path}`
-                  : 'Offline PDF & Help Center available without network access.'}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <ActionButton
-                variant="primary"
-                size="sm"
-                loading={openingManual}
-                loadingLabel="Opening PDF..."
-                disabled={!isTauriRuntime()}
-                disabledReason="PDF OS launch is active inside Windows desktop runtime."
-                icon={<ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />}
-                onClick={() => { void handleOpenBundledManual(); }}
-              >
-                Open PDF User Manual
-              </ActionButton>
-              {props.onOpenHelp && (
+              <div className="flex flex-wrap gap-2">
                 <ActionButton
-                  variant="secondary"
+                  variant="primary"
                   size="sm"
-                  icon={<BookOpen className="h-3.5 w-3.5" aria-hidden="true" />}
-                  onClick={props.onOpenHelp}
+                  loading={openingManual}
+                  loadingLabel="Opening PDF..."
+                  disabled={!isTauriRuntime()}
+                  disabledReason="PDF OS launch is active inside Windows desktop runtime."
+                  icon={<ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />}
+                  onClick={() => { void handleOpenBundledManual(); }}
                 >
-                  Open Offline Help Hub
+                  Open PDF User Manual
                 </ActionButton>
-              )}
-              {props.onRestartGuidance && (
-                <ActionButton
-                  variant="secondary"
-                  size="sm"
-                  icon={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
+                {props.onOpenHelp && (
+                  <ActionButton
+                    variant="secondary"
+                    size="sm"
+                    icon={<BookOpen className="h-3.5 w-3.5" aria-hidden="true" />}
+                    onClick={props.onOpenHelp}
+                  >
+                    Open Help Center
+                  </ActionButton>
+                )}
+                {props.onRestartGuidance && (
+                  <ActionButton
+                    variant="secondary"
+                    size="sm"
+                    icon={<RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />}
+                    onClick={() => {
+                      props.onRestartGuidance?.();
+                      pushToast({ tone: 'info', title: 'Guidance Reset', detail: 'Workflow tips re-enabled.' });
+                    }}
+                  >
+                    Restart Contextual Guidance
+                  </ActionButton>
+                )}
+              </div>
+            </div>
+          </PanelCard>
+        </div>
+      )}
+
+      {settingsTab === 'appearance' && (
+        <PanelCard title="Appearance" subtitle="Switch between calm dark and high-contrast light laboratory themes">
+          <div className="flex flex-wrap items-center gap-3">
+            {(['dark', 'light'] as const).map((mode) => {
+              const active = (props.theme ?? 'dark') === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={active}
                   onClick={() => {
-                    props.onRestartGuidance?.();
-                    pushToast({ tone: 'info', title: 'Contextual Guidance Reset', detail: 'Spotlight & goal selector re-enabled.' });
+                    props.onChangeTheme?.(mode);
+                    pushToast({ tone: 'info', title: `Theme: ${mode === 'dark' ? 'Dark' : 'Light'} mode` });
                   }}
+                  className={`ws-btn min-h-10 rounded-lg border px-4 text-[13px] font-medium capitalize ${
+                    active
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)] text-[var(--text-primary)]'
+                      : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                  }`}
                 >
-                  Restart Contextual Guidance
-                </ActionButton>
-              )}
-            </div>
+                  {mode} theme
+                </button>
+              );
+            })}
           </div>
         </PanelCard>
+      )}
 
-        <PanelCard title="Workspace Directories & Privacy Boundaries" subtitle="Canonical sandboxed paths inside local project folder">
-          <dl className="space-y-2.5 text-[12px]">
+      {settingsTab === 'storage' && (
+        <PanelCard title="Storage & Workspace Data" subtitle="Local workspace structure inside your project folder">
+          <dl className="grid grid-cols-1 gap-2.5 text-[12px] sm:grid-cols-2">
             {[
-              ['data/raw/', 'Immutable read-only source recordings (SHA-256 verified)'],
-              ['data/processed/', 'Canonical SI-Volt FIF & [epochs, ch, samples] NPY'],
-              ['data/features/', 'Apache Parquet & CSV feature matrices'],
-              ['models/', 'Verified ONNX + pipeline_manifest.json bundles'],
-              ['database/research.sqlite', 'SQLite WAL provenance ledger'],
-            ].map(([path, desc]) => (
-              <div key={path} className="rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2">
-                <dt className="font-mono-tech font-semibold text-[#F5F5F6]">{path}</dt>
-                <dd className="text-[#8E939E]">{desc}</dd>
+              ['Raw recordings (data/raw/)', 'Read-only source copies with integrity checksums'],
+              ['Cleaned signals & analyses (data/processed/, analyses/)', 'Cleaned EEG epochs, QEEG maps, and automatic JSON summaries'],
+              ['Features (data/features/)', 'Extracted spectral and time-domain tables (Parquet & CSV)'],
+              ['Saved models (models/)', 'Validated ML/DL models and ONNX packages'],
+            ].map(([title, desc]) => (
+              <div key={title} className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 py-2.5">
+                <dt className="font-semibold text-[var(--text-primary)]">{title}</dt>
+                <dd className="mt-0.5 text-[var(--text-muted)]">{desc}</dd>
               </div>
             ))}
           </dl>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <ActionButton variant="secondary" size="sm" loading={backingUp} onClick={() => { void handleBackupDb(); }}>
+              Backup database
+            </ActionButton>
+          </div>
         </PanelCard>
+      )}
 
-        <PanelCard title="Live Runtime Matrix" subtitle="CPU-only default offline execution">
-          {runningDiag ? (
-            <div className="space-y-2.5">
-              <SkeletonBlock className="h-10 w-full" />
-              <SkeletonBlock className="h-10 w-full" />
-              <SkeletonBlock className="h-10 w-full" />
-            </div>
-          ) : (
-            <div className="space-y-2.5 text-[12px]">
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5">
-                <span className="font-medium text-[#F5F5F6]">Python Exe</span>
-                <span className="font-mono-tech truncate text-[11px] text-[#45B692]">
-                  {diagDetails?.pythonExe ? String(diagDetails.pythonExe) : 'Click Run Diagnostics to probe'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5">
-                <span className="font-medium text-[#F5F5F6]">Desktop Host</span>
-                <span className="font-mono-tech text-[11px] text-[#45B692]">Tauri v2 · Rust Core · Edge WebView2</span>
-              </div>
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5">
-                <span className="font-medium text-[#F5F5F6]">Live Hardware (P2)</span>
-                <span className="font-mono-tech text-[11px] text-[#E0AF5A]">Deferred pending device/SDK confirmation</span>
-              </div>
-            </div>
-          )}
+      {settingsTab === 'privacy' && (
+        <PanelCard title="Privacy & Research Scope" subtitle="Local-first execution boundaries">
+          <div className="space-y-2.5 text-[13px] text-[var(--text-secondary)]">
+            <p>
+              <strong className="text-[var(--status-success)]">Local mode active:</strong> Signal processing, QEEG brain mapping, statistics, and local Gemma AI run offline on this device without uploading recordings.
+            </p>
+            <p>
+              Optional Ollama Cloud requests are disabled unless explicitly selected with per-session consent, and file paths or participant identifiers are removed beforehand.
+            </p>
+            <p className="text-[12px] text-[var(--text-muted)]">
+              Research interpretation, not a clinical diagnosis.
+            </p>
+          </div>
         </PanelCard>
-      </div>
+      )}
 
+      {settingsTab === 'advanced' && (
+        <PanelCard title="Advanced Diagnostics" subtitle="Runtime verification and technical support bundle">
+          <div className="space-y-3 text-[12px]">
+            <div className="flex flex-wrap gap-2">
+              <ActionButton variant="secondary" size="sm" loading={runningDiag} onClick={() => { void handleRunDiagnostics(); }}>
+                Run system check
+              </ActionButton>
+              <ActionButton variant="secondary" size="sm" loading={exportingBundle} onClick={() => { void handleExportDiagBundle(); }}>
+                Export diagnostic bundle
+              </ActionButton>
+            </div>
+            {runningDiag ? (
+              <div className="space-y-2">
+                <SkeletonBlock className="h-9 w-full" />
+                <SkeletonBlock className="h-9 w-full" />
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 py-2">
+                  <span className="font-medium text-[var(--text-primary)]">Python Engine</span>
+                  <span className="font-mono-tech truncate text-[11px] text-[var(--status-success)]">
+                    {diagDetails?.pythonExe ? String(diagDetails.pythonExe) : 'Run system check to verify'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 py-2">
+                  <span className="font-medium text-[var(--text-primary)]">Desktop Runtime</span>
+                  <span className="font-mono-tech text-[11px] text-[var(--status-success)]">Tauri v2 · Edge WebView2</span>
+                </div>
+              </div>
+            )}
+          </div>
+        </PanelCard>
+      )}
+
+      {settingsTab === 'ai' && (
       <PanelCard
-        title="AI Engine · Local Ollama & Opt-In Cloud"
+        title="AI models · Local Ollama & Opt-In Cloud"
         subtitle="Runs locally on this device by default; cloud models require explicit consent"
         rightSlot={
           <ActionButton
             variant="secondary"
             size="sm"
             loading={probingOllama}
-            loadingLabel="Probing..."
+            loadingLabel="Checking..."
             disabled={!isTauriRuntime() || probingOllama}
             onClick={() => { void handleProbeOllama(); }}
           >
-            Probe Ollama Runtime
+            Check installed models
           </ActionButton>
         }
       >
@@ -1491,6 +1630,7 @@ export function SettingsScreen(props: {
           </div>
         </div>
       </PanelCard>
+      )}
     </div>
   );
 }

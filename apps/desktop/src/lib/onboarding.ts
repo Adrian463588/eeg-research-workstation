@@ -497,7 +497,7 @@ export const HELP_TOPICS: HelpTopicContent[] = [
     title: 'Single Recording Guide',
     summary: 'Analyze one EDF, BDF, VHDR, SET, FIF, CSV, or XLSX recording interactively.',
     steps: [
-      'Import EEG: Drag and drop a recording (or click Browse Native File) -> verify headers and SHA-256 lock -> click Validate & Import.',
+      'Import EEG: Drag and drop a recording (or click Browse Native File) -> verify headers -> click Import EEG.',
       'Overview & Signal Explorer: Inspect traces (µV), toggle bad channels, switch montage (CAR / Bipolar), or mark event intervals.',
       'Preprocessing: Run deterministic 7-step MNE cleaning (Auto-QC, 50 Hz notch, bandpass, CAR, EOG-gated FastICA, epoching).',
       'Feature Explorer & Statistics & EDA: Compute Welch PSD, Apache Parquet features, 32x32 correlations, and eligible participant tests.',

@@ -720,7 +720,7 @@ describe('Sprint 10 Progressive Onboarding, Batch Continuity & Offline Help', ()
 
     // Open with F1 keyboard shortcut
     fireEvent.keyDown(window, { key: 'F1' });
-    const dialog = await screen.findByRole('dialog', { name: /offline help center/i });
+    const dialog = await screen.findByRole('dialog', { name: /Help Center & User Manual/i });
     expect(dialog).toBeInTheDocument();
 
     // Filter topics offline and select matching Excel Time Frame topic
@@ -738,7 +738,7 @@ describe('Sprint 10 Progressive Onboarding, Batch Continuity & Offline Help', ()
     expect(await within(dialog).findByText(/bundled pdf user manual was not found/i)).toBeInTheDocument();
 
     // Restart contextual guidance clears dismissed guides
-    await user.click(within(dialog).getByRole('button', { name: /restart contextual guidance/i }));
+    await user.click(within(dialog).getByRole('button', { name: /^Restart Guidance$/i }));
     expect(loadOnboardingPrefs().dismissed_guides).toEqual([]);
 
     // Accessibility check inside active modal + shell
@@ -751,7 +751,7 @@ describe('Sprint 10 Progressive Onboarding, Batch Continuity & Offline Help', ()
     // Escape closes Help Hub cleanly
     fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: /offline help center/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('dialog', { name: /Help Center & User Manual/i })).not.toBeInTheDocument();
     });
   });
 });

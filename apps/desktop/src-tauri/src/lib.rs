@@ -2076,6 +2076,8 @@ async fn start_statistical_test_job(
         let alpha_val = alpha.unwrap_or(0.05);
         let unit_val = unit.unwrap_or_else(|| "µV".into());
         let payload = json!({
+            "workspace_root": root.to_string_lossy(),
+            "recording_id": recording_id,
             "records": parsed_records,
             "subject_sources": subject_sources,
             "design": design,

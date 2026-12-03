@@ -38,7 +38,7 @@ export function BatchStepper({
   return (
     <nav
       aria-label="Batch import steps"
-      className="sticky top-0 z-[var(--z-sticky)] -mx-1 border-b border-[#30333C] bg-[#0B0C0F]/95 px-1 py-2.5 backdrop-blur-xs"
+      className="sticky top-0 z-[var(--z-sticky)] -mx-1 border-b border-[var(--border-default)] bg-[var(--bg-canvas)]/95 px-1 py-2.5 backdrop-blur-xs"
     >
       <ol className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-5">
         {steps.map((item, index) => {
@@ -47,14 +47,14 @@ export function BatchStepper({
           const isInteractive = !isLocked && !disabled;
 
           const toneClass = isCurrent
-            ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
+            ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)] text-[var(--text-primary)]'
             : item.status === 'complete'
-              ? 'border-[#45B692]/45 bg-[#17191E] text-[#F5F5F6] hover:border-[#45B692] hover:bg-[#1E2B26]'
+              ? 'border-[var(--status-success)]/45 bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--status-success)] hover:bg-[var(--status-success-bg)]'
               : item.status === 'warning'
-                ? 'border-[#E0AF5A]/50 bg-[#17191E] text-[#F5F5F6] hover:border-[#E0AF5A] hover:bg-[#2E2618]/50'
+                ? 'border-[var(--status-warning)]/50 bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--status-warning)] hover:bg-[var(--status-warning-bg)]'
                 : isLocked
-                  ? 'border-[#252730] bg-[#111216] text-[#8E939E] opacity-65'
-                  : 'border-[#30333C] bg-[#17191E] text-[#A5A8B1] hover:border-[#62687A] hover:bg-[#202229] hover:text-[#F5F5F6]';
+                  ? 'border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-muted)] opacity-65'
+                  : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface-raised)] hover:text-[var(--text-primary)]';
 
           return (
             <li key={item.step} className="min-w-0">
@@ -71,12 +71,12 @@ export function BatchStepper({
                   <span
                     className={`tnum flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
                       isCurrent
-                        ? 'bg-[#C63338] text-white'
+                        ? 'bg-[var(--accent-cta)] text-white'
                         : item.status === 'complete'
-                          ? 'bg-[#182B26] text-[#45B692]'
+                          ? 'bg-[var(--status-success-bg)] text-[var(--status-success)]'
                           : item.status === 'warning'
-                            ? 'bg-[#2E2618] text-[#E0AF5A]'
-                            : 'bg-[#202229] text-[#A5A8B1]'
+                            ? 'bg-[var(--status-warning-bg)] text-[var(--status-warning)]'
+                            : 'bg-[var(--bg-surface-raised)] text-[var(--text-secondary)]'
                     }`}
                   >
                     {item.status === 'complete' && !isCurrent ? (

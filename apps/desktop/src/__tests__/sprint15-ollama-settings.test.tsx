@@ -55,7 +55,8 @@ describe('Sprint 15 EP-07 & EP-08 Ollama Local Runtime & Opt-in Cloud UI', () =>
       </ToastProvider>,
     );
 
-    await user.click(await screen.findByRole('button', { name: /probe ollama runtime/i }));
+    await user.click(await screen.findByRole('button', { name: /^AI models$/i }));
+    await user.click(await screen.findByRole('button', { name: /check installed models/i }));
     await waitFor(() => expect(screen.getByText(/0\.40\.19/)).toBeInTheDocument());
 
     expect(screen.getByText('gemma3:1b')).toBeInTheDocument();

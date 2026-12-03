@@ -60,6 +60,48 @@
       "url": "https://journals.sagepub.com/doi/full/10.1177/15500594261471242",
       "license_access": "SAGE Journal DOI; full text subscription/open status varies",
       "review_status": "verified_primary_metadata"
+    },
+    {
+      "id": "R09",
+      "title": "Klimesch (1999): EEG alpha and theta oscillations reflect cognitive and memory performance",
+      "url": "https://doi.org/10.1016/S0165-0173(98)00056-3",
+      "license_access": "Brain Research Reviews DOI; verify institutional access for full text",
+      "review_status": "verified_primary_metadata"
+    },
+    {
+      "id": "R10",
+      "title": "SAM 40: Induced-stress EEG dataset during Stroop, arithmetic, and mirror recognition",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8749216/",
+      "license_access": "Open Access (Data in Brief / PMC / CC-BY 4.0)",
+      "review_status": "verified_primary_metadata"
+    },
+    {
+      "id": "R11",
+      "title": "MODMA: Multi-modal open dataset for mental-disorder analysis",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9018722/",
+      "license_access": "Open Access paper (Scientific Data / PMC); dataset requires application",
+      "review_status": "verified_primary_metadata"
+    },
+    {
+      "id": "R12",
+      "title": "STEW: Simultaneous Task EEG Workload Data Set",
+      "url": "https://ieeexplore.ieee.org/document/8478165",
+      "license_access": "IEEE Transactions on Affective Computing; IEEE DataPort open-access deposit",
+      "review_status": "verified_primary_metadata"
+    },
+    {
+      "id": "R13",
+      "title": "OpenNeuro / NEMAR Depression Rest (ds003478) resting-state EEG repository",
+      "url": "https://nemar.org/dataexplorer/detail?dataset_id=ds003478",
+      "license_access": "OpenNeuro / NEMAR public repository (CC0)",
+      "review_status": "verified_primary_metadata"
+    },
+    {
+      "id": "R14",
+      "title": "Child Mind Institute Healthy Brain Network (HBN) EEG resource",
+      "url": "https://fcon_1000.projects.nitrc.org/indi/cmi_healthy_brain_network/",
+      "license_access": "Open data portal; verify data usage agreement before download",
+      "review_status": "verified_primary_metadata"
     }
   ],
   "datasets": [
@@ -160,6 +202,26 @@
       "label_semantics": "arithmetic and Stroop; 40 healthy adults",
       "limitations": "new dataset; verify license and protocol before use",
       "priority": "P1",
+      "access_status": "not_downloaded",
+      "license_status": "verify_before_use"
+    },
+    {
+      "id": "D11",
+      "name": "SAM 40",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8749216/",
+      "label_semantics": "40 subjects; Stroop, arithmetic, mirror recognition induced stress vs relaxation",
+      "limitations": "acute laboratory stress tasks, not clinical anxiety or chronic stress disorder",
+      "priority": "P1",
+      "access_status": "not_downloaded",
+      "license_status": "verify_before_use"
+    },
+    {
+      "id": "D12",
+      "name": "HBN EEG",
+      "url": "https://fcon_1000.projects.nitrc.org/indi/cmi_healthy_brain_network/",
+      "label_semantics": "pediatric/adolescent developmental EEG cohort with multi-task protocol",
+      "limitations": "developmental population; not adult normative reference",
+      "priority": "P2",
       "access_status": "not_downloaded",
       "license_status": "verify_before_use"
     }
@@ -330,6 +392,71 @@
       "feature_keys": ["research_classifier", "prediction"],
       "stages": ["preprocessed"],
       "limitations_id": "Tidak mengubah skor model menjadi probabilitas penyakit tanpa validasi.",
+      "review_status": "pending_domain_review",
+      "numeric_thresholds": null,
+      "allowed_use": "educational_research_context"
+    },
+    {
+      "id": "KB-014",
+      "topic": "cognitive_alpha_theta",
+      "title": "Alpha and theta cognitive context",
+      "text_id": "Osilasi alfa (sekitar 8-12 Hz) dan teta (sekitar 4-8 Hz) banyak diteliti pada beban kognitif, perhatian, dan memori kerja; perubahan daya bergantung pada kondisi mata terbuka/tertutup dan tugas.",
+      "source_ids": ["R09"],
+      "feature_keys": ["alpha", "theta", "band_power", "workload", "arithmetic"],
+      "stages": ["cleaned", "preprocessed"],
+      "limitations_id": "Bukti tandingan: daya alfa dan teta bervariasi kuat antar individu, usia, dan kondisi istirahat; pola ini bukan indikator klinis tunggal.",
+      "review_status": "pending_domain_review",
+      "numeric_thresholds": null,
+      "allowed_use": "educational_research_context"
+    },
+    {
+      "id": "KB-015",
+      "topic": "acute_stress_vs_workload",
+      "title": "Induced laboratory stress versus cognitive workload",
+      "text_id": "Dataset seperti SAM 40 dan STEW merekam respons EEG saat tugas Stroop, aritmetika mental, atau simulasi beban kerja, bukan gangguan kecemasan atau stres kronis klinis.",
+      "source_ids": ["R10", "R12"],
+      "feature_keys": ["stress", "workload", "beta", "alpha", "theta", "arithmetic"],
+      "stages": ["cleaned", "preprocessed"],
+      "limitations_id": "Temuan pada tugas stres akut laboratorium tidak dapat digeneralisasi sebagai diagnosis kecemasan atau gangguan mental.",
+      "review_status": "pending_domain_review",
+      "numeric_thresholds": null,
+      "allowed_use": "educational_research_context"
+    },
+    {
+      "id": "KB-016",
+      "topic": "passband_coverage",
+      "title": "Filter passband and gamma coverage",
+      "text_id": "Filter low-pass (misalnya 40 Hz) membatasi rentang frekuensi yang dapat diukur secara andal; pita Gamma (30-45 Hz) yang melampaui passband efektif bersifat parsial atau tidak tersedia.",
+      "source_ids": ["R01", "R03"],
+      "feature_keys": ["gamma", "passband_high_hz", "passband_low_hz", "band_power", "psd"],
+      "stages": ["cleaned", "preprocessed"],
+      "limitations_id": "Jangan membandingkan daya Gamma dari rekaman dengan batas low-pass yang berbeda; dokumentasikan passband efektif secara eksplisit.",
+      "review_status": "pending_domain_review",
+      "numeric_thresholds": null,
+      "allowed_use": "educational_research_context"
+    },
+    {
+      "id": "KB-017",
+      "topic": "developmental_norms",
+      "title": "Population and developmental scope",
+      "text_id": "Spektrum EEG berubah sepanjang perkembangan usia; kohort pediatrik/remaja seperti HBN atau sampel mahasiswa seperti Depression Rest (ds003478) tidak mewakili norma populasi umum.",
+      "source_ids": ["R13", "R14"],
+      "feature_keys": ["normative", "developmental", "age", "bdi", "depression"],
+      "stages": ["cleaned", "preprocessed"],
+      "limitations_id": "Skor normatif memerlukan basis data referensi tervalidasi yang sesuai usia, sistem perekaman, dan protokol.",
+      "review_status": "pending_domain_review",
+      "numeric_thresholds": null,
+      "allowed_use": "educational_research_context"
+    },
+    {
+      "id": "KB-018",
+      "topic": "small_sample_baseline",
+      "title": "Small-sample feasibility and baseline comparison",
+      "text_id": "Evaluasi model EEG memerlukan pemisahan antar peserta (participant-disjoint), perbandingan terhadap baseline Dummy, serta pelaporan jumlah peserta dan epoch secara terpisah.",
+      "source_ids": ["R02", "R04", "R11"],
+      "feature_keys": ["evaluation", "research_classifier", "dummy_baseline", "baseline", "leakage"],
+      "stages": ["preprocessed"],
+      "limitations_id": "Sampel kecil (N <= 10 peserta) hanya bersifat uji kelayakan dengan varians tinggi dan tidak dapat digeneralisasi secara klinis.",
       "review_status": "pending_domain_review",
       "numeric_thresholds": null,
       "allowed_use": "educational_research_context"

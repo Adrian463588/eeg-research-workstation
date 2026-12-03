@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const invokeMock = vi.fn();
@@ -72,9 +72,10 @@ describe('Sprint 15 EP-01/EP-02 Production Cleanup & Clean Navigation', () => {
     const user = userEvent.setup();
     render(<App />);
 
+    const nav = screen.getByRole('navigation', { name: /Primary Navigation/i });
     const routesToCheck = ['Datasets & Labels', 'Model Training', 'Model Results', 'Statistics & EDA', 'Import EEG'];
     for (const label of routesToCheck) {
-      const btn = await screen.findByRole('button', { name: new RegExp(`^${label}$`, 'i') });
+      const btn = await within(nav).findByRole('button', { name: new RegExp(`^${label}$`, 'i') });
       await user.click(btn);
       expect(screen.queryByText(/SYNTHETIC DEMO/i)).toBeNull();
       expect(screen.queryByText(/Generate 6-Subject Benchmark/i)).toBeNull();

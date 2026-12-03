@@ -474,6 +474,7 @@ export function OfflineHelpHub({
   selectedGoal,
   onSelectGoal,
   onChangeTopic,
+  onNavigateRoute,
   onRestartGuidance,
   onClose,
 }: {
@@ -482,6 +483,7 @@ export function OfflineHelpHub({
   selectedGoal: OnboardingGoal | null;
   onSelectGoal: (goal: OnboardingGoal) => void;
   onChangeTopic: (topic: HelpTopicId) => void;
+  onNavigateRoute?: (route: RouteId) => void;
   onRestartGuidance: () => void;
   onClose: () => void;
 }) {
@@ -538,20 +540,28 @@ export function OfflineHelpHub({
     }
   }
 
+  const TOPIC_ROUTE: Record<HelpTopicId, { route: RouteId; label: string }> = {
+    single: { route: 'import', label: 'Go to Import EEG' },
+    batch: { route: 'batch', label: 'Go to Batch EEG' },
+    research: { route: 'research', label: 'Go to Research Workbench' },
+    timeline: { route: 'research', label: 'Go to Research Workbench' },
+    stats_ml: { route: 'statistics', label: 'Go to Statistics & EDA' },
+    troubleshooting: { route: 'settings', label: 'Go to Settings' },
+  };
+  const topicDest = TOPIC_ROUTE[activeTopic.id];
+
   return (
-    <ModalFrame title="Offline Help Center & User Manual" onClose={onClose} maxWidthClass="max-w-3xl">
+    <ModalFrame title="Help Center & User Manual" onClose={onClose} maxWidthClass="max-w-4xl">
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#111216] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3">
           <div className="min-w-0">
-            <p className="text-[12px] font-semibold text-[#F5F5F6]">
-              100% Offline Guidance · Version {manualInfo?.version ?? '0.9.0'}
+            <p className="text-[13px] font-semibold text-[var(--text-primary)]">
+              Task-oriented offline guide · Version {manualInfo?.version ?? '0.9.0'}
             </p>
-            <p className="text-[11px] text-[#A5A8B1]">
-              {manualInfo
-                ? manualInfo.exists
-                  ? `Verified PDF bundled (${(manualInfo.size_bytes / 1024).toFixed(0)} KiB)`
-                  : `Manual expected at ${manualInfo.path}`
-                : 'Bundled documentation for Single Recording & Batch Research workflows.'}
+            <p className="text-[12px] text-[var(--text-secondary)]">
+              {manualInfo?.exists
+                ? `PDF User Manual ready (${(manualInfo.size_bytes / 1024).toFixed(0)} KiB)`
+                : 'Step-by-step research workflows and PDF User Manual.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -574,13 +584,13 @@ export function OfflineHelpHub({
                 setManualStatus('Contextual onboarding guidance restarted.');
               }}
             >
-              Restart Contextual Guidance
+              Restart Guidance
             </ActionButton>
           </div>
         </div>
 
         {manualStatus && (
-          <p role="status" className="break-all rounded-lg border border-[#45B692]/35 bg-[#182B26] px-3 py-2 text-[12px] text-[#45B692]">
+          <p role="status" className="break-all rounded-lg border border-[var(--status-success)]/35 bg-[var(--status-success-bg)] px-3 py-2 text-[12px] text-[var(--status-success)]">
             {manualStatus}
           </p>
         )}
@@ -588,7 +598,7 @@ export function OfflineHelpHub({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="relative min-w-60 flex-1">
             <Search
-              className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#8E939E]"
+              className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]"
               aria-hidden="true"
             />
             <input
@@ -596,11 +606,11 @@ export function OfflineHelpHub({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search help topics (e.g., BDF, Time Frame, QC, ONNX)..."
-              className="h-9 w-full rounded-lg border border-[#30333C] bg-[#202229] pr-3 pl-8 text-[12px] text-[#F5F5F6] placeholder:text-[#8E939E]"
+              className="h-9 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] pr-3 pl-8 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
             />
           </div>
 
-          <label className="flex items-center gap-2 text-[11px] text-[#A5A8B1]">
+          <label className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
             <span>Goal:</span>
             <select
               aria-label="Active workflow goal"
@@ -609,7 +619,7 @@ export function OfflineHelpHub({
                 const v = e.target.value as OnboardingGoal | '';
                 if (v) onSelectGoal(v);
               }}
-              className="h-9 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 text-[12px] text-[#F5F5F6]"
+              className="h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2.5 text-[12px] text-[var(--text-primary)]"
             >
               <option value="">Any workflow</option>
               <option value="single">Single EEG Recording</option>
@@ -627,28 +637,41 @@ export function OfflineHelpHub({
                 type="button"
                 aria-pressed={activeTopic.id === topic.id}
                 onClick={() => onChangeTopic(topic.id)}
-                className={`ws-btn flex min-h-9 w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[12px] font-medium ${
+                className={`ws-btn flex min-h-9 w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[13px] font-medium ${
                   activeTopic.id === topic.id
-                    ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
-                    : 'border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:bg-[#272A34] hover:text-[#F5F5F6]'
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)] text-[var(--text-primary)]'
+                    : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <HelpCircle className="h-3.5 w-3.5 shrink-0 text-[#E5484D]" aria-hidden="true" />
+                <HelpCircle className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
                 <span className="truncate">{topic.title}</span>
               </button>
             ))}
           </nav>
 
-          <article className="rounded-lg border border-[#30333C] bg-[#111216] p-4">
-            <h3 className="text-[15px] font-semibold text-[#F5F5F6]">{activeTopic.title}</h3>
-            <p className="mt-1 text-[12px] text-[#A5A8B1]">{activeTopic.summary}</p>
-            <ol className="mt-3 list-decimal space-y-2 pl-5 text-[12px] leading-relaxed text-[#F5F5F6]">
+          <article className="space-y-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="text-[16px] font-semibold text-[var(--text-primary)]">{activeTopic.title}</h3>
+                <p className="mt-1 text-[13px] text-[var(--text-secondary)]">{activeTopic.summary}</p>
+              </div>
+              {onNavigateRoute && topicDest && (
+                <ActionButton
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => onNavigateRoute(topicDest.route)}
+                >
+                  {topicDest.label}
+                </ActionButton>
+              )}
+            </div>
+            <ol className="list-decimal space-y-2 pl-5 text-[13px] leading-relaxed text-[var(--text-primary)]">
               {activeTopic.steps.map((step) => (
                 <li key={step}>{step}</li>
               ))}
             </ol>
             {activeTopic.notes.length > 0 && (
-              <div className="mt-3 space-y-1 border-t border-[#30333C] pt-2.5 text-[11px] text-[#E0AF5A]">
+              <div className="space-y-1 border-t border-[var(--border-default)] pt-2.5 text-[12px] text-[var(--status-warning)]">
                 {activeTopic.notes.map((note) => (
                   <p key={note}>Note: {note}</p>
                 ))}

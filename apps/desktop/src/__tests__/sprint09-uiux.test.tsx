@@ -146,7 +146,7 @@ describe('Sprint 09 UI/UX Hardening, Micro-Interactions, Async UX & Accessibilit
     });
 
     render(<App />);
-    await waitFor(() => expect(screen.getByText(/session overview/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Multichannel EEG Preview/i)).toBeInTheDocument());
 
     const backBtn = screen.getByRole('button', { name: /go back/i });
     expect(backBtn).toBeDisabled();
@@ -157,20 +157,20 @@ describe('Sprint 09 UI/UX Hardening, Micro-Interactions, Async UX & Accessibilit
     expect(backBtn).toBeEnabled();
     expect(breadcrumb).toHaveTextContent('Preprocessing');
 
-    const runBtn = screen.getByRole('button', { name: /run auto-cleaning/i });
+    const runBtn = screen.getByRole('button', { name: /^Clean EEG$/i });
     fireEvent.click(runBtn);
     fireEvent.click(runBtn);
     await waitFor(() => expect(screen.getByRole('button', { name: /active · preprocessing/i })).toBeInTheDocument());
     expect(startPrepCalls).toBe(1);
 
     await user.click(screen.getByRole('button', { name: /go back/i }));
-    expect(screen.getByText(/session overview/i)).toBeInTheDocument();
+    expect(screen.getByText(/Multichannel EEG Preview/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /active · preprocessing/i }));
     expect(breadcrumb).toHaveTextContent('Preprocessing');
 
     fireEvent.keyDown(window, { key: 'ArrowLeft', altKey: true });
-    expect(screen.getByText(/session overview/i)).toBeInTheDocument();
+    expect(screen.getByText(/Multichannel EEG Preview/i)).toBeInTheDocument();
   });
 
   it('shows OverviewSkeleton during initial Tauri boot and recovers via Retry Load on boot error', async () => {
@@ -221,7 +221,7 @@ describe('Sprint 09 UI/UX Hardening, Micro-Interactions, Async UX & Accessibilit
     render(<App />);
     expect(await screen.findByRole('alert')).toHaveTextContent(/sqlite lock timeout/i);
     await user.click(screen.getByRole('button', { name: /retry load/i }));
-    await waitFor(() => expect(screen.getByText(/session overview/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Multichannel EEG Preview/i)).toBeInTheDocument());
   });
 
   it('caches PSD & Statistics results across tab switches and restores persisted activeRoute across remount', async () => {
@@ -306,7 +306,7 @@ describe('Sprint 09 UI/UX Hardening, Micro-Interactions, Async UX & Accessibilit
     });
 
     const first = render(<App />);
-    await waitFor(() => expect(screen.getByText(/session overview/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Multichannel EEG Preview/i)).toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: /^Feature Explorer$/i }));
     await waitFor(() => expect(psdCalls).toBe(1));
@@ -316,7 +316,7 @@ describe('Sprint 09 UI/UX Hardening, Micro-Interactions, Async UX & Accessibilit
 
     await user.click(screen.getByRole('button', { name: /^Statistics & EDA$/i }));
     await waitFor(() => expect(edaCalls).toBe(1));
-    await waitFor(() => expect(screen.getByText(/computed eda \(2 ch\)/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText(/1 pairs/i).length).toBeGreaterThanOrEqual(1));
     await user.click(screen.getByRole('button', { name: /descriptive eda/i }));
     expect(screen.getByText('Fp1')).toBeInTheDocument();
     await user.click(
@@ -525,7 +525,7 @@ describe('Sprint 09 UI/UX Hardening, Micro-Interactions, Async UX & Accessibilit
     });
 
     const appRender = render(<App />);
-    await waitFor(() => expect(screen.getByText(/session overview/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Multichannel EEG Preview/i)).toBeInTheDocument());
     const results = await axe.run(appRender.container, {
       rules: {
         'color-contrast': { enabled: false },

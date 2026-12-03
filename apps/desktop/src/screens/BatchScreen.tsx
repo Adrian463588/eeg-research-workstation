@@ -761,7 +761,7 @@ export function BatchScreen({
     <div className="space-y-4">
       <SessionHeader
         title="Batch EEG"
-        subtitle="Guided 5-step batch workflow for scanning, reviewing, configuring, and running multi-participant offline EEG pipelines."
+        subtitle="1. Select files · 2. Review · 3. Process recordings in offline batches."
         statusBadge={
           working
             ? { label: jobStatus, tone: 'warning' }

@@ -303,6 +303,32 @@ def _extract_ml_refs(ml: dict[str, Any]) -> list[dict[str, Any]]:
                     "source_artifact": "model_loso_metrics",
                 }
             )
+    bm = ml.get("baseline_metrics")
+    if isinstance(bm, dict):
+        base_k = "mae" if task_type == "regression" else "macro_f1"
+        if _is_finite_num(bm.get(base_k)):
+            refs.append(
+                {
+                    "id": f"EV-ML-DUMMY-{base_k.upper().replace('_', '-')}",
+                    "section": "models",
+                    "metric": f"dummy_baseline_{base_k}",
+                    "value": round(float(bm[base_k]), 4),
+                    "unit": "score",
+                    "source_artifact": "model_loso_metrics",
+                }
+            )
+    es = ml.get("evaluation_scope")
+    if isinstance(es, dict) and _is_finite_num(es.get("n_predictions")):
+        refs.append(
+            {
+                "id": "EV-ML-N-PREDICTIONS",
+                "section": "models",
+                "metric": "n_held_out_predictions",
+                "value": int(es["n_predictions"]),
+                "unit": "epochs",
+                "source_artifact": "model_loso_metrics",
+            }
+        )
     return refs
 
 
@@ -697,6 +723,51 @@ def _summarize_features_parquet(parquet_path: Path) -> dict[str, Any] | None:
     return {"n_rows": int(len(df)), "summary_rows": summary_rows}
 
 
+def _load_latest_analysis_manifests(
+    ws_root: Path,
+    *,
+    recording_id: str = "",
+) -> dict[str, Any]:
+    """Read newest matching validated analyses/<analysis_id>/ artifacts as additive fallback evidence."""
+    analyses_root = ws_root / "analyses"
+    found: dict[str, Any] = {"qeeg": None, "eda": None, "cleaning": None, "revisions": {}}
+    if not analyses_root.is_dir():
+        return found
+
+    candidates = sorted(
+        (p for p in analyses_root.iterdir() if p.is_dir() and (p / "manifest.json").is_file()),
+        key=lambda p: (p / "manifest.json").stat().st_mtime,
+        reverse=True,
+    )
+    for folder in candidates[:24]:
+        try:
+            manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        artifacts = manifest.get("artifacts") or {}
+        for fname, slot in (
+            ("qeeg_analysis.json", "qeeg"),
+            ("eda_analysis.json", "eda"),
+            ("cleaning_summary.json", "cleaning"),
+        ):
+            if found[slot] is not None or fname not in artifacts:
+                continue
+            fpath = folder / fname
+            if not fpath.is_file():
+                continue
+            try:
+                doc = json.loads(fpath.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            scope_rec = str((doc.get("scope") or {}).get("recording_id") or "")
+            if recording_id and scope_rec and scope_rec != recording_id:
+                continue
+            found[slot] = doc
+            if doc.get("revision"):
+                found["revisions"][slot] = str(doc["revision"])
+    return found
+
+
 def resolve_evidence_snapshot(
     *,
     workspace_root: Path,
@@ -891,6 +962,59 @@ def resolve_evidence_snapshot(
     if feature_summary is None and features_parquet_path is not None:
         feature_summary = _summarize_features_parquet(Path(features_parquet_path))
 
+    analysis_docs = _load_latest_analysis_manifests(ws_root, recording_id=recording_id)
+    if qeeg_summary is None and analysis_docs.get("qeeg"):
+        qdoc = analysis_docs["qeeg"]
+        qbands = qdoc.get("bands") or []
+        band_abs = {str(b.get("band") or "").lower(): b["absolute_uv2"] for b in qbands if _is_finite_num(b.get("absolute_uv2"))}
+        band_rel = {str(b.get("band") or "").lower(): b["relative_percent"] for b in qbands if _is_finite_num(b.get("relative_percent"))}
+        qproc = qdoc.get("processing") or {}
+        qqc = qdoc.get("qc") or {}
+        qeeg_summary = {
+            "recording_id": str((qdoc.get("scope") or {}).get("recording_id") or recording_id),
+            "montage": qproc.get("montage_id"),
+            "reference": qproc.get("reference"),
+            "sampling_hz": qproc.get("sampling_hz"),
+            "passband_hz": qproc.get("passband_hz"),
+            "n_channels_mapped": len({str(c.get("channel") or "") for c in (qdoc.get("channel_power") or []) if c.get("channel")}),
+            "band_summary_uv2": band_abs,
+            "band_summary_rel_pct": band_rel,
+            "unavailable_bands": [{"band": str(b.get("band") or "").lower(), "reason": "OUTSIDE_PASSBAND"} for b in qbands if b.get("status") == "unavailable"],
+            "color_scale_mode": (qdoc.get("map_scale") or {}).get("scale_mode"),
+            "usable_seconds": usable_seconds,
+            "qc_status": qqc.get("status"),
+        }
+    if eda_summary is None and analysis_docs.get("eda"):
+        edoc = analysis_docs["eda"]
+        ev_map = {str(e.get("id") or ""): e.get("value") for e in (edoc.get("evidence") or [])}
+        eda_summary = {
+            "n_channels": ev_map.get("EV-EDA-CHANNELS") or 0,
+            "sfreq_hz": (edoc.get("processing") or {}).get("sampling_hz"),
+            "dominant_band": ev_map.get("EV-EDA-DOM-BAND"),
+        }
+    if stage != "raw" and analysis_docs.get("cleaning"):
+        cdoc = analysis_docs["cleaning"]
+        cqc = cdoc.get("qc") or {}
+        if rejected_epochs is None and cqc.get("total_epochs") is not None and cqc.get("retained_epochs") is not None:
+            total_epochs = int(cqc["total_epochs"])
+            rejected_epochs = max(0, total_epochs - int(cqc["retained_epochs"]))
+        seen_ids = {f["id"] for f in features}
+        for ev in cdoc.get("evidence") or []:
+            eid = str(ev.get("id") or "")
+            if eid and eid not in seen_ids and ev.get("value") is not None:
+                seen_ids.add(eid)
+                features.append(
+                    _make_feature(
+                        eid,
+                        str(ev.get("metric") or eid),
+                        ev["value"],
+                        str(ev.get("unit") or "unit"),
+                        str(ev.get("source_artifact") or "cleaning_summary.json"),
+                        {"engine": "cleaning_summary", "revision": cdoc.get("revision")},
+                        section="cleaning",
+                    )
+                )
+
     # Merge any existing QEEG / Stats / Features / ML artifacts seamlessly
     if qeeg_summary:
         for ref in _extract_qeeg_refs(qeeg_summary):
@@ -999,6 +1123,7 @@ def resolve_evidence_snapshot(
         "untrusted_notes": clean_notes,
         "untrusted_notes_filtered": filtered_any,
         "analysis_revision": rev_hash,
+        "analysis_revisions": analysis_docs.get("revisions", {}),
         "non_diagnostic_notice": "RESEARCH ANALYSIS ONLY — NOT FOR CLINICAL OR MEDICAL DIAGNOSIS",
     }
     snapshot["snapshot_sha256"] = _canonical_sha256(snapshot)

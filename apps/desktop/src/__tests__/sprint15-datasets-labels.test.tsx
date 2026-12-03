@@ -57,10 +57,10 @@ describe('Sprint 15 EP-03 Datasets & Flexible Labels UI', () => {
     await user.click(await screen.findByRole('button', { name: /^Datasets & Labels$/i }));
 
     // Unlabeled exploratory clarification visible
-    expect(screen.getByText(/QEEG Brain Mapping and Statistics & EDA remain active/i)).toBeInTheDocument();
+    expect(screen.getByText(/QEEG Brain Mapping and Statistics & EDA remain usable/i)).toBeInTheDocument();
 
     // Open label import panel & inspect CSV/Excel
-    const importBtn = screen.getByRole('button', { name: /Import Labels \(CSV \/ Excel\)/i });
+    const importBtn = screen.getByRole('button', { name: /^Import labels$/i });
     await user.click(importBtn);
     await user.type(screen.getByLabelText(/Label spreadsheet path/i), 'D:/study/labels.xlsx');
     await user.click(screen.getByRole('button', { name: /Inspect Columns/i }));

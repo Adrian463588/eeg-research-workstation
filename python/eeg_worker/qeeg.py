@@ -877,6 +877,28 @@ def publish(folder, results, settings, digest, pair_review, movie=None):
             evidence["panel_artifacts"] = panel_hashes
         write_json(stage / "figure_manifest.json", evidence)
         stage.rename(folder)
+    try:
+        from .analysis_artifacts import write_qeeg_analysis
+
+        all_rows = [row for r in results for row in r["rows"]]
+        analysis_id = f"{folder.parent.name}-{folder.name}"
+        write_qeeg_analysis(
+            folder,
+            analysis_id=analysis_id,
+            evidence_manifest=evidence,
+            rows=all_rows,
+            source_folder=folder,
+        )
+        if folder.parent.parent.name == "qeeg" and folder.parent.parent.parent.name == "data":
+            write_qeeg_analysis(
+                folder.parent.parent.parent.parent,
+                analysis_id=analysis_id,
+                evidence_manifest=evidence,
+                rows=all_rows,
+                source_folder=folder,
+            )
+    except Exception:
+        pass
     return evidence
 
 
@@ -1508,4 +1530,24 @@ def _execute(request, progress):
     temp = output / "outcome.tmp"
     write_json(temp, result)
     temp.replace(output / "outcome.json")
+    if len(items) > 1:
+        try:
+            from .analysis_artifacts import write_batch_qeeg_cohort_analysis
+
+            cohort_path = write_batch_qeeg_cohort_analysis(
+                output,
+                analysis_id=f"batch-qeeg-{output.name}",
+                run_dir=output,
+                outcome_items=items,
+            )
+            if output.parent.name == "qeeg" and output.parent.parent.name == "data":
+                write_batch_qeeg_cohort_analysis(
+                    output.parent.parent.parent,
+                    analysis_id=f"batch-qeeg-{output.name}",
+                    run_dir=output,
+                    outcome_items=items,
+                )
+            result["cohort_analysis_path"] = str(cohort_path)
+        except Exception:
+            pass
     return result

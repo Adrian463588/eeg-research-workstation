@@ -1,0 +1,36 @@
+# Sprint 16 Baseline Audit (`BASELINE.md`)
+
+**Date:** 2026-12-03 | **Baseline Commit:** `2eb5640` | **Branch:** `codex/sprint-16-clean-ux-evidence-ai`
+
+## 1. Environment & Runtime Baseline
+- **OS / Shell:** Windows 11 x64 (`PowerShell`)
+- **Desktop Stack:** Tauri v2 (`2.12`) + Rust `2024` + React `19.2` + TypeScript `5.8` + Tailwind CSS `4.1` + Python `3.12.13` (`MNE 1.13.2`, `SciPy`, `Matplotlib`, `scikit-learn`, `PyTorch`, `ONNX Runtime`)
+- **Local Ollama Runtime:** `v0.40.19` active on `http://127.0.0.1:11434`
+  - Installed local models: `gemma4:e2b` (`4.59 GB`, digest `b3704936...`), `gemma4:e4b` (`6.58 GB`, digest `dc35e8d9...`), `gemma3:1b` (`0.82 GB`), `qwen3-4b-fleet:latest` (`2.50 GB`), `qwen2.5-coder:3b`, `gemma4:latest`
+  - Installed cloud tags (separated from local): `deepseek-v4-pro:cloud`, `kimi-k2.6:cloud`, `gpt-oss:20b-cloud`, `qwen3-coder:480b-cloud`
+- **Authorized Local Real Datasets:**
+  - `datasets/local/eegmat/` — PhysioNet EEGMAT `1.0.0` (36 subjects, 72 `.edf` recordings + `subject-info.csv` + `SHA256SUMS.txt`, ODC-By 1.0, gitignored)
+  - Local lab EEG32 study folders (`A1/`, `POST KONTROL/`, `POST EKSPERIMEN_RUANG A/`, `POST EKSPERIMEN_RUANG B/`, gitignored)
+
+## 2. Discrepancy Root-Cause Investigation (PRD §2)
+
+| Observed Discrepancy in Baseline Screenshots (`01`–`15`) | Classification | Actual Root Cause Verified in Repository | Resolution Planned |
+| --- | --- | --- | --- |
+| Import shows 32 ch, Overview 8 ch, Feature Explorer / AI 16 ch | Fixture / mock mismatch + unclear channel stage label | Baseline README capture script (`capture-readme-menus.mjs`) supplied `n_channels: 32` in `probe_file`, 8 rows in `sessionBundle.channels`, and `n_channels: 16` in `compute_psd`. In production (`ImportOverviewScreens.tsx`), Overview displays `session.channels.length` while Feature Explorer displays `psd.n_channels` (eligible EEG channels after excluding bad/aux leads) without labeling the difference. | Label counts explicitly (`Recorded` vs `Mapped EEG`) across Overview/Features/QEEG and use consistent channel counts in all fixtures & real data runs. |
+| Research Workbench recommends `Review QC (0 pending)` when 0 pending | **Real codebase defect** | `apps/desktop/src/screens/ResearchWorkbenchScreen.tsx:999-1005` evaluated `unreviewed.length > 0 \|\| (workspace.counts.included ?? 0) === 0` and interpolated `${unreviewed.length} QC-passing recording(s) need explicit Reviewer approval`, emitting `0 pending` whenever `included === 0` and `unreviewed === 0`. | Separate `unreviewed.length > 0` (pending QC review) from `included === 0` (no included recordings — inspect QC exclusions or re-review). |
+| Model Training shows saved model in leaderboard with empty validation curve | **Real codebase defect + mock omission** | `ModelsWorkbenchScreen` (`ModelsResultsSettingsScreens.tsx:149,411`) only renders `historyPts` when `loso_metrics_json.history` exists; when a saved model has summary metrics without per-fold curve points (or older runs), it shows misleading copy `"No trained model curve yet"`. | Persist per-fold `history` cleanly in `trainer.py` for all classical & DL models; show explicit empty-curve reason (`Summary-only saved model`) when absent rather than claiming no model exists. |
+| Model Results confusion matrix `24/4/4/24` (56 predictions) vs 6 participants × 28 epochs (168) + `0.854` vs `0.857` | Fixture mismatch + missing evaluation-scope disclosure | Baseline capture script hardcoded synthetic `24/4/4/24` with arbitrary `0.854`. In real production (`trainer.py`), confusion matrix sums held-out epoch predictions (`N_epochs`) whereas `participant_metrics.confusion_matrix` sums `N_participants`, and macro F1 uses pooled held-out predictions (`f1_score(..., average="macro")`). UI did not show exact `N predictions` and aggregation definition next to the matrix. | Persist `evaluation_scope` (`n_predictions`, `n_participants`, `aggregation_method`) in `trainer.py` and render explicit scope/sample counts & Dummy baseline comparison in `ResultsOnnxScreen`. |
+| QEEG shows `Synthetic-QEEG` caption inconsistent with `sub-001` context | Static PNG asset reused in README screenshot mock | `capture-readme-menus.mjs` injected `design/exports/s12-native-topomap.png` (generated from an earlier synthetic QEEG run). In production (`qeeg_figures.py:385`), caption uses actual `analyses[i].identity` (`participant_id / session_id / condition`). | Generate real QEEG topomaps from actual `qeeg.py` execution on authorized/test recordings for final screenshots and verify identity parity across figure, table, JSON, and chat. |
+| `1–40 Hz` cleaning vs `1–45 Hz` displayed PSD | Valid scope difference needing clearer UI framing | `FeatureExplorerScreen` requests `computePsd(fifTarget, 45)` while default cleaning uses `1–40 Hz`. `qeeg.py` enforces `effective_passband_hz` (`band_eligibility`) to flag `Gamma 30–45 Hz` as `LIMITED_BANDWIDTH`, whereas `FeatureExplorerScreen` did not prominently show effective filter passband vs requested display axis. | Display explicit effective passband (`1–40 Hz` vs `1–45 Hz`) alongside PSD axis and preserve strict `band_eligibility` guards. |
+| AI Assistant renders raw Markdown (`**`, `###`, backticks) and raw `EV-*` tags | **Real codebase defect** | `AssistantScreen.tsx:1012` rendered `{turn.content}` inside a plain `<p className="whitespace-pre-wrap">` tag without structured block rendering or Markdown parsing. | Build typed `AssistantMessageView` rendering structured findings, metric chips from evidence IDs, research context, clickable reference badges, and safe legacy Markdown parsing with zero raw syntax tokens. |
+
+## 3. Baseline Screenshots & Task Click Counts (Before Redesign)
+Archived all 15 baseline PNGs under `revisions/Sprint_16/screenshots/before/01-import-eeg.png` through `15-help-manual.png`.
+
+| Core Researcher Task | Baseline Clicks | Friction Points Identified | Sprint 16 Target |
+| --- | --- | --- | --- |
+| Single file import (`Import EEG` -> ready) | 4 clicks (`Import EEG` -> `Choose file` -> `Probe` -> `Validate & Import`) | Auto-probe existed only via native picker, not drag/paste; raw `D:/` path & verbose cards competed with CTA | 2 clicks (`Choose file` auto-probes -> `Import EEG`) |
+| Multi-participant batch (`Batch EEG` -> process) | 7 clicks (5 stepper transitions + scan + configure + review + start) | Giant 5-step stepper & verbose banners | 4 clicks (`Select files` -> `Review` -> `Process`) |
+| QEEG analysis on new recording | 6 clicks (pick source + select montage + type reviewer name + check boxes + preset + `Generate QEEG`) | Reviewer name and preset lost across recordings | 2 clicks (saved preset & workspace reviewer remembered -> `Analyze`) |
+| QEEG / EDA -> AI Interpretation | 3 clicks (`Interpret results` -> click starter -> click Send) | Starter prompt only filled textarea without optional direct send; raw Markdown output | 1–2 clicks (`Interpret results` -> direct structured grounded view) |
+| Find workflow help & jump to screen | 3 clicks (`Help & Manual` -> click topic -> close modal -> click sidebar route) | Cramped modal with no deep-link navigation buttons | 2 clicks (`Help & Manual` -> deep-link straight to screen) |
