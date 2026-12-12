@@ -28,6 +28,47 @@ $StageRoot = Join-Path $TmpRoot "portable-stage"
 $Flavor = if ($BundlePython) { "-offline" } else { "" }
 $StageDir = Join-Path $StageRoot "EEG-Research-Workstation-v$Version-win64$Flavor"
 
+function Ensure-WixToolset {
+    $WixRoot = Join-Path $env:LOCALAPPDATA "tauri\WixTools314"
+    $Required = @(
+        "candle.exe",
+        "candle.exe.config",
+        "darice.cub",
+        "light.exe",
+        "light.exe.config",
+        "wconsole.dll",
+        "winterop.dll",
+        "wix.dll",
+        "WixUIExtension.dll",
+        "WixUtilExtension.dll"
+    )
+    $Missing = @($Required | Where-Object { -not (Test-Path -LiteralPath (Join-Path $WixRoot $_) -PathType Leaf) })
+    if ($Missing.Count -eq 0) {
+        return
+    }
+    $ExpectedSha = "6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31"
+    $Url = "https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip"
+    $TmpZip = Join-Path $env:TEMP ("wix314-" + [guid]::NewGuid().ToString("N") + ".zip")
+    try {
+        Write-Host "[EEG Workstation] Provisioning SHA-256 verified WiX Toolset 3.14 for MSI packaging..."
+        Invoke-WebRequest -Uri $Url -OutFile $TmpZip -UseBasicParsing
+        $ActualSha = (Get-FileHash -LiteralPath $TmpZip -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($ActualSha -ne $ExpectedSha) {
+            throw "WiX 3.14 archive SHA-256 mismatch (expected $ExpectedSha, got $ActualSha)."
+        }
+        if (Test-Path -LiteralPath $WixRoot) {
+            Remove-Item -LiteralPath $WixRoot -Recurse -Force
+        }
+        New-Item -ItemType Directory -Force -Path $WixRoot | Out-Null
+        Expand-Archive -LiteralPath $TmpZip -DestinationPath $WixRoot -Force
+    }
+    finally {
+        if (Test-Path -LiteralPath $TmpZip) {
+            Remove-Item -LiteralPath $TmpZip -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 function Invoke-RobocopyMirror {
     param(
         [Parameter(Mandatory = $true)][string]$Source,
@@ -84,7 +125,34 @@ function Sync-WorkstationResources {
     }
 
     $LauncherOptions = if ($OfflineRuntime) { " -Offline" } else { "" }
-    $BatContent = @"
+    $BatContent = if ($OfflineRuntime) {
+@"
+@echo off
+setlocal
+cd /d "%~dp0"
+if not exist "%~dp0eeg-research-workstation.exe" goto :fallback
+if not exist "%~dp0resources\python\runtime\python.exe" goto :fallback
+if not exist "%~dp0resources\python\eeg_worker\pyproject.toml" goto :fallback
+reg query "HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" /v pv >nul 2>&1
+if not errorlevel 1 goto :launch
+reg query "HKCU\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" /v pv >nul 2>&1
+if not errorlevel 1 goto :launch
+reg query "HKLM\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" /v pv >nul 2>&1
+if not errorlevel 1 goto :launch
+:fallback
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0run-workstation.ps1"$LauncherOptions
+if errorlevel 1 (
+  echo.
+  echo Launch failed. See error message above.
+  pause
+)
+exit /b %errorlevel%
+:launch
+start "" /d "%~dp0" "%~dp0eeg-research-workstation.exe"
+exit /b 0
+"@
+    } else {
+@"
 @echo off
 setlocal
 cd /d "%~dp0"
@@ -95,6 +163,7 @@ if errorlevel 1 (
   pause
 )
 "@
+    }
     Set-Content -Path (Join-Path $Destination "Run-EEG-Workstation.bat") -Value $BatContent -Encoding Ascii
 
     $RuntimeNotes = if ($OfflineRuntime) {
@@ -214,17 +283,10 @@ try {
 
             $BundleConfigPath = Join-Path $TmpRoot "tauri.bundle-python.json"
             $TarForward = $NsisRuntimeTarGz.Replace('\', '/')
-            $HooksForward = (Join-Path $RepoRoot "apps\desktop\src-tauri\nsis\hooks.nsh").Replace('\', '/')
             $Overlay = @{
                 bundle = @{
                     resources = @{
                         "$TarForward" = "resources/python/python-runtime.tar.gz"
-                    }
-                    windows = @{
-                        nsis = @{
-                            compression = "none"
-                            installerHooks = $HooksForward
-                        }
                     }
                 }
             } | ConvertTo-Json -Depth 6
@@ -249,16 +311,16 @@ try {
                 $hasCargoTauri = $false
             }
 
+            Ensure-WixToolset
+
             Push-Location (Join-Path $RepoRoot "apps\desktop\src-tauri")
             $PreviousTargetDir = $env:CARGO_TARGET_DIR
             try {
-                $tauriArgs = @("build", "--bundles", "nsis", "--ci", "--no-sign")
+                $tauriArgs = @("build", "--bundles", "nsis,msi", "--ci", "--no-sign")
                 if ($BundleConfigPath) {
                     $tauriArgs += @("--config", $BundleConfigPath)
                 }
-                if ($TargetDir -ne "target") {
-                    $env:CARGO_TARGET_DIR = $TargetRoot
-                }
+                $env:CARGO_TARGET_DIR = $TargetRoot
                 if ($hasCargoTauri) {
                     & cargo tauri @tauriArgs
                 }
@@ -310,9 +372,22 @@ try {
         Where-Object { -not ([System.IO.Path]::GetFullPath($_.FullName)).Equals($CleanSetupExe, [System.StringComparison]::OrdinalIgnoreCase) } |
         Remove-Item -Force
 
+    $MsiDir = Join-Path $BundleDir "msi"
+    $RawMsi = Join-Path $MsiDir "$($TauriConf.productName)_${Version}_x64_en-US.msi"
+    $CleanMsi = [System.IO.Path]::GetFullPath((Join-Path $MsiDir "EEG-Research-Workstation-v$Version-win64.msi"))
+    if (Test-Path -LiteralPath $RawMsi -PathType Leaf) {
+        Move-Item -LiteralPath $RawMsi -Destination $CleanMsi -Force
+    }
+    if (-not (Test-Path -LiteralPath $CleanMsi -PathType Leaf)) {
+        throw "MSI installer for version $Version was not found."
+    }
+    Get-ChildItem -LiteralPath $MsiDir -File -ErrorAction SilentlyContinue |
+        Where-Object { -not ([System.IO.Path]::GetFullPath($_.FullName)).Equals($CleanMsi, [System.StringComparison]::OrdinalIgnoreCase) } |
+        Remove-Item -Force
+
     $ChecksumsPath = Join-Path $BundleDir "SHA256SUMS.txt"
     $Checksums = @()
-    foreach ($Artifact in @($PortableZip, $CleanSetupExe)) {
+    foreach ($Artifact in @($PortableZip, $CleanSetupExe, $CleanMsi)) {
         if ($Artifact -and (Test-Path -LiteralPath $Artifact -PathType Leaf)) {
             $Stream = [System.IO.File]::OpenRead($Artifact)
             $Hasher = [System.Security.Cryptography.SHA256]::Create()
@@ -330,6 +405,7 @@ try {
 
     Write-Host "Direct executable: $ExePath"
     Write-Host "Setup installer:   $CleanSetupExe"
+    Write-Host "MSI installer:     $CleanMsi"
     Write-Host "Portable bundle:   $PortableZip"
     Write-Host "SHA256SUMS:        $ChecksumsPath"
 }

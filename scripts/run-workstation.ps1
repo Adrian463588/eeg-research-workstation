@@ -83,5 +83,19 @@ if ($DryRun) {
     exit 0
 }
 
+$wv2Keys = @(
+    "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+    "HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+    "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+)
+$hasWebView2 = $false
+foreach ($k in $wv2Keys) {
+    $pv = (Get-ItemProperty -Path $k -ErrorAction SilentlyContinue).pv
+    if ($pv) { $hasWebView2 = $true; break }
+}
+if (-not $hasWebView2) {
+    throw "Microsoft Edge WebView2 x64 Runtime was not detected. Install Evergreen WebView2 Runtime (or use the .exe / .msi installer) and retry."
+}
+
 Write-Host "[EEG Workstation] Launching desktop application..."
 Start-Process -FilePath $ctx.ExePath -WorkingDirectory $ctx.Root

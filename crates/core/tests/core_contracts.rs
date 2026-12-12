@@ -9,7 +9,8 @@ use eeg_workstation_core::inference::{
     QcThresholds, RESEARCH_DISCLAIMER,
 };
 use eeg_workstation_core::sidecar::{
-    resolve_sidecar_paths, resolve_sidecar_paths_from, SidecarRunner,
+    resolve_sidecar_paths, resolve_sidecar_paths_from, resolve_sidecar_paths_with_exe,
+    SidecarRunner,
 };
 use eeg_workstation_core::storage::{resolve_sandboxed_path, sha256_file, ResearchDb};
 use tempfile::tempdir;
@@ -149,4 +150,23 @@ fn packaged_exe_nested_dir_resolves_sidecar_and_p2_stays_deferred() {
     let standalone_cfg = resolve_sidecar_paths_from(standalone.path());
     assert!(standalone_cfg.python_root.ends_with("python"));
     assert!(standalone_cfg.python_root.exists());
+}
+
+#[test]
+fn separate_workspace_resolves_bundled_runtime_from_exe_dir() {
+    let exe_dir = tempdir().unwrap();
+    let ws_dir = tempdir().unwrap();
+    let runtime_py = exe_dir
+        .path()
+        .join("resources")
+        .join("python")
+        .join("runtime")
+        .join("python.exe");
+    fs::create_dir_all(runtime_py.parent().unwrap()).unwrap();
+    fs::write(&runtime_py, b"").unwrap();
+    fs::create_dir_all(exe_dir.path().join("resources").join("python").join("eeg_worker")).unwrap();
+
+    let cfg = resolve_sidecar_paths_with_exe(ws_dir.path(), Some(exe_dir.path()), None);
+    assert_eq!(cfg.python_exe, runtime_py);
+    assert_eq!(cfg.python_root, exe_dir.path().join("resources").join("python"));
 }

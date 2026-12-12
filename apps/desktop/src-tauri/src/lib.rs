@@ -57,34 +57,105 @@ fn utc_timestamp_iso() -> String {
     format!("{yr:04}-{m:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}Z")
 }
 
-fn workspace_root() -> PathBuf {
-    if let Ok(env_root) = std::env::var("EEG_WORKSPACE_ROOT") {
-        let p = PathBuf::from(env_root);
+fn is_protected_install_dir(dir: &Path) -> bool {
+    let normalized = display_local_path(dir).to_ascii_lowercase().replace('/', "\\");
+    if normalized.contains(r"\program files\")
+        || normalized.ends_with(r"\program files")
+        || normalized.contains(r"\program files (x86)\")
+        || normalized.ends_with(r"\program files (x86)")
+        || normalized.contains(r"\windows\")
+    {
+        return true;
+    }
+    for env_key in ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "SystemRoot"] {
+        if let Ok(val) = std::env::var(env_key) {
+            let prefix = val.trim().to_ascii_lowercase().replace('/', "\\");
+            if !prefix.is_empty() && (normalized == prefix || normalized.starts_with(&format!("{prefix}\\"))) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn dir_is_writable(dir: &Path) -> bool {
+    if !dir.is_dir() {
+        return false;
+    }
+    let probe = dir.join(format!(".eeg_ws_probe_{}", std::process::id()));
+    match fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
+        Ok(file) => {
+            drop(file);
+            let _ = fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+fn resolve_workspace_root_with(
+    env_root: Option<&str>,
+    exe_dir: &Path,
+    cwd: Option<&Path>,
+    local_app_data: Option<&Path>,
+    writable_check: &dyn Fn(&Path) -> bool,
+) -> PathBuf {
+    if let Some(raw) = env_root {
+        let p = PathBuf::from(raw);
         if p.exists() {
             return p;
         }
     }
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-        .unwrap_or_else(|| PathBuf::from("."));
     if exe_dir.join("resources").join("python").exists() {
-        return exe_dir;
+        if !is_protected_install_dir(exe_dir) && writable_check(exe_dir) {
+            return exe_dir.to_path_buf();
+        }
+        if let Some(lad) = local_app_data {
+            return lad.join("org.eegresearch.workstation").join("workspace");
+        }
     }
     for ancestor in exe_dir.ancestors() {
         if ancestor.join("AGENTS.md").exists() && ancestor.join("python").join("eeg_worker").exists() {
             return ancestor.to_path_buf();
         }
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        for ancestor in cwd.ancestors() {
+    if let Some(cwd_path) = cwd {
+        for ancestor in cwd_path.ancestors() {
             if ancestor.join("AGENTS.md").exists() {
                 return ancestor.to_path_buf();
             }
         }
-        return cwd;
+        if !is_protected_install_dir(cwd_path) && writable_check(cwd_path) {
+            return cwd_path.to_path_buf();
+        }
+    }
+    if let Some(lad) = local_app_data {
+        return lad.join("org.eegresearch.workstation").join("workspace");
     }
     PathBuf::from(".")
+}
+
+fn workspace_root() -> PathBuf {
+    let env_root = std::env::var("EEG_WORKSPACE_ROOT").ok();
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .unwrap_or_else(|| PathBuf::from("."));
+    let cwd = std::env::current_dir().ok();
+    let local_app_data = std::env::var_os("LOCALAPPDATA")
+        .or_else(|| std::env::var_os("XDG_DATA_HOME"))
+        .map(PathBuf::from);
+    let root = resolve_workspace_root_with(
+        env_root.as_deref(),
+        &exe_dir,
+        cwd.as_deref(),
+        local_app_data.as_deref(),
+        &dir_is_writable,
+    );
+    if !root.exists() {
+        let _ = fs::create_dir_all(&root);
+    }
+    root
 }
 
 fn open_db(root: &Path) -> Result<ResearchDb, String> {
@@ -287,7 +358,7 @@ async fn open_local_folder(path: String) -> Result<(), String> {
         let program = "explorer.exe";
         #[cfg(not(windows))]
         let program = "xdg-open";
-        Command::new(program).arg(&dir).spawn().map_err(|e| e.to_string())?;
+        Command::new(program).arg(display_local_path(&dir)).spawn().map_err(|e| e.to_string())?;
         Ok(())
     })
     .await
@@ -689,7 +760,7 @@ async fn open_user_manual() -> Result<Value, String> {
         let program = "explorer.exe";
         #[cfg(not(windows))]
         let program = "xdg-open";
-        Command::new(program).arg(&path).spawn().map_err(|e| e.to_string())?;
+        Command::new(program).arg(display_local_path(&path)).spawn().map_err(|e| e.to_string())?;
         Ok(json!({
             "opened": true,
             "path": display_local_path(&path),
@@ -818,7 +889,7 @@ async fn open_batch_result(folder: String, report: bool) -> Result<(), String> {
         let program = "explorer.exe";
         #[cfg(not(windows))]
         let program = "xdg-open";
-        Command::new(program).arg(target).spawn().map_err(|err| err.to_string())?;
+        Command::new(program).arg(display_local_path(&target)).spawn().map_err(|err| err.to_string())?;
         Ok(())
     }).await.map_err(|err| err.to_string())?
 }
@@ -2505,6 +2576,62 @@ mod tests {
         fs::write(&pdf, b"%PDF-1.4 mock").unwrap();
         let resolved = resolve_user_manual_path(&root).unwrap();
         assert_eq!(resolved, pdf);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn resolves_writable_exe_dir_vs_protected_program_files_workspace() {
+        use std::path::Path;
+        use super::{is_protected_install_dir, resolve_workspace_root_with};
+
+        let root = std::env::temp_dir().join(format!("eeg_ws_resolve_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let portable_exe = root.join("PortableApp");
+        let msi_exe = root.join("Program Files").join("EEG Research Workstation");
+        let local_app_data = root.join("LocalAppData");
+        fs::create_dir_all(portable_exe.join("resources").join("python")).unwrap();
+        fs::create_dir_all(msi_exe.join("resources").join("python")).unwrap();
+        fs::create_dir_all(&local_app_data).unwrap();
+
+        assert!(is_protected_install_dir(Path::new(r"C:\Program Files\EEG Research Workstation")));
+        assert!(is_protected_install_dir(Path::new(r"C:\Program Files (x86)\EEG Research Workstation")));
+        assert!(!is_protected_install_dir(&portable_exe));
+
+        // Writable portable / currentUser install uses exe_dir directly
+        let got_portable = resolve_workspace_root_with(
+            None,
+            &portable_exe,
+            None,
+            Some(&local_app_data),
+            &|_| true,
+        );
+        assert_eq!(got_portable, portable_exe);
+
+        // Read-only install dir (e.g. Program Files / MSI) falls back to LOCALAPPDATA workspace
+        let got_readonly = resolve_workspace_root_with(
+            None,
+            &portable_exe,
+            None,
+            Some(&local_app_data),
+            &|_| false,
+        );
+        assert_eq!(
+            got_readonly,
+            local_app_data.join("org.eegresearch.workstation").join("workspace")
+        );
+
+        let got_program_files = resolve_workspace_root_with(
+            None,
+            &msi_exe,
+            None,
+            Some(&local_app_data),
+            &|_| true,
+        );
+        assert_eq!(
+            got_program_files,
+            local_app_data.join("org.eegresearch.workstation").join("workspace")
+        );
 
         let _ = fs::remove_dir_all(&root);
     }

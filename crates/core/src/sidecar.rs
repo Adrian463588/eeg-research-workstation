@@ -111,20 +111,23 @@ pub fn resolve_sidecar_paths(repo_root: &Path) -> SidecarConfig {
 }
 
 /// Discover sidecar python environment from packaged exe dir, `EEG_WORKSPACE_ROOT`, or ancestors.
-pub fn resolve_sidecar_paths_from(start_dir: &Path) -> SidecarConfig {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent().filter(|dir| dir.join("resources/python/runtime/python.exe").is_file()) {
+pub fn resolve_sidecar_paths_with_exe(
+    start_dir: &Path,
+    exe_dir: Option<&Path>,
+    env_root: Option<&Path>,
+) -> SidecarConfig {
+    if let Some(dir) = exe_dir {
+        if dir.join("resources/python/runtime/python.exe").is_file()
+            || dir.join("resources/python/eeg_worker/.venv").exists()
+        {
             return resolve_sidecar_paths(dir);
         }
     }
     if start_dir.join("resources/python/runtime/python.exe").is_file() {
         return resolve_sidecar_paths(start_dir);
     }
-    if let Ok(env_root) = std::env::var("EEG_WORKSPACE_ROOT") {
-        let p = PathBuf::from(env_root);
-        if p.join("python").join("eeg_worker").exists() {
-            return resolve_sidecar_paths(&p);
-        }
+    if let Some(p) = env_root.filter(|p| p.join("python").join("eeg_worker").exists()) {
+        return resolve_sidecar_paths(p);
     }
     if start_dir
         .join("resources")
@@ -140,10 +143,20 @@ pub fn resolve_sidecar_paths_from(start_dir: &Path) -> SidecarConfig {
             return resolve_sidecar_paths(ancestor);
         }
     }
+    if let Some(dir) = exe_dir.filter(|d| d.join("resources").join("python").join("eeg_worker").exists()) {
+        return resolve_sidecar_paths(dir);
+    }
     if start_dir.join("resources").join("python").join("eeg_worker").exists() {
         return resolve_sidecar_paths(start_dir);
     }
     resolve_sidecar_paths(start_dir)
+}
+
+pub fn resolve_sidecar_paths_from(start_dir: &Path) -> SidecarConfig {
+    let exe_binding = std::env::current_exe().ok();
+    let exe_dir = exe_binding.as_deref().and_then(|p| p.parent());
+    let env_binding = std::env::var("EEG_WORKSPACE_ROOT").ok().map(PathBuf::from);
+    resolve_sidecar_paths_with_exe(start_dir, exe_dir, env_binding.as_deref())
 }
 
 #[derive(Debug, Clone)]

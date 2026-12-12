@@ -51,12 +51,14 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           $bundle = "target\release\bundle"
           $setup = "$bundle\nsis\EEG-Research-Workstation-$tag-win64-setup.exe"
+          $msi = "$bundle\msi\EEG-Research-Workstation-$tag-win64.msi"
           $portable = "$bundle\portable\EEG-Research-Workstation-$tag-win64-offline-portable.zip"
           $sums = "$bundle\SHA256SUMS.txt"
 
           $smoke = Join-Path $env:RUNNER_TEMP "smoke"
           $nsisOut = Join-Path $env:RUNNER_TEMP "nsis-install"
-          Remove-Item $smoke, $nsisOut -Recurse -Force -ErrorAction SilentlyContinue
+          $msiOut = Join-Path $env:RUNNER_TEMP "msi-install"
+          Remove-Item $smoke, $nsisOut, $msiOut -Recurse -Force -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path $smoke | Out-Null
 
           & "$env:SystemRoot\System32\tar.exe" -xf $portable -C $smoke
@@ -65,15 +67,25 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Portable dry-run failed" }
 
           Start-Process -Wait -FilePath $setup -ArgumentList "/S /D=$nsisOut"
-          if (-not (Test-Path "$nsisOut\eeg-research-workstation.exe")) { throw "Missing installed executable" }
+          if (-not (Test-Path "$nsisOut\eeg-research-workstation.exe")) { throw "Missing NSIS installed executable" }
           $env:PYTHONPATH = "$nsisOut\resources\python"
           $env:PYTHONNOUSERSITE = "1"
           & "$nsisOut\resources\python\runtime\python.exe" -u -m eeg_worker health --fast
-          if ($LASTEXITCODE -ne 0) { throw "Bundled python health check failed" }
+          if ($LASTEXITCODE -ne 0) { throw "Bundled NSIS python health check failed" }
+
+          $msiProc = Start-Process -Wait -PassThru -FilePath "msiexec.exe" -ArgumentList "/i `"$msi`" /qn INSTALLDIR=`"$msiOut`""
+          if ($msiProc.ExitCode -ne 0) { throw "MSI silent install failed with exit $($msiProc.ExitCode)" }
+          if (-not (Test-Path "$msiOut\eeg-research-workstation.exe")) { throw "Missing MSI installed executable" }
+          if (-not (Test-Path "$msiOut\resources\python\runtime\python.exe")) { throw "Missing MSI extracted Python runtime" }
+          $env:PYTHONPATH = "$msiOut\resources\python"
+          & "$msiOut\resources\python\runtime\python.exe" -u -m eeg_worker health --fast
+          if ($LASTEXITCODE -ne 0) { throw "Bundled MSI python health check failed" }
+          $msiUninst = Start-Process -Wait -PassThru -FilePath "msiexec.exe" -ArgumentList "/x `"$msi`" /qn"
+          if ($msiUninst.ExitCode -ne 0) { throw "MSI silent uninstall failed with exit $($msiUninst.ExitCode)" }
 
           foreach ($line in Get-Content $sums) {
             $expected, $name = $line -split '\s+', 2
-            $match = @($setup, $portable) | Where-Object { (Split-Path -Leaf $_) -eq $name } | Select-Object -First 1
+            $match = @($setup, $msi, $portable) | Where-Object { (Split-Path -Leaf $_) -eq $name } | Select-Object -First 1
             if (-not $match) { throw "Missing artifact for $name" }
             $actual = (Get-FileHash $match -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($actual -ne $expected) { throw "SHA-256 mismatch for $name" }
@@ -85,10 +97,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
 
           if ($exists) {
-            gh release upload $tag $setup $portable $sums --repo $env:GITHUB_REPOSITORY --clobber
+            gh release upload $tag $setup $msi $portable $sums --repo $env:GITHUB_REPOSITORY --clobber
             if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
             gh release edit $tag --repo $env:GITHUB_REPOSITORY --latest --title "EEG Research Workstation $tag"
           } else {
-            gh release create $tag $setup $portable $sums --repo $env:GITHUB_REPOSITORY --verify-tag --latest --title "EEG Research Workstation $tag" --generate-notes
+            gh release create $tag $setup $msi $portable $sums --repo $env:GITHUB_REPOSITORY --verify-tag --latest --title "EEG Research Workstation $tag" --generate-notes
           }
           if ($LASTEXITCODE -ne 0) { throw "gh release publish failed" }

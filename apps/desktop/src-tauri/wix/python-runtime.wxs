@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="PythonRuntimeHookMarker" Guid="A7F41C2B-8D6E-49A1-9E3D-4B2C5F6A7E10" Win64="yes">
+        <RegistryValue Root="HKLM"
+                       Key="Software\{{manufacturer}}\{{product_name}}"
+                       Name="PythonRuntimeHook"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <CustomAction Id="SetExtractPythonRuntimeCmd"
+                  Property="ExtractPythonRuntime"
+                  Value="&quot;[System64Folder]cmd.exe&quot; /d /s /c &quot;if exist &quot;[INSTALLDIR]resources\python\python-runtime.tar.gz&quot; ((if exist &quot;[INSTALLDIR]resources\python\runtime&quot; rmdir /s /q &quot;[INSTALLDIR]resources\python\runtime&quot;) &amp; mkdir &quot;[INSTALLDIR]resources\python\runtime&quot; &amp;&amp; &quot;[System64Folder]tar.exe&quot; -xzf &quot;[INSTALLDIR]resources\python\python-runtime.tar.gz&quot; -C &quot;[INSTALLDIR]resources\python\runtime&quot; &amp;&amp; if exist &quot;[INSTALLDIR]resources\python\runtime\python.exe&quot; (del /f /q &quot;[INSTALLDIR]resources\python\python-runtime.tar.gz&quot;) else (exit /b 1))&quot;" />
+
+    <CustomAction Id="ExtractPythonRuntime"
+                  BinaryKey="WixCA"
+                  DllEntry="WixQuietExec64"
+                  Execute="deferred"
+                  Return="check"
+                  Impersonate="no" />
+
+    <CustomAction Id="SetCleanupPythonRuntimeCmd"
+                  Property="CleanupPythonRuntime"
+                  Value="&quot;[System64Folder]cmd.exe&quot; /d /s /c &quot;(if exist &quot;[INSTALLDIR]resources\python\runtime&quot; rmdir /s /q &quot;[INSTALLDIR]resources\python\runtime&quot;) &amp; (if exist &quot;[INSTALLDIR]resources\python\eeg_worker\__pycache__&quot; rmdir /s /q &quot;[INSTALLDIR]resources\python\eeg_worker\__pycache__&quot;) &amp; (if exist &quot;[INSTALLDIR]resources\python\python-runtime.tar.gz&quot; del /f /q &quot;[INSTALLDIR]resources\python\python-runtime.tar.gz&quot;)&quot;" />
+
+    <CustomAction Id="CleanupPythonRuntime"
+                  BinaryKey="WixCA"
+                  DllEntry="WixQuietExec64"
+                  Execute="deferred"
+                  Return="ignore"
+                  Impersonate="no" />
+
+    <InstallExecuteSequence>
+      <Custom Action="SetExtractPythonRuntimeCmd" Before="ExtractPythonRuntime">NOT Installed OR REINSTALL OR UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="ExtractPythonRuntime" After="InstallFiles">NOT Installed OR REINSTALL OR UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="SetCleanupPythonRuntimeCmd" Before="CleanupPythonRuntime">REMOVE="ALL"</Custom>
+      <Custom Action="CleanupPythonRuntime" Before="RemoveFiles">REMOVE="ALL"</Custom>
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>
