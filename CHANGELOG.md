@@ -2,6 +2,22 @@
 
 All notable changes to the offline **EEG Research Workstation** Windows desktop application are documented here.
 
+## [0.9.1] - 2026-12-12
+
+### Windows NSIS, WiX MSI & Portable Packaging Fixes
+
+- **NSIS Installer & Uninstaller Hardening (`apps/desktop/src-tauri/nsis/hooks.nsh`, `apps/desktop/src-tauri/tauri.conf.json`)**:
+  - Moved `installMode` (`currentUser`), `compression` (`none`), `installerHooks`, publisher metadata (`Adrian Syah Abidin`), homepage, and copyright directly into `tauri.conf.json`.
+  - Restored `$INSTDIR` working directory after post-install runtime extraction (`SetOutPath "$INSTDIR"`) so the Finish-page app runner and shortcuts start cleanly, and updated Add/Remove Programs `EstimatedSize` after unpacking the bundled Python 3.12 runtime.
+  - Fixed uninstaller residue where Python bytecode (`resources/python/eeg_worker/__pycache__`) prevented NSIS from removing empty directories, and sped up `runtime/` cleanup during uninstall.
+- **Added Self-Contained Windows `.msi` Installer (`apps/desktop/src-tauri/wix/python-runtime.wxs`, `scripts/package-windows.ps1`, `.github/workflows/release.yml`)**:
+  - Enabled the WiX `msi` target in `tauri.conf.json` with fixed upgrade code (`ffee5cb5-370c-5d16-ab27-2186bc44ffaf`) and `wix/python-runtime.wxs` deferred silent `WixQuietExec64` custom actions to extract the bundled Python 3.12 scientific runtime (`resources/python/runtime/`) during installation and clean up `runtime/` + `__pycache__` on uninstall.
+  - Added SHA-256-verified WiX Toolset 3.14 staging via Windows TLS (`Ensure-WixToolset`) in `scripts/package-windows.ps1` to avoid `tauri-cli` `UnknownIssuer` certificate errors, and added `EEG-Research-Workstation-v0.9.1-win64.msi` to `SHA256SUMS.txt` and `release.yml`.
+- **Program Files / Read-Only Install Safety & Portable Launcher (`apps/desktop/src-tauri/src/lib.rs`, `crates/core/src/sidecar.rs`, `scripts/run-workstation.ps1`, `scripts/package-windows.ps1`)**:
+  - Fixed `workspace_root()` so machine-wide `.msi` installs in `C:\Program Files\EEG Research Workstation` (or any non-writable folder) store `database/research.sqlite`, `data/`, `reports/`, and `analyses/` under `%LOCALAPPDATA%\org.eegresearch.workstation\workspace` while `resolve_sidecar_paths_with_exe` continues resolving the read-only Python runtime from `<exe_dir>/resources/python/`.
+  - Stripped Windows verbatim `\\?\` prefixes (`display_local_path`) before launching `explorer.exe` in `open_local_folder`, `open_user_manual`, and `open_batch_result`.
+  - Sped up `Run-EEG-Workstation.bat` direct offline portable launches (avoiding unnecessary PowerShell startup delay when bundled files and WebView2 are present) and added an explicit WebView2 availability check in `Run-EEG-Workstation.bat` and `scripts/run-workstation.ps1`.
+
 ## [0.9.0] - 2026-12-03
 
 ### Sprint 16 — GelombangAI: Evidence-Based EEG Interpretation, Batch Integration & Clean UI/UX

@@ -556,7 +556,7 @@ export function OfflineHelpHub({
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3">
           <div className="min-w-0">
             <p className="text-[13px] font-semibold text-[var(--text-primary)]">
-              Task-oriented offline guide · Version {manualInfo?.version ?? '0.9.0'}
+              Task-oriented offline guide · Version {manualInfo?.version ?? '0.9.1'}
             </p>
             <p className="text-[12px] text-[var(--text-secondary)]">
               {manualInfo?.exists

@@ -12,28 +12,33 @@
 
 # EEG Research Workstation
 
-**A free, completely offline Windows desktop application for EEG research.** Import brain recordings, inspect and clean signals, generate QEEG scalp brain maps, run guarded statistical tests, train leakage-free machine learning models, and ask **GelombangAI** (a local AI assistant grounded in your actual measurements and EEG literature) to help interpret results.
+**A free, offline Windows desktop application for EEG research.** Import brain recordings, inspect and clean signals, plot QEEG scalp maps, run guarded statistical tests, train leakage-free machine learning models, and ask **GelombangAI**—a local assistant grounded in your measured numbers and EEG literature—to explain the results.
 
-> **Research scope notice:** Intended strictly for academic research and education on recorded EEG data — **not for medical or clinical diagnosis**. Created by **Adrian Syah Abidin** to support psychophysiology and EEG studies at **HGI Studio**, Faculty of Psychology, **Universitas Gadjah Mada (UGM)**, Indonesia.
+> **Research scope notice:** Built strictly for academic research and teaching on recorded EEG data—**not for medical or clinical diagnosis**. Created by **Adrian Syah Abidin** to support psychophysiology and EEG studies at **HGI Studio**, Faculty of Psychology, **Universitas Gadjah Mada (UGM)**, Indonesia.
 
 ## Download & installation
 
-[![Download Windows Installer](https://img.shields.io/badge/Download_for_Windows-v0.9.0_Installer_(.exe)-E5484D?style=for-the-badge&logo=windows)](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.0/EEG-Research-Workstation-v0.9.0-win64-setup.exe) [![All GitHub Releases](https://img.shields.io/badge/All_Releases-v0.9.0-2B3137?style=for-the-badge&logo=github)](https://github.com/Adrian463588/eeg-research-workstation/releases)
+[![Download Windows Installer](https://img.shields.io/badge/Download_for_Windows-v0.9.1_Installer_(.exe)-E5484D?style=for-the-badge&logo=windows)](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.1/EEG-Research-Workstation-v0.9.1-win64-setup.exe) [![All GitHub Releases](https://img.shields.io/badge/All_Releases-v0.9.1-2B3137?style=for-the-badge&logo=github)](https://github.com/Adrian463588/eeg-research-workstation/releases)
 
 | Download Option | Best For | Link |
 | --- | --- | --- |
-| **Windows Installer (`.exe`)** | Most users — adds Desktop & Start Menu shortcuts and bundles the full Python EEG engine & offline PDF manual | [**Download `EEG-Research-Workstation-v0.9.0-win64-setup.exe`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.0/EEG-Research-Workstation-v0.9.0-win64-setup.exe) |
-| **Portable Edition (`.zip`)** | USB drives or university lab PCs without admin install rights (unzip and open `Run-EEG-Workstation.bat`) | [**Download `EEG-Research-Workstation-v0.9.0-win64-offline-portable.zip`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.0/EEG-Research-Workstation-v0.9.0-win64-offline-portable.zip) |
-| **Checksum File** | Optional SHA-256 verification (`Get-FileHash`) after downloading | [**Download `SHA256SUMS.txt`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.0/SHA256SUMS.txt) |
+| **Windows Setup (`.exe`)** | Most researchers — installs under your user account without an admin password, adds Desktop & Start Menu shortcuts, and includes Python `3.12` + the PDF manual | [**Download `EEG-Research-Workstation-v0.9.1-win64-setup.exe`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.1/EEG-Research-Workstation-v0.9.1-win64-setup.exe) |
+| **Windows MSI (`.msi`)** | Lab computers and IT deployment — installs machine-wide into `C:\Program Files\EEG Research Workstation` while storing each user's workspace safely in `%LOCALAPPDATA%` | [**Download `EEG-Research-Workstation-v0.9.1-win64.msi`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.1/EEG-Research-Workstation-v0.9.1-win64.msi) |
+| **Portable Edition (`.zip`)** | USB drives or locked university PCs without installer access (extract and open `Run-EEG-Workstation.bat`) | [**Download `EEG-Research-Workstation-v0.9.1-win64-offline-portable.zip`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.1/EEG-Research-Workstation-v0.9.1-win64-offline-portable.zip) |
+| **Checksum File** | Optional SHA-256 verification (`Get-FileHash`) after downloading | [**Download `SHA256SUMS.txt`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.1/SHA256SUMS.txt) |
 
 ### 3-Step Quick Start (No Terminal Needed)
 
-1. **Download & install:** Run [`EEG-Research-Workstation-v0.9.0-win64-setup.exe`](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.0/EEG-Research-Workstation-v0.9.0-win64-setup.exe) and click **Next -> Install** (everything is self-contained inside the installer; no separate Python or Node installation is required).
-2. **Open your EEG data:** Launch **EEG Research Workstation**, then choose **Import EEG** (for one file) or **Batch EEG** (for a participant folder, `.zip`, or `.rar` study archive).
-3. **Explore & analyze:** Follow the guided left-hand workflow to clean signals, view QEEG brain maps, run statistics, or click **Interpret results** to open **AI Research Assistant** (optional local [Ollama](https://ollama.com/) at `127.0.0.1:11434` with e.g. `gemma4:e2b` / `gemma4:e4b`; all processing, QEEG, statistics, and ML work 100% without Ollama).
+1. **Download & install:** Run [`EEG-Research-Workstation-v0.9.1-win64-setup.exe`](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.1/EEG-Research-Workstation-v0.9.1-win64-setup.exe) (or the `.msi` for lab-wide installation) and click **Next -> Install**. Everything needed to process EEG data is packed inside; you do not need to install Python or Node.js separately.
+2. **Open your EEG data:** Start **EEG Research Workstation** from the Desktop or Start Menu, then pick **Import EEG** for one recording or **Batch EEG** for a participant folder, `.zip`, or `.rar` study archive.
+3. **Explore & analyze:** Follow the left-hand menu from signal cleaning and QEEG maps to statistics and ML, or click **Interpret results** to open **AI Research Assistant** (connects optionally to local [Ollama](https://ollama.com/) at `127.0.0.1:11434` using e.g. `gemma4:e2b` or `gemma4:e4b`; preprocessing, QEEG, statistics, and ML work offline without Ollama).
 
-- **Requirements:** Windows 11 x64 or Windows 10 x64 (`2009+`). Runs cleanly on standard CPU laptops (NVIDIA GPU is optional).
-- **What's new in `v0.9.0`:** Read [`CHANGELOG.md`](CHANGELOG.md) or browse [GitHub Releases](https://github.com/Adrian463588/eeg-research-workstation/releases).
+- **Requirements:** Windows 11 x64 or Windows 10 x64 (`2009+`). Runs on standard CPU laptops (an NVIDIA GPU is optional).
+- **What's new in `v0.9.1`:** Added the `.msi` enterprise installer, fixed `Program Files` workspace permissions, cleaned up Python `__pycache__` leftovers on uninstall, and sped up portable launches via `Run-EEG-Workstation.bat` — see [`CHANGELOG.md`](CHANGELOG.md) or [GitHub Releases](https://github.com/Adrian463588/eeg-research-workstation/releases).
+- **Quick troubleshooting:**
+  - *Windows SmartScreen prompt:* Unsigned open-source binaries may trigger "Windows protected your PC". Choose **More info -> Run anyway**, or check the file hash against `SHA256SUMS.txt`.
+  - *WebView2 missing on offline Windows 10:* Both `.exe` and `.msi` install WebView2 automatically when online; for air-gapped Portable `.zip` setups, install Microsoft's Evergreen WebView2 x64 Runtime first.
+  - *Where `.msi` saves research files:* When installed in `C:\Program Files\EEG Research Workstation`, your SQLite database and exported files live in `%LOCALAPPDATA%\org.eegresearch.workstation\workspace` so standard user accounts do not run into folder-permission errors.
 
 ---
 
@@ -43,10 +48,10 @@
 
 ## Why Use EEG Research Workstation?
 
-- **100% Local & Private:** Your participant EEG recordings stay strictly on your computer. Original files are locked read-only and never uploaded anywhere.
-- **No Coding Required:** Clean visual controls guide you from raw EEG import through MNE preprocessing, spectral analysis, QEEG topomaps, statistics, and machine learning.
-- **Built-In Scientific Guardrails:** Statistical tests check group validity before reporting p-values, QEEG flags restricted frequency bands automatically (`1–40 Hz` vs Gamma), and ML splits strictly by participant so sessions from the same person never leak across train and test sets.
-- **Plain-Language AI Assistant (`GelombangAI`):** Click **Interpret results** from Signal Explorer, Preprocessing, Feature Explorer, Statistics, QEEG, or Model Results to inspect summaries grounded in your measured numbers and peer-reviewed EEG references.
+- **Private & Local by Default:** Participant EEG recordings stay on your computer. Imported raw files are locked read-only and never leave the machine.
+- **No Coding Required:** Point-and-click screens take you from raw EEG import through MNE preprocessing, Welch spectral analysis, QEEG scalp maps, statistics, and machine learning.
+- **Built-In Method Checks:** Statistical tests verify group completeness before reporting p-values, QEEG marks narrow passbands automatically (`1–40 Hz` vs Gamma), and ML splits strictly by participant so sessions from the same person never cross between training and test folds.
+- **Evidence-Grounded AI Assistant (`GelombangAI`):** Click **Interpret results** from Signal Explorer, Preprocessing, Feature Explorer, Statistics, QEEG, or Model Results to read plain-language summaries tied directly to your measured numbers and peer-reviewed EEG notes.
 
 ---
 
@@ -72,7 +77,7 @@ flowchart LR
 
 ## Menu Tour
 
-All captures below show `v0.9.0` menus using safe workspace fixtures and the public EEGMAT sample recording (`Subject00_1_baseline.edf`, ODC-By v1.0) with no private participant records.
+All captures below show `v0.9.1` menus using safe workspace fixtures and the public EEGMAT sample recording (`Subject00_1_baseline.edf`, ODC-By v1.0) with no private participant records.
 
 ### 1. Import, Signal Inspection & Exploratory Analysis
 
@@ -250,7 +255,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-git-hooks.ps1
 npm --prefix apps/desktop run typecheck && npm --prefix apps/desktop test
 cargo test -p eeg_workstation_core --locked
 
-# 3. Build self-contained NSIS installer, portable ZIP & SHA256SUMS.txt inside target/
+# 3. Build self-contained NSIS (.exe), WiX (.msi), portable ZIP & SHA256SUMS.txt inside target/
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1 -BundlePython
 ```
 
@@ -267,7 +272,7 @@ Released under **GNU General Public License v3.0 (`GPL-3.0-only`)** — see [`LI
   author       = {Abidin, Adrian Syah},
   title        = {{EEG Research Workstation}: Offline Post-Acquisition EEG Signal Processing, Quantitative EEG, and Statistical Analysis Desktop Application},
   year         = {2026},
-  version      = {0.9.0},
+  version      = {0.9.1},
   url          = {https://github.com/Adrian463588/eeg-research-workstation},
   note         = {Windows 11 x64 offline research software designed to support EEG research at HGI Studio, Faculty of Psychology, Universitas Gadjah Mada}
 }
