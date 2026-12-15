@@ -42,7 +42,7 @@
 
 ---
 
-**Jump to:** [Why Use This App?](#why-use-eeg-research-workstation) · [Menu Tour (`15` Screens)](#menu-tour) · [How It Works](#how-a-research-session-flows) · [Supported Formats](#supported-eeg-file-formats) · [Manual & Help](#user-manual--offline-help) · [Safety & Privacy](#research-safety--data-privacy) · [Build from Source](#for-developers-build-from-source)
+**Jump to:** [Why Use This App?](#why-use-eeg-research-workstation) · [User Flow](#how-a-research-session-flows) · [Menu Tour (`15` Screens)](#menu-tour) · [Architecture & Tech Stack](#architecture--technology-stack) · [Data Model (ERD)](#data-model--entity-relationship-diagram) · [Supported Formats](#supported-eeg-file-formats) · [Manual & Help](#user-manual--offline-help) · [Safety & Privacy](#research-safety--data-privacy) · [Build from Source](#for-developers-build-from-source)
 
 ---
 
@@ -72,6 +72,39 @@ flowchart LR
 2. **Clean Signals:** Inspect waveforms, flag bad channels, apply notch/band-pass filters, average reference, and ICA cleaning with Before-vs-After trace views.
 3. **Measure & Map:** Compute band power, channel correlations, participant-level hypothesis tests, and 2D scalp QEEG topographies.
 4. **Model & Interpret:** Evaluate participant-disjoint classifiers/regressors or click **Interpret results** for evidence-grounded QEEG & study explanations.
+
+### Detailed User Flow (Single Recording & Multi-Participant Batch)
+
+```mermaid
+flowchart TD
+    Start(["Launch Windows Desktop App"]) --> Choice{"Choose Workflow"}
+
+    Choice -->|"Single Recording"| Import["Import EEG: Probe Headers & Assign Pseudonym"]
+    Choice -->|"Cohort Folder / ZIP / RAR"| BatchScan["Batch EEG: Scan Files, Disambiguate .bdf/.edf & Preview Config"]
+
+    Import --> RawLock["SHA-256 Read-Only Raw Archive + SQLite Registration"]
+    BatchScan --> BatchRun["Background Batch Pipeline & QC Summary"]
+    BatchRun --> Workbench["Research Workbench: Align Excel Time Frame & Sign Off QC"]
+
+    RawLock --> Explore["Signal Explorer: Montage Switch & Bad Channel Marking"]
+    Explore --> Clean["Preprocessing: Band-Pass, Notch, CAR & EOG-Gated ICA"]
+
+    Clean --> Features["Feature Explorer: Welch PSD & Parquet Export"]
+    Clean --> Qeeg["QEEG Brain Mapping: 2D Topomaps, STFT Movie & ROI Filters"]
+    Workbench --> Qeeg
+    Workbench --> Stats["Statistics & EDA: N x N Correlations & Hypothesis Tests"]
+    Features --> Stats
+
+    Stats --> Labels["Datasets & Labels: Audit CSV/Excel Targets & Group Folds by Participant"]
+    Labels --> Train["Model Training: Classical ML or CleanEEGNet"]
+    Train --> Results["Model Results: Held-Out Participant Metrics & CPU ONNX Parity"]
+
+    Explore --> AI["GelombangAI Assistant: Grounded Local Q&A via Ollama / Evidence Table"]
+    Clean --> AI
+    Qeeg --> AI
+    Stats --> AI
+    Results --> AI
+```
 
 ---
 
@@ -227,6 +260,142 @@ All captures below show `v0.9.2` menus using safe workspace fixtures and the pub
 | **Intended Laboratory Users** | Angeline Freshbi Chesa Halim (Laboratory Assistant, HGI Studio) &amp; Edwin Gandawijaya, M.Psi., Psikolog (Psychologist / Researcher, HGI Studio) |
 
 > Mentioning HGI Studio and UGM identifies the intended psychology research context and laboratory users; it does not imply software authorship by those users or formal institutional certification by UGM.
+
+---
+
+## Architecture & Technology Stack
+
+The application runs as a self-contained Windows modular monolith. The React interface never executes scientific scripts directly or opens raw database paths on its own; every request goes through typed Tauri IPC commands validated in Rust before reaching SQLite or the isolated Python 3.12 scientific worker.
+
+```mermaid
+flowchart LR
+    UI["React 19 + TypeScript UI (WebView2)"] -->|"Typed Tauri v2 IPC Commands"| Rust["Rust Core Shell (crates/core + src-tauri)"]
+    Rust -->|"rusqlite (WAL Mode, SHA-256 Integrity)"| DB[("Local SQLite Database + Workspace Files")]
+    Rust -->|"Sandboxed Stdin/Stdout JSON Sidecar (< 64 KB)"| Py["Bundled Python 3.12 Worker (python/eeg_worker)"]
+    Py -->|"MNE / SciPy / statsmodels / PyTorch / Braindecode"| DSP["Signal Processing, QEEG & ML"]
+    Py -->|"CPU ONNX Runtime (Parity <= 1e-5)"| ONNX["Offline Model Inference & ABSTAIN Guard"]
+    Py -->|"Local Loopback HTTP (127.0.0.1:11434)"| Ollama["Optional Local Ollama (gemma4:e2b / gemma4:e4b)"]
+```
+
+| Layer | Technologies & Pinned Contracts | Role in Workstation |
+| --- | --- | --- |
+| **Desktop Shell & Security** | **Tauri v2 (`2.12`)**, **Rust (`edition 2024`)**, `eeg_workstation_core`, `rfd 0.18`, `sha2` | Window management, path-traversal/UNC sandboxing, DPAPI key storage, offline PDF manual launch, and sidecar process supervision |
+| **Frontend Interface** | **React `19.2`**, **TypeScript `5.8`**, **Tailwind CSS `4.1`**, **Vite `7.x`**, `lucide-react` | `15` workstation screens, Dark/Light themes, interactive microvolt waveform canvas, QEEG topomaps, and guided onboarding |
+| **Scientific Worker** | **CPython `3.12`** (`uv` locked), **MNE `>=1.13.2`**, `edfio >=0.4.18`, `eegprep >=0.5.0`, **SciPy `>=1.18.0`**, **NumPy**, **pandas `>=3.0.0`**, **PyArrow `>=24.0.0`**, **statsmodels `>=0.15.0`**, `openpyxl`, `rarfile` | Reading EDF/BDF/FIF/VHDR/SET/CSV/XLSX/RAR, reversible preprocessing, Welch PSD, STFT brain movies, Parquet export, and guarded group statistics |
+| **ML & Offline Inference** | **scikit-learn `>=1.9.0`**, **PyTorch `>=2.15.0`**, **Braindecode `>=2.0.0`**, **ONNX `>=1.23.0`**, **skl2onnx `>=1.20.0`**, **ONNX Runtime `>=1.32.0`** | Participant-grouped cross-validation (`StratifiedGroupKFold` / `LeaveOneGroupOut`), `CleanEEGNet`, CPU ONNX export, parity check (`<= 1e-5`), and `ABSTAIN` guard |
+| **Persistence & Knowledge** | **SQLite (`rusqlite 0.43.0` bundled, WAL mode)** + FTS5 (`porter unicode61`) + JSON Schema (`EEG_EVIDENCE.schema.json`) | Tracks participants, read-only file hashes, preprocessing runs, statistics runs, model parity, audit logs, and grounded AI chat history |
+| **Windows Packaging** | **NSIS** (`hooks.nsh`), **WiX Toolset `3.14`** (`python-runtime.wxs`), Evergreen **WebView2** bootstrapper | Produces per-user `.exe` setup, machine-wide `.msi` installer (`%LOCALAPPDATA%` workspace redirection), and offline portable `.zip` bundle |
+
+---
+
+## Data Model & Entity Relationship Diagram
+
+All workspace metadata and experimental provenance are stored locally in SQLite across `23` schema-migrated tables ([`001_init.sql`](crates/core/migrations/001_init.sql), [`002_statistics_eda.sql`](crates/core/migrations/002_statistics_eda.sql), [`003_sprint15_datasets_ai.sql`](crates/core/migrations/003_sprint15_datasets_ai.sql)). Foreign keys cascade deletions cleanly and prevent cross-participant contamination between raw recordings, epochs, targets, and model predictions.
+
+```mermaid
+erDiagram
+    participants ||--o{ sessions : "attends"
+    participants ||--o{ labels : "assigned"
+    participants ||--o{ participant_targets : "measured_for"
+    sessions ||--o{ recordings : "captures"
+    recordings ||--o{ channels : "defines"
+    recordings ||--o{ events : "marks"
+    recordings ||--o{ processing_runs : "cleaned_by"
+    recordings ||--o{ participant_targets : "linked_to"
+    recordings ||--o{ predictions : "scored_on"
+    processing_runs ||--o{ epochs : "segments"
+    processing_runs ||--o{ features : "extracts"
+    epochs ||--o{ labels : "tagged_with"
+    epochs ||--o{ predictions : "evaluated_as"
+    models ||--o{ predictions : "produces"
+    statistics_runs ||--o{ statistics_inputs : "groups"
+    statistics_runs ||--o{ statistics_tests : "evaluates"
+    statistics_runs ||--o{ statistics_artifacts : "exports"
+    ai_sessions ||--o{ ai_messages : "contains"
+
+    participants {
+        TEXT id PK
+        TEXT pseudonym_code UK
+        TEXT consent_ref
+    }
+    sessions {
+        TEXT id PK
+        TEXT participant_id FK
+        TEXT session_date
+        TEXT protocol_name
+    }
+    recordings {
+        TEXT id PK
+        TEXT session_id FK
+        TEXT raw_rel_path
+        TEXT format
+        TEXT sha256
+        REAL sfreq_hz
+        INTEGER n_channels
+    }
+    processing_runs {
+        TEXT id PK
+        TEXT recording_id FK
+        INTEGER qc_passed
+        TEXT pipeline_version
+        TEXT output_path
+    }
+    epochs {
+        TEXT id PK
+        TEXT processing_run_id FK
+        INTEGER epoch_index
+        REAL t_start_s
+        REAL t_end_s
+    }
+    features {
+        TEXT id PK
+        TEXT processing_run_id FK
+        TEXT parquet_path
+        TEXT sha256
+    }
+    models {
+        TEXT id PK
+        TEXT model_name
+        TEXT track
+        TEXT onnx_path
+        REAL parity_max_diff
+    }
+    statistics_runs {
+        TEXT id PK
+        TEXT recording_id
+        TEXT method
+        TEXT result_status
+        TEXT source_recording_sha256
+    }
+    participant_targets {
+        TEXT id PK
+        TEXT recording_id FK
+        TEXT participant_id FK
+        TEXT target_name
+        TEXT task_type
+    }
+    ai_sessions {
+        TEXT id PK
+        TEXT scope_key
+        TEXT recording_id
+        TEXT execution_mode
+    }
+    ai_messages {
+        TEXT id PK
+        TEXT session_id FK
+        TEXT role
+        TEXT evidence_packet_sha256
+    }
+```
+
+<details>
+<summary>Additional supporting schema tables in SQLite</summary>
+
+- **Recording & Audit Provenance:** `channels` (`ch_index`, `name`, `unit`, `montage`, `is_bad`), `events` (`onset_s`, `duration_s`, `code`), `labels` (`epoch_id`, `label_value`, `protocol_stage`), `predictions` (`abstain_reason`, `probabilities_json`), and `audit_logs` (`actor`, `action`, `entity_type`).
+- **Statistics Detail Ledgers:** `statistics_descriptives`, `statistics_channel_pairs` (N×N correlations), and `statistics_assumptions` (normality/variance diagnostics).
+- **Label Import Audits:** `dataset_label_imports` (`source_sha256`, `matched_count`, `unmatched_count`, `duplicate_count`).
+
+</details>
 
 ---
 
