@@ -63,25 +63,47 @@ jobs:
 
           & "$env:SystemRoot\System32\tar.exe" -xf $portable -C $smoke
           if ($LASTEXITCODE -ne 0) { throw "Failed to extract portable ZIP" }
+          if (-not (Test-Path "$smoke\eeg-research-workstation.exe")) { throw "Missing portable executable" }
+          if (-not (Test-Path "$smoke\Run-EEG-Workstation.bat")) { throw "Missing portable batch launcher" }
+          if (-not (Test-Path "$smoke\resources\docs\EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf")) { throw "Missing portable PDF manual" }
           powershell -NoProfile -ExecutionPolicy Bypass -File "$smoke\run-workstation.ps1" -Offline -DryRun
           if ($LASTEXITCODE -ne 0) { throw "Portable dry-run failed" }
 
-          Start-Process -Wait -FilePath $setup -ArgumentList "/S /D=$nsisOut"
-          if (-not (Test-Path "$nsisOut\eeg-research-workstation.exe")) { throw "Missing NSIS installed executable" }
-          $env:PYTHONPATH = "$nsisOut\resources\python"
-          $env:PYTHONNOUSERSITE = "1"
-          & "$nsisOut\resources\python\runtime\python.exe" -u -m eeg_worker health --fast
-          if ($LASTEXITCODE -ne 0) { throw "Bundled NSIS python health check failed" }
-
-          $msiProc = Start-Process -Wait -PassThru -FilePath "msiexec.exe" -ArgumentList "/i `"$msi`" /qn INSTALLDIR=`"$msiOut`""
-          if ($msiProc.ExitCode -ne 0) { throw "MSI silent install failed with exit $($msiProc.ExitCode)" }
-          if (-not (Test-Path "$msiOut\eeg-research-workstation.exe")) { throw "Missing MSI installed executable" }
+          # Clear any prior NSIS HKCU path key (PrevInstallDirNoName) before silent MSI test so AppSearch honors INSTALLDIR
+          Remove-Item -Path "HKCU:\Software\Adrian Syah Abidin\EEG Research Workstation" -Recurse -Force -ErrorAction SilentlyContinue
+          $msiLog = Join-Path $env:RUNNER_TEMP "msi-install.log"
+          $msiProc = Start-Process -Wait -PassThru -FilePath "msiexec.exe" -ArgumentList "/i `"$msi`" /qn INSTALLDIR=`"$msiOut`" /L*v `"$msiLog`""
+          if ($msiProc.ExitCode -ne 0) {
+            if (Test-Path $msiLog) { Get-Content $msiLog -Tail 60 }
+            throw "MSI silent install failed with exit $($msiProc.ExitCode)"
+          }
+          if (-not (Test-Path "$msiOut\eeg-research-workstation.exe")) {
+            if (Test-Path $msiLog) { Get-Content $msiLog -Tail 60 }
+            throw "Missing MSI installed executable"
+          }
           if (-not (Test-Path "$msiOut\resources\python\runtime\python.exe")) { throw "Missing MSI extracted Python runtime" }
+          if (-not (Test-Path "$msiOut\resources\docs\EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf")) { throw "Missing MSI PDF manual" }
           $env:PYTHONPATH = "$msiOut\resources\python"
+          $env:PYTHONNOUSERSITE = "1"
           & "$msiOut\resources\python\runtime\python.exe" -u -m eeg_worker health --fast
           if ($LASTEXITCODE -ne 0) { throw "Bundled MSI python health check failed" }
           $msiUninst = Start-Process -Wait -PassThru -FilePath "msiexec.exe" -ArgumentList "/x `"$msi`" /qn"
           if ($msiUninst.ExitCode -ne 0) { throw "MSI silent uninstall failed with exit $($msiUninst.ExitCode)" }
+          if (Test-Path "$msiOut\eeg-research-workstation.exe") { throw "MSI uninstall left executable behind" }
+
+          Start-Process -Wait -FilePath $setup -ArgumentList "/S /D=$nsisOut"
+          if (-not (Test-Path "$nsisOut\eeg-research-workstation.exe")) { throw "Missing NSIS installed executable" }
+          if (-not (Test-Path "$nsisOut\resources\python\runtime\python.exe")) { throw "Missing NSIS Python runtime" }
+          $env:PYTHONPATH = "$nsisOut\resources\python"
+          $env:PYTHONNOUSERSITE = "1"
+          & "$nsisOut\resources\python\runtime\python.exe" -u -m eeg_worker health --fast
+          if ($LASTEXITCODE -ne 0) { throw "Bundled NSIS python health check failed" }
+          Start-Process -Wait -FilePath "$nsisOut\uninstall.exe" -ArgumentList "/S"
+          $deadline = (Get-Date).AddSeconds(20)
+          while ((Test-Path "$nsisOut\eeg-research-workstation.exe") -and ((Get-Date) -lt $deadline)) {
+            Start-Sleep -Milliseconds 500
+          }
+          if (Test-Path "$nsisOut\eeg-research-workstation.exe") { throw "NSIS uninstall left executable behind" }
 
           foreach ($line in Get-Content $sums) {
             $expected, $name = $line -split '\s+', 2

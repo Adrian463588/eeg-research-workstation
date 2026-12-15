@@ -2,6 +2,18 @@
 
 All notable changes to the offline **EEG Research Workstation** Windows desktop application are documented here.
 
+## [0.9.2] - 2026-12-15
+
+### MSI Release Publishing, Public Repo Readiness & DevSecOps Hardening
+
+- **Fixed GitHub Release Publishing for `.msi`, `.exe`, and Portable Bundles (`.github/workflows/release.yml`)**:
+  - Resolved the `v0.9.1` release pipeline failure where running the NSIS installer check before `msiexec.exe` left the NSIS `HKCU\Software\Adrian Syah Abidin\EEG Research Workstation` path key in registry (`PrevInstallDirNoName`), causing WiX `AppSearch` to override `INSTALLDIR` during the silent `.msi` verification step.
+  - Updated `release.yml` to verify `.msi` install/health/uninstall on a clean registry before running and cleanly uninstalling NSIS, verify all portable bundle files (`eeg-research-workstation.exe`, `Run-EEG-Workstation.bat`, bundled PDF manual), and publish all 4 verified assets (`-win64-setup.exe`, `-win64.msi`, `-win64-offline-portable.zip`, `SHA256SUMS.txt`).
+- **Public Repository DevSecOps Guards (`.gitignore`, `.githooks/pre-push`, `scripts/check-git-hygiene.sh`, `SECURITY.md`)**:
+  - Added explicit blocks for Contec companion files (`*.dhf`, `*.gtr`, `*.ifo`), spreadsheets (`*.xls`, `*.xlsx`), `.cnt`/`.xdf`/`.nwb`, `TM EEG*`, and `.zip`/`.7z`, added a `pre-push` hook, enabled GitHub Secret Scanning, Push Protection, and Private Vulnerability Reporting, and switched the repository visibility to public.
+- **Documentation & Version Alignment (`README.md`, `docs/manual/USER_MANUAL.md`, `apps/desktop`, `Cargo.toml`)**:
+  - Synchronized version `0.9.2` across all manifests, UI fallbacks, PDF User Manual, and direct GitHub Releases download links.
+
 ## [0.9.1] - 2026-12-12
 
 ### Windows NSIS, WiX MSI & Portable Packaging Fixes

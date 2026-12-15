@@ -27,11 +27,19 @@ def test_version_parity_across_manifests_and_docs() -> None:
     assert f'version = "{version}"' in cargo_toml
     assert f"## [{version}]" in changelog
     assert f"**Version:** `{version}`" in manual
+    assert f"Release v{version}" in _read("scripts/build-user-manual-pdf.mjs")
+    assert f"v{version}-win64.msi" in _read("docs/setup/packaging-offline.md")
+    assert f"?? '{version}'" in _read("apps/desktop/src/components/OnboardingPrimitives.tsx")
+    assert f"?? '{version}'" in _read("apps/desktop/src/screens/ModelsResultsSettingsScreens.tsx")
 
     readme_top = readme.splitlines()[:45]
     assert any("## Download & installation" in line for line in readme_top)
     assert any(
         f"/releases/download/v{version}/EEG-Research-Workstation-v{version}-win64-setup.exe" in line
+        for line in readme_top
+    )
+    assert any(
+        f"/releases/download/v{version}/EEG-Research-Workstation-v{version}-win64.msi" in line
         for line in readme_top
     )
     assert any(
@@ -86,3 +94,6 @@ def test_release_workflow_smoke_and_idempotency() -> None:
     assert "gh release view $tag" in workflow
     assert re.search(r"gh release upload\s+\$tag\s+.*?--clobber", workflow)
     assert "gh release create $tag" in workflow
+    # MSI test clears prior NSIS HKCU path override so AppSearch cannot redirect INSTALLDIR
+    assert "PrevInstallDir" in workflow or "Adrian Syah Abidin\\EEG Research Workstation" in workflow
+    assert workflow.index("msiexec.exe") < workflow.index("ArgumentList \"/S /D=$nsisOut\"")

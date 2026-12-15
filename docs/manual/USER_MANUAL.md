@@ -1,6 +1,6 @@
 # EEG Research Workstation — Offline User Manual
 
-**Version:** `0.9.1`  
+**Version:** `0.9.2`  
 **Platform:** Windows 11 x64 (`Tauri v2` · `React 19` · `Rust Core` · `Python 3.12 / MNE / ONNX Runtime`)  
 **Scope Notice:** **RESEARCH CLASSIFICATION ONLY — NOT FOR CLINICAL OR MEDICAL DIAGNOSIS.**
 
@@ -66,16 +66,16 @@ Every screen shares a consistent navigation shell:
 
 ## 3. Installation and Offline Runtime
 
-### Option A — Windows Installer (`EEG-Research-Workstation-v0.9.1-win64-setup.exe`)
-1. Double-click **`EEG-Research-Workstation-v0.9.1-win64-setup.exe`** and follow the setup wizard (`Next -> Install`). No Windows administrator password is required (installs under `%LOCALAPPDATA%\EEG Research Workstation`).
+### Option A — Windows Installer (`EEG-Research-Workstation-v0.9.2-win64-setup.exe`)
+1. Double-click **`EEG-Research-Workstation-v0.9.2-win64-setup.exe`** and follow the setup wizard (`Next -> Install`). No Windows administrator password is required (installs under `%LOCALAPPDATA%\EEG Research Workstation`).
 2. The installer bundles the desktop executable, locked Python `3.12` scientific runtime (`mne`, `scipy`, `statsmodels`, `pyarrow`, `scikit-learn`, `torch`, `braindecode`, `onnxruntime`), and offline PDF manual (`resources/docs/EEG_RESEARCH_WORKSTATION_USER_MANUAL.pdf`), and configures WebView2 automatically if missing. No manual terminal steps are required.
 3. Launch **EEG Research Workstation** from the Desktop or Start Menu shortcut.
 
-### Option B — Windows Enterprise Installer (`EEG-Research-Workstation-v0.9.1-win64.msi`)
-1. For university lab computers or IT-managed shared workstations, run **`EEG-Research-Workstation-v0.9.1-win64.msi`** (installs machine-wide into `C:\Program Files\EEG Research Workstation`).
+### Option B — Windows Enterprise Installer (`EEG-Research-Workstation-v0.9.2-win64.msi`)
+1. For university lab computers or IT-managed shared workstations, run **`EEG-Research-Workstation-v0.9.2-win64.msi`** (installs machine-wide into `C:\Program Files\EEG Research Workstation`).
 2. Research workspaces, recordings, and `research.sqlite` are automatically stored per user inside `%LOCALAPPDATA%\org.eegresearch.workstation\workspace` so standard lab accounts never hit Program Files write restrictions.
 
-### Option C — Offline Portable Bundle (`EEG-Research-Workstation-v0.9.1-win64-offline-portable.zip`)
+### Option C — Offline Portable Bundle (`EEG-Research-Workstation-v0.9.2-win64-offline-portable.zip`)
 1. Extract the `.zip` archive to a writable local folder (e.g., `D:\Tools\EEG-Workstation`).
 2. Double-click **`Run-EEG-Workstation.bat`** (or **`eeg-research-workstation.exe`**).
 3. Zero internet connection is required once Microsoft Edge WebView2 x64 Runtime is present on Windows 10/11.
@@ -265,4 +265,4 @@ Every export exposes **`Open Folder`** and **`Copy Path`** controls and records 
 - **`ABSTAIN`:** Safe non-prediction state emitted by ONNX verification when inputs violate channel layout or quality constraints.
 - **`NOT_ESTIMABLE`:** Honest statistical output returned when sample completeness, level count, or variance requirements are unmet.
 
-**Application Version:** `v0.9.1` · **Onboarding Contract Version:** `1.0.0` · **License:** `GPL-3.0-only`
+**Application Version:** `v0.9.2` · **Onboarding Contract Version:** `1.0.0` · **License:** `GPL-3.0-only`
