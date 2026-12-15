@@ -39,13 +39,13 @@ case "${1:-}" in
         done
         ;;
     --all-refs)
-        revisions=$(git rev-list HEAD --branches --tags --remotes=origin)
+        revisions=$(git rev-list HEAD --branches --tags)
         for revision in $revisions; do
             scan_tree "$revision"
         done
         ;;
     *)
-        fail 'Use --staged to scan the index, --history to scan commits reachable from HEAD, or --all-refs to scan all branches, tags, and origin refs.'
+        fail 'Use --staged to scan the index, --history to scan commits reachable from HEAD, or --all-refs to scan HEAD, all branches, and tags.'
         ;;
 esac
 
