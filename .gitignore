@@ -11,7 +11,11 @@ reference/
 /EEG-20[0-9]*T[0-9]*Z-*-*.zip
 /EEG_Satu.zip
 Time Frame - TM - *.xls*
+*.xls
+*.xlsx
 *.rar
+*.zip
+*.7z
 /data/
 /datasets/local/
 /batch-*/
@@ -27,6 +31,16 @@ unlabeled-*/
 *.edf+
 *.bdf
 *.BDF
+*.dhf
+*.DHF
+*.gtr
+*.GTR
+*.ifo
+*.IFO
+*.cnt
+*.CNT
+*.xdf
+*.nwb
 *.fif
 *.vhdr
 *.eeg

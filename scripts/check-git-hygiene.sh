@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-protected_paths='^(data|datasets/local|database|models|logs|reports|target|A1|POST KONTROL|POST EKSPERIMEN_RUANG [^/]*|batch-[^/]*)(/|$)|(^|/)(research-output-[^/]*|external-predictions-[^/]*|unlabeled-[^/]*|reference|node_modules|\.venv)(/|$)|\.(edf\+?|bdf|fif|vhdr|eeg|vmrk|set|fdt|parquet|npy|npz|sqlite3?|db|pt|pth|onnx(\.data)?|pkl|joblib|safetensors|pem|key|pfx|p12|crt|exe|msi|rar|zip|7z|tar(\.gz)?)$|\.tsbuildinfo$'
+protected_paths='^(data|datasets/local|database|models|logs|reports|target|A1|POST KONTROL|POST EKSPERIMEN_RUANG [^/]*|TM EEG[^/]*|GelombangAI_Sprint[0-9]*|batch-[^/]*)(/|$)|(^|/)(research-output-[^/]*|external-predictions-[^/]*|unlabeled-[^/]*|reference|node_modules|\.venv)(/|$)|\.(edf\+?|bdf|dhf|gtr|ifo|cnt|xdf|nwb|fif|vhdr|eeg|vmrk|set|fdt|parquet|npy|npz|sqlite3?|db|pt|pth|onnx(\.data)?|pkl|joblib|safetensors|pem|key|pfx|p12|crt|exe|msi|rar|zip|7z|tar(\.gz)?|tgz|xlsx?)$|\.tsbuildinfo$'
 env_paths='(^|/)\.env(\.[^/]+)?$'
 timeline_paths='^EEG-[0-9]{8}T[0-9]{6}Z-[^/]+/|(^|/)Time Frame - TM - [^/]+\.xlsx?$'
 credential_patterns='(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|(AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|(^|[^A-Za-z0-9])sk-[A-Za-z0-9_-]{20,}|glpat-[0-9A-Za-z_-]{20,}|xox[baprs]-[0-9A-Za-z-]{16,}|-----BEGIN ((RSA|EC|OPENSSH|PGP|ENCRYPTED) )?PRIVATE KEY([ ]BLOCK)?-----)'
@@ -38,8 +38,14 @@ case "${1:-}" in
             scan_tree "$revision"
         done
         ;;
+    --all-refs)
+        revisions=$(git rev-list HEAD --branches --tags --remotes=origin)
+        for revision in $revisions; do
+            scan_tree "$revision"
+        done
+        ;;
     *)
-        fail 'Use --staged to scan the index or --history to scan all commits reachable from HEAD.'
+        fail 'Use --staged to scan the index, --history to scan commits reachable from HEAD, or --all-refs to scan all branches, tags, and origin refs.'
         ;;
 esac
 

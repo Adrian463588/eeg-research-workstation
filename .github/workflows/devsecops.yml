@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - run: sh scripts/check-git-hygiene.sh --history
+      - run: sh scripts/check-git-hygiene.sh --all-refs
 
   frontend:
     name: Frontend Verify

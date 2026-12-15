@@ -31,14 +31,28 @@ def repo(tmp_path):
 def test_staged_guard_rejects_case_insensitive_raw_archives_and_sensitive_env(repo):
     root, git, scan = repo
     assert scan("--staged").returncode == 0
-    for name in ("research-qa-demofile.BDF", "research-qa-archive.7Z", ".env.local",
-                 "output/research-output-test/timeline_mapping.csv", "external-predictions-test/predictions.csv", "epochs.npy"):
+    for name in (
+        "research-qa-demofile.BDF",
+        "raw-session.edf",
+        "TM EEG/sub-01/rec.dhf",
+        "contec/session.gtr",
+        "contec/session.ifo",
+        "neuroscan.cnt",
+        "lsl-stream.xdf",
+        "neurodata.nwb",
+        "participant-scores.xlsx",
+        "research-qa-archive.7Z",
+        ".env.local",
+        "output/research-output-test/timeline_mapping.csv",
+        "external-predictions-test/predictions.csv",
+        "epochs.npy",
+    ):
         test_file = root / name
         test_file.parent.mkdir(parents=True, exist_ok=True)
         test_file.write_text("harmless test fixture", encoding="utf-8")
         git("add", "--", name)
         result = scan("--staged")
-        assert result.returncode == 1
+        assert result.returncode == 1, f"Expected failure for prohibited path: {name}"
         assert "prohibited" in result.stderr
         assert name not in result.stderr + result.stdout
         git("reset", "--", name)
@@ -60,3 +74,30 @@ def test_credential_errors_are_redacted_in_staged_and_historical_checks(repo):
         assert result.returncode == 1
         assert "credential" in result.stderr
         assert sentinel not in result.stderr + result.stdout
+
+
+def test_all_refs_guard_catches_leaks_on_non_head_branches_and_pre_push_hook_exists(repo):
+    root, git, scan = repo
+    main_branch = subprocess.run(
+        ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+    git("checkout", "-b", "feature/leak-branch")
+    leak_file = root / "subject-01.edf"
+    leak_file.write_text("sensitive eeg payload", encoding="utf-8")
+    git("add", "--", "subject-01.edf")
+    git("commit", "-m", "Accidental EEG commit on side branch")
+    git("checkout", main_branch)
+
+    assert scan("--history").returncode == 0
+    all_refs_result = scan("--all-refs")
+    assert all_refs_result.returncode == 1
+    assert "prohibited" in all_refs_result.stderr
+
+    pre_push_hook = Path(__file__).resolve().parents[1] / ".githooks" / "pre-push"
+    assert pre_push_hook.is_file()
+    assert "check-git-hygiene.sh --history" in pre_push_hook.read_text(encoding="utf-8")

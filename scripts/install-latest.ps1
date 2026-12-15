@@ -12,12 +12,12 @@ Write-Host "[EEG Workstation Installer] Target folder: $InstallDir"
 
 $ghCmd = Get-Command gh -ErrorAction SilentlyContinue
 if (-not $ghCmd) {
-    throw "GitHub CLI ('gh') is required to fetch releases from the private repository. Install via: winget install GitHub.cli && gh auth login"
+    throw "GitHub CLI ('gh') is required by this helper to fetch verified release assets. Install via: winget install GitHub.cli, or download directly from https://github.com/$Repo/releases/latest"
 }
 
 $Tag = (& gh release view --repo $Repo --json tagName --jq ".tagName")
 if ($LASTEXITCODE -ne 0 -or -not $Tag) {
-    throw "Unable to query latest release on $Repo. Ensure 'gh auth login' is active and your account has repository access."
+    throw "Unable to query latest release on $Repo. Check network connectivity or download directly from https://github.com/$Repo/releases/latest"
 }
 Write-Host "[EEG Workstation Installer] Latest release: $Tag"
 
