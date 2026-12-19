@@ -5,7 +5,7 @@
 
 ## 1. Packaged Sidecar & Workspace Resolution (`crates/core/src/sidecar.rs`, `apps/desktop/src-tauri/src/lib.rs`)
 
-1. **Read-only bundled resources (`exe_dir`)**: `resolve_sidecar_paths_with_exe` resolves `<exe_dir>/resources/python/runtime/python.exe` (installed via `EEG-Research-Workstation-v0.9.2-win64-setup.exe` or `EEG-Research-Workstation-v0.9.2-win64.msi`, run directly from `target/release/`, or unpacked from `-offline-portable.zip`), followed by `EEG_WORKSPACE_ROOT` and repository ancestor environments.
+1. **Read-only bundled resources (`exe_dir`)**: `resolve_sidecar_paths_with_exe` resolves `<exe_dir>/resources/python/runtime/python.exe` (installed via `EEG-Research-Workstation-v0.9.3-win64-setup.exe` or `EEG-Research-Workstation-v0.9.3-win64.msi`, run directly from `target/release/`, or unpacked from `-offline-portable.zip`), followed by `EEG_WORKSPACE_ROOT` and repository ancestor environments.
 2. **Writable research workspace (`workspace_root`)**:
    - Portable ZIP and per-user NSIS (`%LOCALAPPDATA%\EEG Research Workstation`) keep `database/`, `data/`, `reports/`, and `analyses/` alongside the writable executable directory (unless overridden by `EEG_WORKSPACE_ROOT`).
    - Machine-wide MSI (`C:\Program Files\EEG Research Workstation`) and read-only directories automatically store mutable workspace state under `%LOCALAPPDATA%\org.eegresearch.workstation\workspace` so non-admin users never encounter Program Files write-permission errors.
@@ -24,10 +24,10 @@ From the repository root, build the direct-run release binary, NSIS installer, W
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1 -BundlePython
 ```
 
-To archive the verified snapshot chronologically under `target/<NN>_<YYYYMMDD>_v0.9.2_<milestone>/release/` with both the directly launchable `eeg-research-workstation.exe` (+ `resources/`) and `bundle/`:
+To archive the verified snapshot chronologically under `target/<NN>_<YYYYMMDD>_v0.9.3_<milestone>/release/` with both the directly launchable `eeg-research-workstation.exe` (+ `resources/`) and `bundle/`:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-windows.ps1 -BundlePython -ArchiveMilestone verified-release
 ```
 
-All three deliverables (`EEG-Research-Workstation-v0.9.2-win64-setup.exe` via `apps/desktop/src-tauri/nsis/hooks.nsh`, `EEG-Research-Workstation-v0.9.2-win64.msi` via `apps/desktop/src-tauri/wix/python-runtime.wxs`, and `EEG-Research-Workstation-v0.9.2-win64-offline-portable.zip`) run without terminal setup on clean Windows 10/11 x64 systems.
+All three deliverables (`EEG-Research-Workstation-v0.9.3-win64-setup.exe` via `apps/desktop/src-tauri/nsis/hooks.nsh`, `EEG-Research-Workstation-v0.9.3-win64.msi` via `apps/desktop/src-tauri/wix/python-runtime.wxs`, and `EEG-Research-Workstation-v0.9.3-win64-offline-portable.zip`) run without terminal setup on clean Windows 10/11 x64 systems.
