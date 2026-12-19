@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Download, FolderOpen, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Download, FolderOpen, X } from 'lucide-react';
 import { invokeBackend, isTauriRuntime, openLocalFolder } from '../../lib/ipc';
 import type { ChannelReview } from '../../screens/InteractiveQeeg';
 import { ActionButton, SkeletonBlock } from '../UiControls';
@@ -32,9 +32,9 @@ export function QeegTopomapSkeleton() {
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {[1, 2, 3, 4, 5].map((i) => (
-          <div key={i} className="grid justify-items-center gap-2 rounded-xl border border-[#30333C] bg-[#111216] p-3">
+          <div key={i} className="grid justify-items-center gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3">
             <SkeletonBlock className="h-4 w-24" />
-            <div className="ws-skeleton h-36 w-36 rounded-full bg-[#202229]" aria-hidden="true" />
+            <div className="ws-skeleton h-36 w-36 rounded-full bg-[var(--bg-surface-raised)]" aria-hidden="true" />
             <SkeletonBlock className="h-3 w-28" />
           </div>
         ))}
@@ -62,8 +62,8 @@ function ElectrodePsdInspector({
   const channelSeries = spectra?.channels[channel];
   if (!spectra || !channelSeries || !spectra.frequency_hz.length) {
     return (
-      <div className="flex items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#111216] p-3 text-sm">
-        <span className="text-[#A5A8B1]">Measured Welch PSD for {channel} is unavailable in this preview.</span>
+      <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 text-sm">
+        <span className="text-[var(--text-secondary)]">Measured Welch PSD for {channel} is unavailable in this preview.</span>
         <button type="button" className={ACTION_CLS} onClick={onClose}>Close PSD</button>
       </div>
     );
@@ -84,11 +84,11 @@ function ElectrodePsdInspector({
       : 132 - (Math.max(0, v) / yMax) * 120;
 
   return (
-    <section aria-label={`Welch PSD for ${channel}`} className="grid gap-2 rounded-lg border border-[#30333C] bg-[#111216] p-3">
+    <section aria-label={`Welch PSD for ${channel}`} className="grid gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-sm">
-          <strong className="font-mono text-[#F5F5F6]">{channel}</strong>
-          <span className="text-[#A5A8B1]">
+          <strong className="font-mono text-[var(--text-primary)]">{channel}</strong>
+          <span className="text-[var(--text-secondary)]">
             {site ? ` · Site ${site}` : ''}
             {reference ? ` · Ref ${reference}` : ''}
             {` · Measured Welch PSD (${logAxis ? 'log₁₀ µV²/Hz' : 'µV²/Hz'})`}
@@ -102,7 +102,7 @@ function ElectrodePsdInspector({
             type="button"
             aria-label="Close channel PSD"
             onClick={onClose}
-            className="ws-btn flex h-11 w-11 items-center justify-center rounded-lg border border-[#434754] bg-[#202229] text-[#A5A8B1] hover:bg-[#272A34] hover:text-[#F5F5F6]"
+            className="ws-btn flex h-11 w-11 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -124,18 +124,18 @@ function ElectrodePsdInspector({
             <g key={name}>
               <rect x={x0} y="10" width={w} height="122" fill={BAND_SHADE[idx % BAND_SHADE.length]} opacity="0.55" />
               {w > 26 && (
-                <text x={x0 + w / 2} y="22" textAnchor="middle" fill="#A5A8B1" fontSize="9">{name}</text>
+                <text x={x0 + w / 2} y="22" textAnchor="middle" fill="var(--text-secondary)" fontSize="9">{name}</text>
               )}
             </g>
           );
         })}
-        <path d="M42 10V132H550" fill="none" stroke="#8E939E" />
+        <path d="M42 10V132H550" fill="none" stroke="var(--text-muted)" />
         {[0, 0.5, 1].map((r) => {
           const tick = logAxis
             ? (10 ** (logMin + r * (logMax - logMin))).toPrecision(2)
             : (yMax * r).toPrecision(2);
           return (
-            <g key={r} fill="#A5A8B1" fontSize="10">
+            <g key={r} fill="var(--text-secondary)" fontSize="10">
               <text x="4" y={132 - r * 116}>{tick}</text>
               <text x={42 + r * 508} y="148" textAnchor={r === 1 ? 'end' : r === 0 ? 'start' : 'middle'}>
                 {+(xMax * r).toFixed(1)} Hz
@@ -146,7 +146,7 @@ function ElectrodePsdInspector({
         {meanSeries.length === freqs.length && (
           <polyline
             fill="none"
-            stroke="#A5A8B1"
+            stroke="var(--text-secondary)"
             strokeDasharray="4 3"
             strokeWidth="1.25"
             points={freqs.map((f, i) => `${mapX(f).toFixed(1)},${mapY(meanSeries[i]).toFixed(1)}`).join(' ')}
@@ -159,7 +159,7 @@ function ElectrodePsdInspector({
           points={freqs.map((f, i) => `${mapX(f).toFixed(1)},${mapY(channelSeries[i]).toFixed(1)}`).join(' ')}
         />
       </svg>
-      <p className="text-xs text-[#A5A8B1]">Blue solid: {channel} · Dashed gray: Mean across mapped scalp channels</p>
+      <p className="text-xs text-[var(--text-secondary)]">Blue solid: {channel} · Dashed gray: Mean across mapped scalp channels</p>
     </section>
   );
 }
@@ -213,6 +213,26 @@ export function QeegTopomapStage({
   const [selectedChannel, setSelectedChannel] = useState<string | null>(null);
   const [exportStatus, setExportStatus] = useState('');
   const [exportingFile, setExportingFile] = useState('');
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExportMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [exportMenuOpen]);
 
   const bandsRecord = preview.bands && Object.keys(preview.bands).length ? preview.bands : bandDefs;
   const bandNames = Object.keys(bandsRecord).sort(
@@ -306,17 +326,17 @@ export function QeegTopomapStage({
 
   return (
     <div className="grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#30333C] pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-default)] pb-3">
         <div className="grid gap-1 text-sm">
-          <div className="flex flex-wrap items-center gap-2 font-semibold text-[#F5F5F6]">
+          <div className="flex flex-wrap items-center gap-2 font-semibold text-[var(--text-primary)]">
             <span>Measured Scalp Topographies</span>
             {preview.montage_summary?.identity?.condition && (
-              <span className="rounded border border-[#434754] bg-[#202229] px-2 py-0.5 text-xs">
+              <span className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-2 py-0.5 text-xs">
                 {preview.montage_summary.identity.condition}
               </span>
             )}
           </div>
-          <p className="text-xs text-[#A5A8B1]">
+          <p className="text-xs text-[var(--text-secondary)]">
             {preview.time_range_s
               ? `Analyzed segment: ${preview.time_range_s[0].toFixed(2)}–${preview.time_range_s[1].toFixed(2)} s`
               : 'Full retained EEG'}
@@ -328,46 +348,75 @@ export function QeegTopomapStage({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Export QEEG artifacts">
-          {exportButtons.map((btn) => (
-            <ActionButton
-              key={btn.file}
-              size="sm"
-              variant="secondary"
-              loading={exportingFile === btn.file}
-              icon={<Download className="h-3.5 w-3.5" aria-hidden="true" />}
-              onClick={() => void handleExport(btn.file)}
-            >
-              {btn.label}
-            </ActionButton>
-          ))}
+        <div ref={exportMenuRef} className="relative flex items-center gap-2">
           <ActionButton
             size="sm"
             variant="secondary"
-            icon={<FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />}
-            onClick={() => void openLocalFolder(preview.folder).catch((err) => onNotice(errorText(err)))}
+            aria-haspopup="menu"
+            aria-expanded={exportMenuOpen}
+            loading={Boolean(exportingFile)}
+            loadingLabel={`Exporting ${exportingFile}...`}
+            icon={<Download className="h-3.5 w-3.5" aria-hidden="true" />}
+            onClick={() => setExportMenuOpen((v) => !v)}
           >
-            Open export folder
+            Export <ChevronDown className="ml-0.5 inline h-3.5 w-3.5" aria-hidden="true" />
           </ActionButton>
+          {exportMenuOpen && (
+            <div
+              role="menu"
+              aria-label="Export QEEG artifacts"
+              className="absolute top-full right-0 z-[var(--z-dropdown)] mt-1.5 min-w-48 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1.5 shadow-xl"
+            >
+              {exportButtons.map((btn) => (
+                <button
+                  key={btn.file}
+                  type="button"
+                  role="menuitem"
+                  disabled={Boolean(exportingFile)}
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    void handleExport(btn.file);
+                  }}
+                  className="ws-btn flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                >
+                  <Download className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
+                  <span>{btn.label}</span>
+                </button>
+              ))}
+              <div className="my-1 border-t border-[var(--border-default)]" />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setExportMenuOpen(false);
+                  void openLocalFolder(preview.folder).catch((err) => onNotice(errorText(err)));
+                }}
+                className="ws-btn flex min-h-9 w-full items-center gap-2 rounded-lg px-3 text-left text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              >
+                <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Open export folder</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
       {exportStatus && (
-        <p role="status" className="rounded-lg border border-[#45B692]/45 bg-[#182B26] px-3 py-2 text-xs text-[#F5F5F6]">
+        <p role="status" className="rounded-lg border border-[var(--status-success)]/45 bg-[var(--status-success-bg)] px-3 py-2 text-xs text-[var(--text-primary)]">
           {exportStatus}
         </p>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#30333C] bg-[#111216] p-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2.5">
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter topomap frequency band">
           <button
             type="button"
             aria-pressed={selectedBandFilter === 'ALL'}
             onClick={() => setSelectedBandFilter('ALL')}
-            className={`ws-btn min-h-11 rounded-md px-2.5 text-xs font-medium ${
+            className={`ws-btn min-h-10 rounded-md px-2.5 text-xs font-medium ${
               selectedBandFilter === 'ALL'
-                ? 'border border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
-                : 'border border-[#30333C] bg-[#17191E] text-[#A5A8B1] hover:text-[#F5F5F6]'
+                ? 'border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                : 'border border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
             All Bands
@@ -381,10 +430,10 @@ export function QeegTopomapStage({
                 setSelectedBandFilter(b);
                 if (tableBandList.includes(b)) setTableBand(b);
               }}
-              className={`ws-btn min-h-11 rounded-md px-2.5 text-xs font-medium ${
+              className={`ws-btn min-h-10 rounded-md px-2.5 text-xs font-medium ${
                 selectedBandFilter === b
-                  ? 'border border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
-                  : 'border border-[#30333C] bg-[#17191E] text-[#A5A8B1] hover:text-[#F5F5F6]'
+                  ? 'border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                  : 'border border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
               }`}
             >
               {b}
@@ -408,10 +457,10 @@ export function QeegTopomapStage({
                       onChangeMetric(btn.id);
                     }
                   }}
-                  className={`ws-btn min-h-11 rounded-md px-2.5 text-xs font-medium ${
+                  className={`ws-btn min-h-10 rounded-md px-2.5 text-xs font-medium ${
                     active
-                      ? 'border border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
-                      : 'border border-[#30333C] bg-[#17191E] text-[#A5A8B1] hover:text-[#F5F5F6]'
+                      ? 'border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                      : 'border border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   {btn.label}
@@ -433,8 +482,8 @@ export function QeegTopomapStage({
                 onClick={item.toggle}
                 className={`ws-btn min-h-11 rounded-md px-2.5 text-xs font-medium ${
                   item.checked
-                    ? 'border border-[#434754] bg-[#202229] text-[#F5F5F6]'
-                    : 'border border-[#30333C] bg-[#17191E] text-[#A5A8B1] hover:text-[#F5F5F6]'
+                    ? 'border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] text-[var(--text-primary)]'
+                    : 'border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {item.label}
@@ -444,7 +493,7 @@ export function QeegTopomapStage({
         </div>
       </div>
 
-      <p className="text-xs text-[#A5A8B1]">
+      <p className="text-xs text-[var(--text-secondary)]">
         {hasDiff
           ? 'Shared Before/After color limits per band; zero-centered diverging scale for After − Before.'
           : (preview.color_scale ?? colorScale) === 'shared'
@@ -456,7 +505,7 @@ export function QeegTopomapStage({
         <div className="grid gap-4">
           {roles.map((role) => (
             <div key={role} className="grid gap-2">
-              {roles.length > 1 && <h3 className="text-sm font-semibold text-[#F5F5F6]">{role}</h3>}
+              {roles.length > 1 && <h3 className="text-sm font-semibold text-[var(--text-primary)]">{role}</h3>}
               <div className={`grid gap-3 ${gridColsClass}`}>
                 {visibleBands.map((bandName) => {
                   const bounds = bandsRecord[bandName];
@@ -472,36 +521,36 @@ export function QeegTopomapStage({
                     return (
                       <article
                         key={`${role}-${bandName}`}
-                        className="flex flex-col justify-between gap-3 rounded-xl border border-[#30333C] bg-[#111216] p-4 text-center"
+                        className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-4 text-center"
                       >
                         <div className="space-y-1.5">
                           <div className="flex items-center justify-between gap-2 text-xs">
-                            <strong className="text-[#F5F5F6]">{bandName}</strong>
-                            <span className="font-mono text-[#A5A8B1]">
+                            <strong className="text-[var(--text-primary)]">{bandName}</strong>
+                            <span className="font-mono text-[var(--text-secondary)]">
                               {bounds ? `${bounds[0]}–${bounds[1]} Hz` : ''}
                             </span>
                           </div>
-                          <span className="inline-block rounded border border-[#E0AF5A]/45 bg-[#2E2618] px-2 py-0.5 text-[11px] font-semibold text-[#E0AF5A]">
+                          <span className="inline-block rounded border border-[var(--status-warning)]/45 bg-[var(--status-warning-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--status-warning)]">
                             {isLimited ? 'Limited by recording bandwidth' : 'Unavailable'}
                           </span>
-                          <p className="text-xs text-[#A5A8B1]">
+                          <p className="text-xs text-[var(--text-secondary)]">
                             {eligibility?.reason ??
                               `Exceeds cleaned passband (${preview.montage_summary?.passband_hz?.join('–') ?? '—'} Hz) or insufficient valid Welch windows.`}
                           </p>
                           {isLimited && (
-                            <div className="rounded-lg border border-[#30333C] bg-[#17191E] p-2 text-left text-[11px] text-[#A5A8B1]">
+                            <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-2 text-left text-[11px] text-[var(--text-secondary)]">
                               <div>
-                                <span className="text-[#8E939E]">Requested:</span>{' '}
+                                <span className="text-[var(--text-muted)]">Requested:</span>{' '}
                                 {bounds ? `${bounds[0]}–${bounds[1]} Hz` : '30–45 Hz'}
                               </div>
                               <div>
-                                <span className="text-[#8E939E]">Validated range:</span>{' '}
+                                <span className="text-[var(--text-muted)]">Validated range:</span>{' '}
                                 {eligibility?.validated_range_hz
                                   ? `${eligibility.validated_range_hz[0]}–${eligibility.validated_range_hz[1]} Hz`
                                   : '30.0–40.0 Hz'}
                               </div>
                               <div>
-                                <span className="text-[#8E939E]">Passband ceiling:</span>{' '}
+                                <span className="text-[var(--text-muted)]">Passband ceiling:</span>{' '}
                                 {preview.montage_summary?.passband_hz?.[1] ?? 40} Hz
                               </div>
                             </div>
@@ -514,7 +563,7 @@ export function QeegTopomapStage({
                               <button
                                 type="button"
                                 onClick={onSelectLimitedGamma}
-                                className="ws-btn min-h-9 w-full rounded-md border border-[#E5484D] bg-[#302024] px-2.5 py-1 text-xs font-semibold text-[#F5F5F6] hover:bg-[#3d272d] active:bg-[#482b33]"
+                                className="ws-btn min-h-9 w-full rounded-md border border-[var(--status-warning)]/60 bg-[var(--status-warning-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] hover:opacity-90"
                               >
                                 Use Limited Gamma (30–40 Hz)
                               </button>
@@ -523,7 +572,7 @@ export function QeegTopomapStage({
                               <button
                                 type="button"
                                 onClick={onReprocessGamma}
-                                className="ws-btn min-h-9 w-full rounded-md border border-[#434754] bg-[#202229] px-2.5 py-1 text-xs text-[#A5A8B1] hover:text-[#F5F5F6]"
+                                className="ws-btn min-h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-2.5 py-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                               >
                                 Reprocess for Gamma (1–45 Hz)
                               </button>
@@ -532,7 +581,7 @@ export function QeegTopomapStage({
                               <button
                                 type="button"
                                 onClick={() => setSelectedChannel(electrodes[0]?.channel ?? 'Fp1-A1')}
-                                className="ws-btn min-h-9 w-full rounded-md border border-[#30333C] bg-[#17191E] px-2.5 py-1 text-xs text-[#A5A8B1] hover:text-[#F5F5F6]"
+                                className="ws-btn min-h-9 w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                               >
                                 Inspect Spectrum (Welch PSD)
                               </button>
@@ -549,11 +598,11 @@ export function QeegTopomapStage({
                   return (
                     <article
                       key={`${role}-${bandName}-${activeMetric}`}
-                      className="grid gap-2 rounded-xl border border-[#30333C] bg-[#111216] p-3"
+                      className="grid gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3"
                     >
                       <div className="flex items-center justify-between gap-2 text-xs">
-                        <strong className="text-[#F5F5F6]">{bandName}</strong>
-                        <span className="font-mono text-[#A5A8B1]">
+                        <strong className="text-[var(--text-primary)]">{bandName}</strong>
+                        <span className="font-mono text-[var(--text-secondary)]">
                           {bounds ? `${bounds[0]}–${bounds[1]} Hz` : ''}
                         </span>
                       </div>
@@ -602,8 +651,8 @@ export function QeegTopomapStage({
                                       cx={cx}
                                       cy={cy}
                                       r={isSelected ? 3.2 : isHovered ? 2.8 : 2.1}
-                                      fill={isSelected ? '#E5484D' : '#FFFFFF'}
-                                      stroke="#111216"
+                                      fill={isSelected ? '#CE3945' : '#FFFFFF'}
+                                      stroke="#15181E"
                                       strokeWidth={isSelected ? 1.1 : 0.8}
                                     />
                                   )}
@@ -614,7 +663,7 @@ export function QeegTopomapStage({
                                       textAnchor="middle"
                                       fontSize="4.6"
                                       fontWeight="700"
-                                      fill="#111216"
+                                      fill="#15181E"
                                       stroke="#FFFFFF"
                                       strokeWidth="1.2"
                                       paintOrder="stroke"
@@ -629,7 +678,7 @@ export function QeegTopomapStage({
                                       textAnchor="middle"
                                       fontSize="4.1"
                                       fontWeight="600"
-                                      fill="#111216"
+                                      fill="#15181E"
                                       stroke="#FFFFFF"
                                       strokeWidth="1.1"
                                       paintOrder="stroke"
@@ -646,12 +695,12 @@ export function QeegTopomapStage({
 
                       <div className="grid gap-1 text-[11px]">
                         <div className="h-2 w-full rounded" style={{ background: gradient }} aria-hidden="true" />
-                        <div className="flex justify-between font-mono text-[#A5A8B1]">
+                        <div className="flex justify-between font-mono text-[var(--text-secondary)]">
                           <span>{low.toPrecision(3)}</span>
                           <span>{mid.toPrecision(3)} {panel.unit}</span>
                           <span>{high.toPrecision(3)}</span>
                         </div>
-                        <p className="text-[11px] text-[#A5A8B1]">
+                        <p className="text-[11px] text-[var(--text-secondary)]">
                           {panel.channels.length} mapped · {preview.montage_summary?.unmapped_count ?? preview.excluded.reduce((n, row) => n + Object.keys(row).length, 0)} excluded
                         </p>
                       </div>
@@ -673,7 +722,7 @@ export function QeegTopomapStage({
       )}
 
       {focusedChannel && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#434754] bg-[#202229] px-3 py-2 text-xs text-[#F5F5F6]">
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-3 py-2 text-xs text-[var(--text-primary)]">
           <span>
             <strong className="font-mono">{focusedChannel}</strong>
             {focusedElectrode?.site ? ` · Site ${focusedElectrode.site}` : ''}
@@ -683,7 +732,7 @@ export function QeegTopomapStage({
               ? ` · ${focusedRow.band}: ${formatMetricValue(focusedRow.absolute_uv2)} µV² (${formatMetricValue(focusedRow.relative_percent)}%)`
               : ''}
           </span>
-          <span className="text-[#A5A8B1]">Click any electrode dot or table row to plot channel PSD.</span>
+          <span className="text-[var(--text-secondary)]">Click any electrode dot or table row to plot channel PSD.</span>
         </div>
       )}
 
@@ -699,10 +748,10 @@ export function QeegTopomapStage({
       )}
 
       {preview.issue && (
-        <p className="text-sm text-[#E0AF5A]">{[preview.code, preview.issue].filter(Boolean).join(' · ')}</p>
+        <p className="text-sm text-[var(--status-warning)]">{[preview.code, preview.issue].filter(Boolean).join(' · ')}</p>
       )}
       {preview.excluded.some((row) => Object.keys(row).length > 0) && (
-        <p className="text-xs text-[#A5A8B1]">
+        <p className="text-xs text-[var(--text-secondary)]">
           Excluded channels:{' '}
           {preview.excluded
             .flatMap((row) => Object.entries(row).map(([ch, reason]) => `${ch} (${reason.replaceAll('_', ' ')})`))
@@ -724,18 +773,18 @@ export function QeegTopomapStage({
               ))}
             </select>
           </label>
-          <p className="text-xs text-[#A5A8B1]">Click a channel row to inspect its Welch PSD.</p>
+          <p className="text-xs text-[var(--text-secondary)]">Click a channel row to inspect its Welch PSD.</p>
         </div>
 
         <div
-          className="max-h-72 overflow-auto rounded-lg border border-[#30333C] bg-[#111216] focus-visible:outline-2 focus-visible:outline-[#F25F63]"
+          className="max-h-72 overflow-auto rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
           tabIndex={0}
           role="region"
           aria-label="Scrollable channel power"
         >
           <table className="w-full text-left text-sm">
             <caption className="sr-only">{activeTableBand} channel power</caption>
-            <thead className="sticky top-0 bg-[#202229]">
+            <thead className="sticky top-0 bg-[var(--bg-surface-raised)]">
               <tr>
                 {[
                   'Selection',
@@ -757,8 +806,8 @@ export function QeegTopomapStage({
                     <tr
                       key={`${row.role}-${row.channel}`}
                       onClick={() => setSelectedChannel(row.channel)}
-                      className={`cursor-pointer border-t border-[#30333C] hover:bg-[#202229] ${
-                        isSelected ? 'bg-[#302024]' : ''
+                      className={`cursor-pointer border-t border-[var(--border-default)] hover:bg-[var(--bg-surface-raised)] ${
+                        isSelected ? 'bg-[var(--accent-subtle)]' : ''
                       }`}
                     >
                       <td className="p-2">{row.role}</td>
@@ -776,7 +825,7 @@ export function QeegTopomapStage({
 
       {preview.png && panels.length > 0 && (
         <details className={SURFACE_CLS + ' !p-3 text-sm'}>
-          <summary className="min-h-11 cursor-pointer py-2 text-[#A5A8B1] hover:text-[#F5F5F6]">
+          <summary className="min-h-11 cursor-pointer py-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
             Publication composite figure &amp; SHA-256 provenance
           </summary>
           <div className="mt-3 grid gap-2">
@@ -785,14 +834,14 @@ export function QeegTopomapStage({
               src={`data:image/png;base64,${preview.png}`}
               alt="Welch band-power scalp maps with electrodes, with corresponding values in the channel table below."
             />
-            <p className="break-all font-mono text-xs text-[#A5A8B1]">
+            <p className="break-all font-mono text-xs text-[var(--text-secondary)]">
               Manifest SHA-256 {preview.manifest_sha256}
             </p>
           </div>
         </details>
       )}
       {(!panels.length || !preview.png) && (
-        <p className="break-all font-mono text-xs text-[#A5A8B1]">
+        <p className="break-all font-mono text-xs text-[var(--text-secondary)]">
           Manifest SHA-256 {preview.manifest_sha256}
         </p>
       )}

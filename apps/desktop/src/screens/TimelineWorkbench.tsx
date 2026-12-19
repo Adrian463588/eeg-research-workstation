@@ -29,10 +29,10 @@ type Signal = {
   descriptives: Row[]; preview_range_s?: [number, number]; traces: { channel: string; times_s: number[]; min_uv: (number | null)[]; max_uv: (number | null)[] }[];
 };
 
-const field = 'min-h-11 max-w-full rounded-lg border border-[#434754] bg-[#202229] px-3 text-sm text-[#F5F5F6]';
-const button = 'ws-btn min-h-11 rounded-lg border border-[#434754] bg-[#202229] px-3 text-sm text-[#F5F5F6] hover:bg-[#292d36] active:bg-[#191B21] disabled:cursor-not-allowed disabled:opacity-50';
+const field = 'min-h-11 max-w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-3 text-sm text-[var(--text-primary)]';
+const button = 'ws-btn min-h-11 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-3 text-sm text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:bg-[var(--bg-surface)] disabled:cursor-not-allowed disabled:opacity-50';
 const group = 'flex flex-wrap items-end gap-3';
-const stack = 'grid min-w-0 gap-2 text-sm text-[#A5A8B1]';
+const stack = 'grid min-w-0 gap-2 text-sm text-[var(--text-secondary)]';
 const option = (value: string, label = value) => <option key={value} value={value}>{label}</option>;
 
 function input(label: string, value: string, change: (value: string) => void) {
@@ -42,15 +42,15 @@ function select(label: string, value: string, change: (value: string) => void, c
   return <label className={stack}>{label}<select className={field} value={value} onChange={(event) => change(event.target.value)}>{choices}</select></label>;
 }
 function checkbox(label: string, value: boolean, change: (value: boolean) => void) {
-  return <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-[#F5F5F6]"><input type="checkbox" checked={value} onChange={(event) => change(event.target.checked)} />{label}</label>;
+  return <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-[var(--text-primary)]"><input type="checkbox" checked={value} onChange={(event) => change(event.target.checked)} />{label}</label>;
 }
 function table(label: string, rows: Row[], columns: string[]) {
-  if (!rows.length) return <p className="text-sm text-[#A5A8B1]">No rows available.</p>;
-  return <div tabIndex={0} role="region" aria-label={label} className="max-h-96 max-w-full overflow-auto rounded border border-[#30333C]">
-    <table className="w-full text-left text-sm"><thead className="sticky top-0 bg-[#202229] text-[#A5A8B1]"><tr>
+  if (!rows.length) return <p className="text-sm text-[var(--text-secondary)]">No rows available.</p>;
+  return <div tabIndex={0} role="region" aria-label={label} className="max-h-96 max-w-full overflow-auto rounded border border-[var(--border-default)]">
+    <table className="w-full text-left text-sm"><thead className="sticky top-0 bg-[var(--bg-surface-raised)] text-[var(--text-secondary)]"><tr>
       {columns.map((key) => <th scope="col" className="px-2 py-2" key={key}>{key.replaceAll('_', ' ')}</th>)}</tr></thead>
-      <tbody>{rows.map((row, i) => <tr className="border-t border-[#30333C] hover:bg-[#202229]/50" key={i}>{columns.map((key) =>
-        <td key={key} className="min-w-20 break-words px-2 py-2 text-[#F5F5F6]">{row[key] == null ? '—' : String(row[key])}</td>)}</tr>)}</tbody></table>
+      <tbody>{rows.map((row, i) => <tr className="border-t border-[var(--border-default)] hover:bg-[var(--bg-surface-raised)]/50" key={i}>{columns.map((key) =>
+        <td key={key} className="min-w-20 break-words px-2 py-2 text-[var(--text-primary)]">{row[key] == null ? '—' : String(row[key])}</td>)}</tr>)}</tbody></table>
   </div>;
 }
 
@@ -59,20 +59,20 @@ const Waveform = memo(function Waveform({ signal }: { signal: Signal }) {
   const [start, end] = signal.preview_range_s;
   const x = (value: number) => 90 + 520 * (value - start) / (end - start);
   const hues = ['#7DC8F0', '#B89BFA', '#79CCAA', '#F2C579'];
-  return <figure className="rounded bg-[#101114] p-3">
-    <figcaption className="text-sm text-[#F5F5F6]">Cleaned waveform · {start.toFixed(3)}–{end.toFixed(3)} s · µV</figcaption>
+  return <figure className="rounded bg-[var(--bg-canvas)] p-3">
+    <figcaption className="text-sm text-[var(--text-primary)]">Cleaned waveform · {start.toFixed(3)}–{end.toFixed(3)} s · µV</figcaption>
     <svg role="img" aria-label="Measured cleaned EEG waveform with approved interval and marker overlays" viewBox="0 0 640 260" className="w-full">
       {signal.intervals.filter((r) => r.start_s < end && r.end_s > start).map((r) =>
         <rect key={r.source_row} x={x(Math.max(start, r.start_s))} y="10" width={x(Math.min(end, r.end_s)) - x(Math.max(start, r.start_s))}
           height="232" fill="#43889d" opacity=".2"><title>{r.condition}</title></rect>)}
       {signal.markers.filter((r) => r.onset_s >= start && r.onset_s <= end).map((r) =>
-        <line key={r.marker_id} x1={x(r.onset_s)} x2={x(r.onset_s)} y1="10" y2="242" stroke="#E0AF5A" strokeDasharray="4 3"><title>{r.code}</title></line>)}
+        <line key={r.marker_id} x1={x(r.onset_s)} x2={x(r.onset_s)} y1="10" y2="242" stroke="var(--status-warning)" strokeDasharray="4 3"><title>{r.code}</title></line>)}
       {signal.traces.map((trace, index) => {
         const baseline = 37 + index * 63;
         const peak = Math.max(1, ...[...trace.min_uv, ...trace.max_uv].map((n) => Math.abs(n ?? 0)));
         const y = (value: number) => baseline - value * 25 / peak;
         return <g key={trace.channel}><text x="4" y={baseline} fill={hues[index]} fontSize="11">{trace.channel}</text>
-          <text x="4" y={baseline + 13} fill="#B8BDC8" fontSize="8">±{peak.toFixed(1)} µV</text>
+          <text x="4" y={baseline + 13} fill="var(--text-secondary)" fontSize="8">±{peak.toFixed(1)} µV</text>
           {trace.times_s.map((time, i) => trace.min_uv[i] == null || trace.max_uv[i] == null ? null :
             <line key={i} x1={x(time)} x2={x(time)} y1={y(trace.min_uv[i]!)} y2={y(trace.max_uv[i]!)} stroke={hues[index]} strokeWidth="1.15" />)}</g>;
       })}
@@ -85,18 +85,18 @@ const Heatmap = memo(function Heatmap({ signal }: { signal: Signal }) {
   const size = 440 / signal.channels.length;
   const color = (v: number | null) => v === null ? '#565b64' :
     `hsl(${v < 0 ? 212 : 6} ${45 + Math.abs(v) * 37}% ${87 - Math.abs(v) * 50}%)`;
-  return <figure className="rounded bg-[#101114] p-3">
-    <figcaption className="text-sm text-[#F5F5F6]">{signal.channels.length} × {signal.channels.length} synchronous channel matrix · {signal.n_samples.toLocaleString()} unique samples</figcaption>
+  return <figure className="rounded bg-[var(--bg-canvas)] p-3">
+    <figcaption className="text-sm text-[var(--text-primary)]">{signal.channels.length} × {signal.channels.length} synchronous channel matrix · {signal.n_samples.toLocaleString()} unique samples</figcaption>
     <svg role="img" aria-label="Channel correlation heatmap" viewBox="0 0 550 560" className="w-full max-w-xl">
       {signal.matrix.map((row, i) => row.map((v, j) => <rect key={`${i}-${j}`} width={size} height={size}
         x={95 + j * size} y={90 + i * size} fill={color(v)}>
         <title>{signal.channels[i]} / {signal.channels[j]} · {v?.toFixed(5) ?? 'Undefined'}</title></rect>))}
-      {signal.channels.map((name, i) => <g key={name} fill="#E8E9EC" fontSize={signal.channels.length > 24 ? 9 : 11}>
+      {signal.channels.map((name, i) => <g key={name} fill="var(--text-primary)" fontSize={signal.channels.length > 24 ? 9 : 11}>
         <text x="90" y={93 + (i + .5) * size} textAnchor="end">{name}</text>
         <text transform={`translate(${99 + (i + .5) * size} 85) rotate(-62)`}>{name}</text>
       </g>)}
     </svg>
-    <p className="text-sm text-[#A5A8B1]">Blue −1 · white 0 · red +1 · grey undefined. Descriptive coefficients use samples from the same recording.</p>
+    <p className="text-sm text-[var(--text-secondary)]">Blue −1 · white 0 · red +1 · grey undefined. Descriptive coefficients use samples from the same recording.</p>
   </figure>;
 });
 
@@ -229,12 +229,12 @@ export function TimelineWorkbench({ recordings, command, background, task, disab
   ];
 
   return <div className="grid min-w-0 gap-4">
-    <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#30333C] bg-[#17191E] p-3 text-[11px] sm:grid-cols-5">
+    <div className="grid grid-cols-2 gap-2 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 text-[11px] sm:grid-cols-5">
       {steps.map((s) => (
         <div
           key={s.label}
           className={`rounded-lg border px-2.5 py-1.5 font-medium ${
-            s.done ? 'border-[#45B692]/40 bg-[#182B26] text-[#45B692]' : 'border-[#30333C] bg-[#202229] text-[#A5A8B1]'
+            s.done ? 'border-[var(--status-success)]/40 bg-[var(--status-success-bg)] text-[var(--status-success)]' : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)]'
           }`}
         >
           {s.label}
@@ -252,7 +252,7 @@ export function TimelineWorkbench({ recordings, command, background, task, disab
           {act('Discover project sources', () => void task(() => background<{ projects: Project[] }>('timeline_discover', { sources: pathsList }),
             (value) => { setProjects(value.projects); setWorkbookIndex(''); setInspection(undefined); setPreview(undefined); }), !pathsList.length, 'Enter at least one local source path.')}
         </div>
-        {projects.map((project) => <p className="break-all text-sm text-[#A5A8B1]" key={project.source}>
+        {projects.map((project) => <p className="break-all text-sm text-[var(--text-secondary)]" key={project.source}>
           {project.source} · {project.recording_groups} recording groups · {project.workbooks.length} workbook files · {project.members} source members
         </p>)}
       </div>
@@ -274,7 +274,7 @@ export function TimelineWorkbench({ recordings, command, background, task, disab
           </>}
           {checkbox('Read stored formula values', cached, (value) => { setCached(value); setPreview(undefined); })}
         </div>
-        {inspection && <p className="break-all text-sm text-[#A5A8B1]">SHA-256 {inspection.sha256} · {inspection.sheets.length} sheets · date base {inspection.epoch ?? 'text table'}</p>}
+        {inspection && <p className="break-all text-sm text-[var(--text-secondary)]">SHA-256 {inspection.sha256} · {inspection.sheets.length} sheets · date base {inspection.epoch ?? 'text table'}</p>}
         {inspection && table('Workbook sheets', inspection.sheets, ['name', 'state', 'rows', 'columns', 'merged'])}
         {inspection?.preview && table('Worksheet cells', inspection.preview.slice(0, 12).flatMap((row) =>
           Object.entries(row.cells).filter(([, cell]) => cell.original).map(([column, cell]) => ({ row: row.row, hidden: row.hidden, column,
@@ -282,7 +282,7 @@ export function TimelineWorkbench({ recordings, command, background, task, disab
           ['row', 'column', 'hidden', 'value', 'type', 'format', 'original', 'cached'])}
       </div>
     </PanelCard>}
-    {!recordings.length && <p className="text-sm text-[#A5A8B1]">Open a verified batch research workspace in Overview to link a workbook to an EEG recording.</p>}
+    {!recordings.length && <p className="text-sm text-[var(--text-secondary)]">Open a verified batch research workspace in Overview to link a workbook to an EEG recording.</p>}
     {!!recordings.length && <PanelCard title="Recording identity and observed markers">
       <div className="grid gap-3">
         <div className={group}>
@@ -296,11 +296,11 @@ export function TimelineWorkbench({ recordings, command, background, task, disab
             'timeline_open', { recording_id: recordingId }), (value) => { setApproved(value.review?.payload.intervals ?? []); setSignal(undefined); }),
           !active?.timeline_review)}
         </div>
-        {matches && <><p className="text-sm text-[#A5A8B1]">{matches.length === 1 ? 'One exact key match. Confirm the recording in the selector.' :
+        {matches && <><p className="text-sm text-[var(--text-secondary)]">{matches.length === 1 ? 'One exact key match. Confirm the recording in the selector.' :
           matches.length ? 'Multiple exact matches. Review recording and session identity.' : 'No exact key match. Consult the source roster.'}</p>
           {table('Exact participant matches', matches, ['participant_id', 'session_id', 'recording_id'])}</>}
-        {observed && <><p className="text-sm text-[#F5F5F6]">Recorded source {observed.scope} · {observed.samples} samples at {observed.sfreq} Hz · {observed.marker_count} observed markers</p>
-          <p className="text-sm text-[#A5A8B1]">Header clock {observed.header_clock ?? 'unavailable'} · confirm clock origin and timezone independently.</p>
+        {observed && <><p className="text-sm text-[var(--text-primary)]">Recorded source {observed.scope} · {observed.samples} samples at {observed.sfreq} Hz · {observed.marker_count} observed markers</p>
+          <p className="text-sm text-[var(--text-secondary)]">Header clock {observed.header_clock ?? 'unavailable'} · confirm clock origin and timezone independently.</p>
           {table('Observed markers', observed.markers, ['marker_id', 'sample', 'onset_s', 'code', 'source_type'])}</>}
       </div>
     </PanelCard>}
@@ -321,14 +321,14 @@ export function TimelineWorkbench({ recordings, command, background, task, disab
         </div>
         <label className={stack}>Condition dictionary · original label = approved condition
           <textarea
-            className={`${field} ${labelSyntaxInvalid ? '!border-[#F36C70] !bg-[#351B1E]' : ''}`}
+            className={`${field} ${labelSyntaxInvalid ? '!border-[var(--status-error)] !bg-[var(--status-error-bg)]' : ''}`}
             rows={3}
             aria-invalid={labelSyntaxInvalid}
             value={labels}
             onChange={(event) => change(setLabels)(event.target.value)}
           /></label>
-        {labelSyntaxInvalid && <p className="text-xs text-[#F36C70]">Each non-empty line must follow: original label = approved condition</p>}
-        <p className="text-sm text-[#A5A8B1]">Leave a mapped condition blank to omit that original label explicitly.</p>
+        {labelSyntaxInvalid && <p className="text-xs text-[var(--status-error)]">Each non-empty line must follow: original label = approved condition</p>}
+        <p className="text-sm text-[var(--text-secondary)]">Leave a mapped condition blank to omit that original label explicitly.</p>
         <div className={group}>
           {input('Participant-to-recording evidence', joinEvidence, change(setJoinEvidence))}
           {select('Time basis', basis, change(setBasis), [option('elapsed'), option('clock'), option('samples'), option('markers')])}
@@ -346,22 +346,22 @@ export function TimelineWorkbench({ recordings, command, background, task, disab
           {input('Timezone or UTC offset', zone, change(setZone))}
           {checkbox('Times before origin roll to next day', rollover, (value) => { setRollover(value); setPreview(undefined); })}
         </div>}
-        <details open={basis === 'markers' || undefined}><summary className="cursor-pointer text-sm text-[#F5F5F6]">Verified marker anchors and drift</summary>
+        <details open={basis === 'markers' || undefined}><summary className="cursor-pointer text-sm text-[var(--text-primary)]">Verified marker anchors and drift</summary>
           <label className={`${stack} mt-2`}>One per line · source time | marker ID | evidence
             <textarea
-              className={`${field} ${anchorSyntaxInvalid ? '!border-[#F36C70] !bg-[#351B1E]' : ''}`}
+              className={`${field} ${anchorSyntaxInvalid ? '!border-[var(--status-error)] !bg-[var(--status-error-bg)]' : ''}`}
               rows={3}
               aria-invalid={anchorSyntaxInvalid}
               value={anchors}
               onChange={(event) => change(setAnchors)(event.target.value)}
             /></label>
-          {anchorSyntaxInvalid && <p className="text-xs text-[#F36C70]">Each non-empty anchor line must follow: source time | integer marker ID | evidence</p>}
+          {anchorSyntaxInvalid && <p className="text-xs text-[var(--status-error)]">Each non-empty anchor line must follow: source time | integer marker ID | evidence</p>}
           {checkbox('Fit drift using three or more anchors', drift, (value) => { setDrift(value); setPreview(undefined); })}
         </details>
         <div>{act('Preview alignment', () => review(), !columns.condition || !columns.start || labelSyntaxInvalid || anchorSyntaxInvalid, 'Select condition and start columns first.')}</div>
         {preview && <>
-          <p role="status" className="text-sm text-[#F5F5F6]">{preview.status} · {preview.source_rows} applicable source rows · {preview.error_count} blocking issues · {preview.gap_count ?? '—'} gaps</p>
-          <p className="break-words text-sm text-[#A5A8B1]">Observed labels · {preview.source_labels.join(', ') || 'None'}</p>
+          <p role="status" className="text-sm text-[var(--text-primary)]">{preview.status} · {preview.source_rows} applicable source rows · {preview.error_count} blocking issues · {preview.gap_count ?? '—'} gaps</p>
+          <p className="break-words text-sm text-[var(--text-secondary)]">Observed labels · {preview.source_labels.join(', ') || 'None'}</p>
           {preview.qc && table('Synchronization QC', [preview.qc], ['confidence', 'offset_s', 'drift_ppm', 'anchor_count', 'max_residual_s', 'uncertainty_floor_s'])}
           {!!preview.errors.length && table('Alignment issues', preview.errors, ['row', 'reason'])}
           {table('Timeline proposal', preview.intervals, ['source_row', 'condition', 'start_s', 'end_s', 'start_sample', 'end_sample'])}
@@ -387,11 +387,11 @@ export function TimelineWorkbench({ recordings, command, background, task, disab
           {act('Inspect signal and compute correlation', () => void task(() => background<Signal>('timeline_signal', signalRequest), setSignal), scopeMissing)}
         </div>
         {signal && <>
-          <p role="status" className="text-sm text-[#45B692]">{signal.status} · {signal.n_samples} retained samples · {signal.excluded_samples} excluded · {signal.segment_count} contiguous segments</p>
-          {signal.reason && <p className="text-sm text-[#A5A8B1]">{signal.reason}</p>}
+          <p role="status" className="text-sm text-[var(--status-success)]">{signal.status} · {signal.n_samples} retained samples · {signal.excluded_samples} excluded · {signal.segment_count} contiguous segments</p>
+          {signal.reason && <p className="text-sm text-[var(--text-secondary)]">{signal.reason}</p>}
           <Waveform signal={signal} /><Heatmap signal={signal} />
           {table('Channel descriptives', signal.descriptives, ['channel', 'unit', 'n', 'missing', 'mean', 'sample_sd', 'variance', 'min', 'max', 'median', 'rms'])}
-          <details><summary className="cursor-pointer text-sm text-[#A5A8B1]">Retained segment index</summary>{table('Retained segment index', signal.segments, ['start_sample', 'end_sample', 'start_s', 'end_s', 'n_samples'])}</details>
+          <details><summary className="cursor-pointer text-sm text-[var(--text-secondary)]">Retained segment index</summary>{table('Retained segment index', signal.segments, ['start_sample', 'end_sample', 'start_s', 'end_s', 'n_samples'])}</details>
           <div>{act('Use correlation in statistics export', () => useCorrelation(signalRequest), !signal.n_samples)}</div>
         </>}
         {(scope === 'interval' || scope === 'condition') && <div className={group}>
@@ -401,7 +401,7 @@ export function TimelineWorkbench({ recordings, command, background, task, disab
             { ...signalRequest, destination: destination.trim() }), (value) => setExported(value.path)), scopeMissing || !destination.trim())}
         </div>}
         {exported && <div className="space-y-2">
-          <p role="status" className="break-all text-sm text-[#45B692]">Cleaned segments saved to {exported}</p>
+          <p role="status" className="break-all text-sm text-[var(--status-success)]">Cleaned segments saved to {exported}</p>
           <ExportArtifactPanel title="Exported Cleaned Segments" paths={[{ label: 'Segments Folder', path: exported }]} />
         </div>}
       </div>

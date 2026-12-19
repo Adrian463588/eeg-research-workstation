@@ -129,7 +129,7 @@ export function InfoTooltip({
         onKeyDown={(e) => {
           if (e.key === 'Escape') setOpen(false);
         }}
-        className="ws-btn inline-flex h-6 w-6 items-center justify-center rounded-full text-[#8E939E] hover:bg-[#272A34] hover:text-[#F5F5F6]"
+        className="ws-btn inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
       >
         <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
@@ -137,7 +137,7 @@ export function InfoTooltip({
         <span
           id={tipId}
           role="tooltip"
-          className={`pointer-events-none absolute top-full z-[var(--z-tooltip)] mt-1.5 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-[#434754] bg-[#202229] p-2.5 text-left text-[11px] font-normal leading-relaxed text-[#F5F5F6] shadow-xl ${posClass}`}
+          className={`pointer-events-none absolute top-full z-[var(--z-tooltip)] mt-1.5 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] p-2.5 text-left text-[11px] font-normal leading-relaxed text-[var(--text-primary)] shadow-xl ${posClass}`}
         >
           {content}
         </span>
@@ -147,13 +147,13 @@ export function InfoTooltip({
 }
 
 const OP_STATUS_STYLE: Record<OperationStatus, string> = {
-  IDLE: 'border-[#30333C] bg-[#202229] text-[#A5A8B1]',
-  QUEUED: 'border-[#E0AF5A]/45 bg-[#2E2618] text-[#E0AF5A]',
-  RUNNING: 'border-[#E5484D]/55 bg-[#302024] text-[#F5F5F6]',
-  COMPLETED: 'border-[#45B692]/45 bg-[#182B26] text-[#45B692]',
-  FAILED: 'border-[#F36C70]/55 bg-[#351B1E] text-[#F36C70]',
-  CANCELLED: 'border-[#E0AF5A]/45 bg-[#2E2618] text-[#E0AF5A]',
-  REVIEW_REQUIRED: 'border-[#E0AF5A]/55 bg-[#2E2618] text-[#E0AF5A]',
+  IDLE: 'border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)]',
+  QUEUED: 'border-[var(--status-warning)]/45 bg-[var(--status-warning-bg)] text-[var(--status-warning)]',
+  RUNNING: 'border-[var(--accent-primary)]/55 bg-[var(--accent-subtle)] text-[var(--text-primary)]',
+  COMPLETED: 'border-[var(--status-success)]/45 bg-[var(--status-success-bg)] text-[var(--status-success)]',
+  FAILED: 'border-[var(--status-error)]/55 bg-[var(--status-error-bg)] text-[var(--status-error)]',
+  CANCELLED: 'border-[var(--status-warning)]/45 bg-[var(--status-warning-bg)] text-[var(--status-warning)]',
+  REVIEW_REQUIRED: 'border-[var(--status-warning)]/55 bg-[var(--status-warning-bg)] text-[var(--status-warning)]',
 };
 
 export function OperationStatusBadge({ status }: { status: OperationStatus }) {
@@ -170,7 +170,7 @@ export function SkeletonBlock({ className = '' }: { className?: string }) {
   return (
     <div
       aria-hidden="true"
-      className={`ws-skeleton rounded-lg bg-[#202229] ${className}`}
+      className={`ws-skeleton rounded-lg bg-[var(--bg-surface-raised)] ${className}`}
     />
   );
 }
@@ -178,7 +178,7 @@ export function SkeletonBlock({ className = '' }: { className?: string }) {
 export function OverviewSkeleton() {
   return (
     <div role="status" aria-busy="true" aria-label="Loading workspace overview" className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#30333C] pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-default)] pb-4">
         <div className="space-y-2">
           <SkeletonBlock className="h-7 w-72" />
           <SkeletonBlock className="h-4 w-96 max-w-full" />
@@ -209,7 +209,7 @@ export function OverviewSkeleton() {
 export function TableSkeleton({ rows = 5 }: { rows?: number }) {
   return (
     <div role="status" aria-busy="true" aria-label="Loading table rows" className="space-y-2">
-      <SkeletonBlock className="h-9 w-full bg-[#272A34]" />
+      <SkeletonBlock className="h-9 w-full bg-[var(--bg-hover)]" />
       {Array.from({ length: rows }, (_, i) => (
         <SkeletonBlock key={i} className="h-9 w-full" />
       ))}
@@ -223,7 +223,7 @@ export function ChartSkeleton({ heightClass = 'h-64' }: { heightClass?: string }
       role="status"
       aria-busy="true"
       aria-label="Loading chart"
-      className={`flex items-center justify-center rounded-xl border border-[#30333C] bg-[#0B0C0F] p-4 ${heightClass}`}
+      className={`flex items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-4 ${heightClass}`}
     >
       <div className="w-full space-y-3">
         <SkeletonBlock className="h-4 w-48" />
@@ -335,9 +335,9 @@ export function VirtualizedDataTable<T extends Record<string, unknown>>({
 
   if (rows.length === 0) {
     return (
-      <div className="rounded-lg border border-dashed border-[#30333C] bg-[#111216] p-5 text-center text-[12px]">
-        <p className="font-semibold text-[#F5F5F6]">{emptyTitle}</p>
-        {emptyDetail && <p className="mt-1 text-[#A5A8B1]">{emptyDetail}</p>}
+      <div className="rounded-lg border border-dashed border-[var(--border-default)] bg-[var(--bg-canvas)] p-5 text-center text-[12px]">
+        <p className="font-semibold text-[var(--text-primary)]">{emptyTitle}</p>
+        {emptyDetail && <p className="mt-1 text-[var(--text-secondary)]">{emptyDetail}</p>}
         {emptyActionLabel && onEmptyAction && (
           <ActionButton variant="secondary" size="sm" onClick={onEmptyAction} className="mt-3">
             {emptyActionLabel}
@@ -352,7 +352,7 @@ export function VirtualizedDataTable<T extends Record<string, unknown>>({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="relative min-w-52 flex-1 sm:max-w-xs">
           <Search
-            className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#8E939E]"
+            className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]"
             aria-hidden="true"
           />
           <input
@@ -363,18 +363,18 @@ export function VirtualizedDataTable<T extends Record<string, unknown>>({
               setScrollTop(0);
             }}
             placeholder={searchPlaceholder}
-            className="h-9 w-full rounded-lg border border-[#30333C] bg-[#202229] pr-3 pl-8 text-[12px] text-[#F5F5F6] placeholder:text-[#8E939E]"
+            className="h-9 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] pr-3 pl-8 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
           />
         </div>
-        <span className="tnum text-[11px] text-[#8E939E]">
+        <span className="tnum text-[11px] text-[var(--text-muted)]">
           Showing {sorted.length} of {rows.length} rows
           {shouldVirtualize ? ' (virtualized)' : ''}
         </span>
       </div>
 
       {sorted.length === 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#30333C] bg-[#111216] p-4 text-[12px]">
-          <span className="text-[#A5A8B1]">No rows match "{query.trim()}".</span>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-4 text-[12px]">
+          <span className="text-[var(--text-secondary)]">No rows match "{query.trim()}".</span>
           <ActionButton variant="secondary" size="sm" onClick={() => setQuery('')}>
             Clear Filter
           </ActionButton>
@@ -388,10 +388,10 @@ export function VirtualizedDataTable<T extends Record<string, unknown>>({
             if (shouldVirtualize) setScrollTop(e.currentTarget.scrollTop);
           }}
           style={{ maxHeight: `${viewportHeight}px` }}
-          className="max-w-full overflow-auto rounded-lg border border-[#30333C]"
+          className="max-w-full overflow-auto rounded-lg border border-[var(--border-default)]"
         >
           <table className="w-full border-collapse text-left text-[12px]">
-            <thead className="sticky top-0 z-10 border-b border-[#30333C] bg-[#202229] text-[#A5A8B1]">
+            <thead className="sticky top-0 z-10 border-b border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)]">
               <tr>
                 {columns.map((col) => {
                   const isSorted = sortCol === col.key;
@@ -413,17 +413,17 @@ export function VirtualizedDataTable<T extends Record<string, unknown>>({
                         <button
                           type="button"
                           onClick={() => toggleSort(col.key)}
-                          className="ws-btn inline-flex items-center gap-1 rounded px-1 py-0.5 text-left hover:text-[#F5F5F6]"
+                          className="ws-btn inline-flex items-center gap-1 rounded px-1 py-0.5 text-left hover:text-[var(--text-primary)]"
                         >
                           <span>{col.label}</span>
                           {isSorted ? (
                             sortDir === 'asc' ? (
-                              <ArrowUp className="h-3 w-3 text-[#E5484D]" aria-hidden="true" />
+                              <ArrowUp className="h-3 w-3 text-[var(--accent-primary)]" aria-hidden="true" />
                             ) : (
-                              <ArrowDown className="h-3 w-3 text-[#E5484D]" aria-hidden="true" />
+                              <ArrowDown className="h-3 w-3 text-[var(--accent-primary)]" aria-hidden="true" />
                             )
                           ) : (
-                            <ArrowUpDown className="h-3 w-3 text-[#8E939E]" aria-hidden="true" />
+                            <ArrowUpDown className="h-3 w-3 text-[var(--text-muted)]" aria-hidden="true" />
                           )}
                         </button>
                       ) : (
@@ -434,7 +434,7 @@ export function VirtualizedDataTable<T extends Record<string, unknown>>({
                 })}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#30333C]">
+            <tbody className="divide-y divide-[var(--border-default)]">
               {topPad > 0 && (
                 <tr aria-hidden="true">
                   <td colSpan={columns.length} style={{ height: `${topPad}px`, padding: 0 }} />
@@ -449,7 +449,7 @@ export function VirtualizedDataTable<T extends Record<string, unknown>>({
                     key={key}
                     onClick={onSelectRow ? () => onSelectRow(row) : undefined}
                     className={`${onSelectRow ? 'cursor-pointer' : ''} ${
-                      selected ? 'bg-[#302024]' : 'hover:bg-[#202229]/70'
+                      selected ? 'bg-[var(--accent-subtle)]' : 'hover:bg-[var(--bg-surface-raised)]/70'
                     }`}
                   >
                     {columns.map((col, colIdx) => (
@@ -465,7 +465,7 @@ export function VirtualizedDataTable<T extends Record<string, unknown>>({
                               onSelectRow(row);
                             }}
                             aria-pressed={selected}
-                            className="ws-btn text-left font-medium text-[#F5F5F6] underline-offset-2 hover:text-[#F25F63] hover:underline"
+                            className="ws-btn text-left font-medium text-[var(--text-primary)] underline-offset-2 hover:text-[var(--focus-ring)] hover:underline"
                           >
                             {col.render(row)}
                           </button>
@@ -534,32 +534,32 @@ export function ExportArtifactPanel({
   }
 
   return (
-    <div className="rounded-xl border border-[#45B692]/35 bg-[#111216] p-3.5 text-[12px]">
+    <div className="rounded-xl border border-[var(--status-success)]/35 bg-[var(--bg-canvas)] p-3.5 text-[12px]">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-semibold text-[#F5F5F6]">{title}</p>
+        <p className="font-semibold text-[var(--text-primary)]">{title}</p>
         {desktop && (
           <ActionButton
             variant="secondary"
             size="sm"
             loading={opening}
             loadingLabel="Opening..."
-            icon={<FolderOpen className="h-3.5 w-3.5 text-[#45B692]" aria-hidden="true" />}
+            icon={<FolderOpen className="h-3.5 w-3.5 text-[var(--status-success)]" aria-hidden="true" />}
             onClick={() => { void handleOpenFolder(paths[0].path); }}
           >
             Open Folder
           </ActionButton>
         )}
       </div>
-      {note && <p className="mt-1 text-[11px] text-[#A5A8B1]">{note}</p>}
+      {note && <p className="mt-1 text-[11px] text-[var(--text-secondary)]">{note}</p>}
       <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
         {paths.map((item, idx) => (
           <div
             key={`${item.label}-${item.path}`}
-            className="flex items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#17191E] px-3 py-2"
+            className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2"
           >
             <div className="min-w-0">
-              <span className="block text-[11px] text-[#8E939E]">{item.label}</span>
-              <span className="font-mono-tech block truncate text-[11px] text-[#45B692]" title={item.path}>
+              <span className="block text-[11px] text-[var(--text-muted)]">{item.label}</span>
+              <span className="font-mono-tech block truncate text-[11px] text-[var(--status-success)]" title={item.path}>
                 {item.path}
               </span>
             </div>
@@ -567,10 +567,10 @@ export function ExportArtifactPanel({
               type="button"
               aria-label={`Copy ${item.label} path`}
               onClick={() => { void handleCopy(item.path, idx); }}
-              className="ws-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:bg-[#272A34] hover:text-[#F5F5F6]"
+              className="ws-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             >
               {copiedIdx === idx ? (
-                <Check className="h-3.5 w-3.5 text-[#45B692]" aria-hidden="true" />
+                <Check className="h-3.5 w-3.5 text-[var(--status-success)]" aria-hidden="true" />
               ) : (
                 <Copy className="h-3.5 w-3.5" aria-hidden="true" />
               )}

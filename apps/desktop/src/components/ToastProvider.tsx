@@ -34,19 +34,19 @@ export function useToast(): ToastContextValue {
 
 const TONE_STYLES: Record<ToastTone, { box: string; icon: ReactNode }> = {
   success: {
-    box: 'border-[#45B692]/55 bg-[#182B26] text-[#F5F5F6]',
-    icon: <CheckCircle2 className="h-4 w-4 shrink-0 text-[#45B692]" aria-hidden="true" />,
+    box: 'border-[var(--status-success)]/55 bg-[var(--status-success-bg)] text-[var(--text-primary)]',
+    icon: <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--status-success)]" aria-hidden="true" />,
   },
   warning: {
-    box: 'border-[#E0AF5A]/55 bg-[#2E2618] text-[#F5F5F6]',
-    icon: <AlertTriangle className="h-4 w-4 shrink-0 text-[#E0AF5A]" aria-hidden="true" />,
+    box: 'border-[var(--status-warning)]/55 bg-[var(--status-warning-bg)] text-[var(--text-primary)]',
+    icon: <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--status-warning)]" aria-hidden="true" />,
   },
   error: {
-    box: 'border-[#F36C70]/60 bg-[#351B1E] text-[#F5F5F6]',
-    icon: <XCircle className="h-4 w-4 shrink-0 text-[#F36C70]" aria-hidden="true" />,
+    box: 'border-[var(--status-error)]/60 bg-[var(--status-error-bg)] text-[var(--text-primary)]',
+    icon: <XCircle className="h-4 w-4 shrink-0 text-[var(--status-error)]" aria-hidden="true" />,
   },
   info: {
-    box: 'border-[#434754] bg-[#202229] text-[#F5F5F6]',
+    box: 'border-[var(--border-strong)] bg-[var(--bg-surface-raised)] text-[var(--text-primary)]',
     icon: <Info className="h-4 w-4 shrink-0 text-[#7DC8F0]" aria-hidden="true" />,
   },
 };
@@ -105,9 +105,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <div className="flex min-w-0 items-start gap-2.5">
                 <div className="mt-0.5">{style.icon}</div>
                 <div className="min-w-0">
-                  <p className="text-[12px] font-semibold text-[#F5F5F6]">{toast.title}</p>
+                  <p className="text-[12px] font-semibold text-[var(--text-primary)]">{toast.title}</p>
                   {toast.detail && (
-                    <p className="mt-0.5 break-words text-[11px] text-[#A5A8B1]">{toast.detail}</p>
+                    <p className="mt-0.5 break-words text-[11px] text-[var(--text-secondary)]">{toast.detail}</p>
                   )}
                   {toast.actionLabel && toast.onAction && (
                     <button
@@ -116,7 +116,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                         toast.onAction?.();
                         dismissToast(toast.id);
                       }}
-                      className="ws-btn mt-1.5 min-h-8 rounded-md border border-[#434754] bg-[#17191E] px-2.5 text-[11px] font-medium text-[#F5F5F6] hover:bg-[#272A34]"
+                      className="ws-btn mt-1.5 min-h-8 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                     >
                       {toast.actionLabel}
                     </button>
@@ -127,7 +127,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 type="button"
                 aria-label={`Dismiss notification ${toast.title}`}
                 onClick={() => dismissToast(toast.id)}
-                className="ws-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#A5A8B1] hover:bg-[#272A34] hover:text-[#F5F5F6]"
+                className="ws-btn flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>

@@ -216,13 +216,13 @@ export function SignalExplorerScreen(props: {
         />
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#30333C] bg-[#17191E] p-3 text-[12px]">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 text-[12px]">
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             disabled={offsetS <= 0}
             onClick={() => updateView({ offsetS: 0 })}
-            className="ws-btn min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6] hover:border-[#434754] hover:bg-[#272A34] disabled:cursor-not-allowed disabled:opacity-50"
+            className="ws-btn min-h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             |&lt; Start
           </button>
@@ -230,7 +230,7 @@ export function SignalExplorerScreen(props: {
             type="button"
             disabled={offsetS <= 0}
             onClick={() => updateView({ offsetS: Math.max(0, offsetS - 2) })}
-            className="ws-btn min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6] hover:border-[#434754] hover:bg-[#272A34] disabled:cursor-not-allowed disabled:opacity-50"
+            className="ws-btn min-h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             &lt; 2s
           </button>
@@ -238,7 +238,7 @@ export function SignalExplorerScreen(props: {
             type="button"
             disabled={offsetS >= maxOffset}
             onClick={() => updateView({ offsetS: Math.min(maxOffset, offsetS + 2) })}
-            className="ws-btn min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6] hover:border-[#434754] hover:bg-[#272A34] disabled:cursor-not-allowed disabled:opacity-50"
+            className="ws-btn min-h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             2s &gt;
           </button>
@@ -246,7 +246,7 @@ export function SignalExplorerScreen(props: {
             type="button"
             disabled={offsetS >= maxOffset}
             onClick={() => updateView({ offsetS: maxOffset })}
-            className="ws-btn min-h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6] hover:border-[#434754] hover:bg-[#272A34] disabled:cursor-not-allowed disabled:opacity-50"
+            className="ws-btn min-h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             End &gt;|
           </button>
@@ -257,25 +257,25 @@ export function SignalExplorerScreen(props: {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-[#A5A8B1]">
+          <label className="flex items-center gap-2 text-[var(--text-secondary)]">
             <span>Window</span>
             <select
               aria-label="Window duration"
               value={windowDurationS}
               onChange={(e) => updateView({ windowDurationS: Number(e.target.value) })}
-              className="h-9 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 text-[#F5F5F6]"
+              className="h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2.5 text-[var(--text-primary)]"
             >
               <option value={5}>5 s</option>
               <option value={10}>10 s</option>
               <option value={20}>20 s</option>
             </select>
           </label>
-          <label className="flex items-center gap-2 text-[#A5A8B1]">
+          <label className="flex items-center gap-2 text-[var(--text-secondary)]">
             <span>Gain (µV/div)</span>
             <select
               value={gainUv}
               onChange={(e) => updateView({ gainUv: Number(e.target.value) })}
-              className="h-9 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 text-[#F5F5F6]"
+              className="h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2.5 text-[var(--text-primary)]"
             >
               <option value={25}>25 µV</option>
               <option value={50}>50 µV</option>
@@ -283,12 +283,12 @@ export function SignalExplorerScreen(props: {
               <option value={200}>200 µV</option>
             </select>
           </label>
-          <label className="flex items-center gap-2 text-[#A5A8B1]">
+          <label className="flex items-center gap-2 text-[var(--text-secondary)]">
             <span>Montage</span>
             <select
               value={montage}
               onChange={(e) => updateView({ montage: e.target.value })}
-              className="h-9 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 text-[#F5F5F6]"
+              className="h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2.5 text-[var(--text-primary)]"
             >
               <option>As recorded</option>
               <option>Average Reference</option>
@@ -305,7 +305,7 @@ export function SignalExplorerScreen(props: {
           ) : (
             <div className="relative">
               {loadingWindow && (
-                <span className="absolute top-3 right-3 z-10 rounded-full border border-[#434754] bg-[#202229]/95 px-2.5 py-0.5 text-[11px] text-[#A5A8B1]">
+                <span className="absolute top-3 right-3 z-10 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface-raised)]/95 px-2.5 py-0.5 text-[11px] text-[var(--text-secondary)]">
                   Updating window…
                 </span>
               )}
@@ -322,8 +322,8 @@ export function SignalExplorerScreen(props: {
               />
             </div>
           )}
-          <div className="rounded-xl border border-[#30333C] bg-[#17191E] p-3">
-            <label htmlFor="timeline-scrubber" className="mb-1 flex justify-between text-[11px] text-[#A5A8B1]">
+          <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3">
+            <label htmlFor="timeline-scrubber" className="mb-1 flex justify-between text-[11px] text-[var(--text-secondary)]">
               <span>Timeline Scrubber (0s – {props.session.durationS.toFixed(1)}s)</span>
               <span className="tnum">Cursor: {offsetS.toFixed(1)} s{loadingWindow ? ' · Loading…' : ''}</span>
             </label>
@@ -335,7 +335,7 @@ export function SignalExplorerScreen(props: {
               step="any"
               value={Math.min(offsetS, maxOffset)}
               onChange={(e) => updateView({ offsetS: Number(e.target.value) })}
-              className="h-11 w-full accent-[#E5484D]"
+              className="h-11 w-full accent-[var(--accent-primary)]"
             />
           </div>
         </div>
@@ -600,8 +600,8 @@ export function PreprocessingScreen(props: {
   return (
     <div className="space-y-4">
       <SessionHeader
-        title="Automated Cleaning & Time-Series Pipeline"
-        subtitle="Asynchronous MNE-Python preprocessing converting continuous EEG into clean [epochs, channels, samples] tensors."
+        title="Preprocessing"
+        subtitle="Clean recordings, reject noisy segments, and compare before vs. after traces."
         statusBadge={{
           label: running ? 'Cleaning in Progress' : out ? 'Saved Preprocessing Result' : preset,
           tone: !running && out ? 'success' : 'neutral',
@@ -619,13 +619,13 @@ export function PreprocessingScreen(props: {
             label: 'Inspect EDA Features',
             onClick: () => props.onNavigate('features'),
             disabled: !props.session.epochsFifPath || running,
-            disabledReason: !props.session.epochsFifPath ? 'Run Auto-Cleaning first to produce epochs.' : undefined,
+            disabledReason: !props.session.epochsFifPath ? 'Run Clean EEG first to produce epochs.' : undefined,
           },
           ...(['edf', 'bdf'].includes(props.session.format) ? [{
             label: 'Open Brain Mapping',
             onClick: () => props.onNavigate('qeeg'),
             disabled: !props.session.processingRunId || running,
-            disabledReason: !props.session.processingRunId ? 'Run Auto-Cleaning first to produce clean EEG.' : undefined,
+            disabledReason: !props.session.processingRunId ? 'Run Clean EEG first to produce clean EEG.' : undefined,
           }] : []),
           ...(props.onInterpretResults
             ? [
@@ -644,7 +644,7 @@ export function PreprocessingScreen(props: {
                       nonce: Date.now(),
                     }),
                   disabled: !props.session.processingRunId || running,
-                  disabledReason: !props.session.processingRunId ? 'Run Auto-Cleaning first before interpreting cleaned EEG.' : undefined,
+                  disabledReason: !props.session.processingRunId ? 'Run Clean EEG first before interpreting cleaned EEG.' : undefined,
                 },
               ]
             : []),
@@ -662,7 +662,7 @@ export function PreprocessingScreen(props: {
           tone="error"
           title="Preprocessing Error"
           detail={prepError}
-          actionLabel={!running ? 'Retry Auto-Cleaning' : undefined}
+          actionLabel={!running ? 'Retry Clean EEG' : undefined}
           onAction={!running ? () => { void handleRunPreprocessing(); } : undefined}
         />
       )}
@@ -709,7 +709,7 @@ export function PreprocessingScreen(props: {
         <QCNotice
           tone="warning"
           title="Pipeline job canceled"
-          detail="The worker confirmed cancellation. You can run Auto-Cleaning again."
+          detail="The worker confirmed cancellation. You can run Clean EEG again."
           actionLabel={!running ? 'Retry Cleaning' : undefined}
           onAction={!running ? () => { void handleRunPreprocessing(); } : undefined}
         />
@@ -728,8 +728,8 @@ export function PreprocessingScreen(props: {
             }}
             className={`ws-btn min-h-9 rounded-lg border px-3 font-medium ${
               preset === p
-                ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
-                : 'border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:border-[#434754] hover:text-[#F5F5F6]'
+                ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)] text-[var(--text-primary)]'
+                : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
             } disabled:cursor-not-allowed disabled:opacity-50`}
           >
             {p}
@@ -737,8 +737,8 @@ export function PreprocessingScreen(props: {
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#30333C] bg-[#17191E] p-2.5 text-[12px]">
-        <span className="font-medium text-[#F5F5F6]">Filter Bandwidth:</span>
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-2.5 text-[12px]">
+        <span className="font-medium text-[var(--text-primary)]">Filter Bandwidth:</span>
         {[
           { id: 'standard_40', label: 'Standard (1.0–40.0 Hz)' },
           { id: 'gamma_45', label: 'Gamma-Compatible (1.0–45.0 Hz)' },
@@ -752,8 +752,8 @@ export function PreprocessingScreen(props: {
             onClick={() => setFilterPreset(f.id as 'standard_40' | 'gamma_45' | 'broadband_50')}
             className={`ws-btn min-h-8 rounded-md border px-2.5 font-medium ${
               filterPreset === f.id
-                ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
-                : 'border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:border-[#434754] hover:text-[#F5F5F6]'
+                ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)] text-[var(--text-primary)]'
+                : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
             } disabled:cursor-not-allowed disabled:opacity-50`}
           >
             {f.label}
@@ -840,7 +840,7 @@ export function PreprocessingScreen(props: {
                 loadingLabel="Saving…"
                 onClick={() => { void handleSaveClean(); }}
                 disabled={!canSaveClean || running || savingClean}
-                disabledReason="Complete Auto-Cleaning with Auto QC enabled first."
+                disabledReason="Complete Clean EEG with Auto QC enabled first."
               >
                 Save Clean EEG Package
               </ActionButton>
@@ -848,42 +848,42 @@ export function PreprocessingScreen(props: {
           >
             {out ? (
               <div className="grid grid-cols-1 gap-3 text-[12px] sm:grid-cols-3">
-                <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
-                  <span className="text-[#8E939E]">QC Retention</span>
-                  <p className="tnum mt-1 text-[16px] font-semibold text-[#45B692]">
+                <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3">
+                  <span className="text-[var(--text-muted)]">QC Retention</span>
+                  <p className="tnum mt-1 text-[16px] font-semibold text-[var(--status-success)]">
                     {out.n_retained_epochs} / {out.n_total_epochs} ({out.retention_pct}%)
                   </p>
                 </div>
-                <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
-                  <span className="text-[#8E939E]">Epoch Tensor Shape</span>
-                  <p className="font-mono-tech mt-1 text-[14px] font-semibold text-[#F5F5F6]">
+                <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3">
+                  <span className="text-[var(--text-muted)]">Epoch Tensor Shape</span>
+                  <p className="font-mono-tech mt-1 text-[14px] font-semibold text-[var(--text-primary)]">
                     [{out.epochs_shape.join(', ')}]
                   </p>
                 </div>
-                <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
-                  <span className="text-[#8E939E]">Notch-only Power Change</span>
-                  <p className="tnum mt-1 text-[16px] font-semibold text-[#F5F5F6]">
+                <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3">
+                  <span className="text-[var(--text-muted)]">Notch-only Power Change</span>
+                  <p className="tnum mt-1 text-[16px] font-semibold text-[var(--text-primary)]">
                     {out.notch_attenuation_db === null ? 'Unavailable' : `${out.notch_attenuation_db.toFixed(1)} dB`}
                   </p>
                 </div>
               </div>
             ) : (
-              <p className="text-[12px] text-[#8E939E]">
+              <p className="text-[12px] text-[var(--text-muted)]">
                 {props.session.epochsFifPath
                   ? 'Saved epochs are available. Click Clean EEG to refresh the preview and measured settings.'
                   : 'Click Clean EEG to create the epoch tensor.'}
               </p>
             )}
             {prep && (
-              <p className="mt-3 text-[12px] text-[#A5A8B1]">
+              <p className="mt-3 text-[12px] text-[var(--text-secondary)]">
                 Nominal passband {prep.effective_passband_hz.join('–')} Hz · {prep.reference_applied === 'average' ? 'Average reference' : 'Recorded reference'}
                 {prep.interp_reason && ` · ${prep.interp_reason}`}
               </p>
             )}
-            <p className="mt-3 text-[12px] text-[#A5A8B1]">
+            <p className="mt-3 text-[12px] text-[var(--text-secondary)]">
               {canSaveClean
                 ? 'The export omits flagged and non-EEG channels. Residual artifacts can remain.'
-                : 'Run Auto-Cleaning with Auto QC enabled to save the package.'}
+                : 'Run Clean EEG with Auto QC enabled to save the package.'}
             </p>
           </PanelCard>
         </div>

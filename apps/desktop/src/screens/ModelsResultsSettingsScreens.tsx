@@ -294,7 +294,7 @@ export function ModelsWorkbenchScreen(props: {
         />
       )}
       {props.datasetSnapshot && (
-        <p className="text-[12px] text-[#A5A8B1]">
+        <p className="text-[12px] text-[var(--text-secondary)]">
           Research snapshot · {props.datasetSnapshot.n_subjects} participants ·{' '}
           {props.datasetSnapshot.n_folds} folds · Subject leakage: {props.datasetSnapshot.audit.shared_subjects_count} shared
         </p>
@@ -347,8 +347,8 @@ export function ModelsWorkbenchScreen(props: {
               onClick={() => setTrackFilter(t.id)}
               className={`ws-btn min-h-9 rounded-lg border px-3 font-medium ${
                 trackFilter === t.id
-                  ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
-                  : 'border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:border-[#434754] hover:text-[#F5F5F6]'
+                  ? 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                  : 'border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
               }`}
             >
               {t.label}
@@ -361,7 +361,7 @@ export function ModelsWorkbenchScreen(props: {
           value={compute}
           disabled={training}
           onChange={(e) => setCompute(e.target.value as typeof compute)}
-          className="h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] text-[#F5F5F6]"
+          className="h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 text-[12px] text-[var(--text-primary)]"
         >
           <option>CPU Baseline (Offline)</option>
           <option>Optional CUDA</option>
@@ -433,56 +433,55 @@ export function ModelsWorkbenchScreen(props: {
             {lossPath ? (
               <svg
                 viewBox="0 0 560 150"
-                className="h-auto w-full rounded-lg bg-[#0B0C0F]"
+                className="h-auto w-full rounded-lg bg-[var(--bg-canvas)]"
                 role="img"
                 aria-label="Validation Macro F1 curve"
               >
-                <line x1="32" y1="130" x2="540" y2="130" stroke="#30333C" />
-                <line x1="32" y1="16" x2="32" y2="130" stroke="#30333C" />
-                <path d={lossPath} fill="none" stroke="#45B692" strokeWidth="2.4" />
-                <text x="42" y="24" fill="#45B692" fontSize="10">
+                <line x1="32" y1="130" x2="540" y2="130" stroke="var(--border-default)" />
+                <line x1="32" y1="16" x2="32" y2="130" stroke="var(--border-default)" />
+                <path d={lossPath} fill="none" stroke="var(--status-success)" strokeWidth="2.4" />
+                <text x="42" y="24" fill="var(--status-success)" fontSize="10">
                   Fold Val Macro F1 (n={historyPts.length})
                 </text>
               </svg>
             ) : visibleExperiments.length > 0 ? (
-              <div className="flex min-h-24 items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-4 text-[12px] text-[var(--text-secondary)]">
-                Saved summary metrics available below (train a new run to record per-fold curve points).
-              </div>
+              <p className="text-[12px] text-[var(--text-secondary)]">
+                Summary metrics are saved below. Train a new run to record per-fold validation points.
+              </p>
             ) : (
-              <div className="flex min-h-24 items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-4 text-[12px] text-[var(--text-secondary)]">
+              <p className="text-[12px] text-[var(--text-secondary)]">
                 No trained model yet. Prepare a dataset and click Train.
-              </div>
+              </p>
             )}
           </PanelCard>
 
           <PanelCard title="Experiment Leaderboard" subtitle="Populated strictly from trained models in this workspace">
             {visibleExperiments.length === 0 ? (
-              <p className="text-[12px] text-[#8E939E]">No trained models saved yet.</p>
+              <p className="text-[12px] text-[var(--text-muted)]">No trained models saved yet.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full border-collapse text-left text-[12px]">
                   <thead>
-                    <tr className="border-b border-[#30333C] bg-[#202229] text-[#A5A8B1]">
+                    <tr className="border-b border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)]">
                       <th className="px-3 py-2">Model</th>
                       <th className="px-3 py-2">Track</th>
-                      <th className="px-3 py-2">Macro F1 / MAE</th>
-                      <th className="px-3 py-2">Bal Acc / R²</th>
-                      <th className="px-3 py-2">ECE / RMSE</th>
-                      <th className="px-3 py-2">ONNX Diff</th>
+                      <th className="px-3 py-2">{visibleExperiments.every((e) => parseMetrics(e.loso_metrics_json).task_type === 'regression') ? 'MAE' : 'Macro F1'}</th>
+                      <th className="px-3 py-2">{visibleExperiments.every((e) => parseMetrics(e.loso_metrics_json).task_type === 'regression') ? 'R²' : 'Balanced Acc'}</th>
+                      <th className="px-3 py-2">{visibleExperiments.every((e) => parseMetrics(e.loso_metrics_json).task_type === 'regression') ? 'RMSE' : 'Calibration (ECE)'}</th>
                       <th className="px-3 py-2">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#30333C]">
+                  <tbody className="divide-y divide-[var(--border-default)]">
                     {visibleExperiments.map((exp) => {
                       const m = parseMetrics(exp.loso_metrics_json);
                       const isRowReg = m.task_type === 'regression';
                       return (
-                        <tr key={exp.id} className="hover:bg-[#202229]/60">
-                          <td className="px-3 py-2 font-semibold text-[#F5F5F6]">{exp.model_name}</td>
-                          <td className="px-3 py-2 text-[#A5A8B1]">
+                        <tr key={exp.id} className="hover:bg-[var(--bg-surface-raised)]/60">
+                          <td className="px-3 py-2 font-semibold text-[var(--text-primary)]">{exp.model_name}</td>
+                          <td className="px-3 py-2 text-[var(--text-secondary)]">
                             {exp.track === 'deep_learning' ? 'Track B (DL)' : 'Track A (ML)'}
                           </td>
-                          <td className="tnum px-3 py-2 font-semibold text-[#45B692]">
+                          <td className="tnum px-3 py-2 font-semibold text-[var(--status-success)]">
                             {isRowReg
                               ? m.mae !== undefined
                                 ? `MAE ${m.mae.toFixed(3)}`
@@ -491,7 +490,7 @@ export function ModelsWorkbenchScreen(props: {
                                 ? m.macro_f1.toFixed(3)
                                 : '--'}
                           </td>
-                          <td className="tnum px-3 py-2 text-[#F5F5F6]">
+                          <td className="tnum px-3 py-2 text-[var(--text-primary)]">
                             {isRowReg
                               ? m.r2 !== undefined
                                 ? `R² ${m.r2.toFixed(3)}`
@@ -500,7 +499,7 @@ export function ModelsWorkbenchScreen(props: {
                                 ? `${(m.balanced_accuracy * 100).toFixed(1)}%`
                                 : '--'}
                           </td>
-                          <td className="tnum px-3 py-2 text-[#A5A8B1]">
+                          <td className="tnum px-3 py-2 text-[var(--text-secondary)]">
                             {isRowReg
                               ? m.rmse !== undefined
                                 ? `RMSE ${m.rmse.toFixed(3)}`
@@ -509,11 +508,6 @@ export function ModelsWorkbenchScreen(props: {
                                 ? m.ece.toFixed(3)
                                 : '--'}
                           </td>
-                          <td className="tnum font-mono-tech px-3 py-2 text-[#8E939E]">
-                            {typeof exp.parity_max_diff === 'number' && Number.isFinite(exp.parity_max_diff)
-                              ? exp.parity_max_diff.toExponential(1)
-                              : '--'}
-                          </td>
                           <td className="px-3 py-2">
                             <button
                               type="button"
@@ -521,9 +515,9 @@ export function ModelsWorkbenchScreen(props: {
                                 if (props.onInspectModel) props.onInspectModel(exp.id);
                                 else props.onNavigate('results');
                               }}
-                              className="ws-btn min-h-8 rounded border border-[#434754] bg-[#202229] px-2.5 text-[11px] font-medium text-[#F5F5F6] hover:border-[#E5484D] hover:bg-[#272A34]"
+                              className="ws-btn min-h-8 rounded border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--bg-hover)]"
                             >
-                              Inspect in Results →
+                              View results →
                             </button>
                           </td>
                         </tr>
@@ -722,7 +716,7 @@ export function ResultsOnnxScreen(props: {
             <div className="flex flex-wrap items-center justify-between gap-3 text-[12px]">
               {props.models.length > 1 ? (
                 <div className="flex items-center gap-3">
-                  <span className="text-[#8E939E]">Evaluated Model:</span>
+                  <span className="text-[var(--text-muted)]">Evaluated Model:</span>
                   <select
                     aria-label="Evaluated Model"
                     value={selectedModel.id}
@@ -734,7 +728,7 @@ export function ResultsOnnxScreen(props: {
                       setReportNotice('');
                       setReportPaths([]);
                     }}
-                    className="h-9 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                    className="h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 text-[var(--text-primary)]"
                   >
                     {props.models.map((m) => (
                       <option key={m.id} value={m.id}>
@@ -748,13 +742,15 @@ export function ResultsOnnxScreen(props: {
               )}
 
               {partMetrics && (
-                <div className="inline-flex rounded-lg border border-[#30333C] bg-[#17191E] p-1" role="group" aria-label="Evaluation granularity">
+                <div className="inline-flex rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-1" role="group" aria-label="Evaluation granularity">
                   <button
                     type="button"
                     aria-pressed={metricScope === 'epoch'}
                     onClick={() => setMetricScope('epoch')}
                     className={`ws-btn min-h-8 rounded-md px-3 text-[11px] font-medium ${
-                      metricScope === 'epoch' ? 'bg-[#C63338] text-white' : 'text-[#A5A8B1] hover:text-[#F5F5F6]'
+                      metricScope === 'epoch'
+                        ? 'border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] text-[var(--text-primary)]'
+                        : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     Epoch-level
@@ -764,7 +760,9 @@ export function ResultsOnnxScreen(props: {
                     aria-pressed={metricScope === 'participant'}
                     onClick={() => setMetricScope('participant')}
                     className={`ws-btn min-h-8 rounded-md px-3 text-[11px] font-medium ${
-                      metricScope === 'participant' ? 'bg-[#C63338] text-white' : 'text-[#A5A8B1] hover:text-[#F5F5F6]'
+                      metricScope === 'participant'
+                        ? 'border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] text-[var(--text-primary)]'
+                        : 'border border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     Participant-level (n={partMetrics.n_participants})
@@ -794,26 +792,24 @@ export function ResultsOnnxScreen(props: {
                   sublabel={metrics?.target ?? 'Continuous target'}
                 />
                 <MetricCard
-                  label="ONNX Parity"
-                  value={selectedModel.parity_max_diff.toExponential(1)}
-                  unit="<= 1e-5"
-                  sublabel="CPU ExecutionProvider verified"
-                  accent={parityPass ? 'success' : 'warning'}
+                  label="Evaluation Scope"
+                  value={`${metrics?.evaluation_scope?.n_participants ?? partMetrics?.n_participants ?? '--'} subj`}
+                  sublabel={`${metrics?.evaluation_scope?.n_predictions ?? (cm ? cm.flat().reduce((a, b) => a + b, 0) : '--')} held-out epochs`}
                 />
               </div>
-              <div className="flex flex-wrap gap-3 rounded-xl border border-[#30333C] bg-[#17191E] px-4 py-2.5 text-[12px] text-[#A5A8B1]">
+              <div className="flex flex-wrap gap-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2.5 text-[12px] text-[var(--text-secondary)]">
                 <span>
                   Pearson r:{' '}
-                  <strong className="tnum text-[#F5F5F6]">
+                  <strong className="tnum text-[var(--text-primary)]">
                     {scopedMetrics?.pearson_r != null ? scopedMetrics.pearson_r.toFixed(3) : 'N/A'}
                   </strong>
                 </span>
                 <span>
-                  Target: <strong className="text-[#F5F5F6]">{metrics?.target ?? '--'}</strong>
+                  Target: <strong className="text-[var(--text-primary)]">{metrics?.target ?? '--'}</strong>
                 </span>
                 {metrics?.n_folds !== undefined && (
                   <span>
-                    Folds: <strong className="tnum text-[#F5F5F6]">{metrics.n_folds}</strong>
+                    Folds: <strong className="tnum text-[var(--text-primary)]">{metrics.n_folds}</strong>
                   </span>
                 )}
               </div>
@@ -839,41 +835,39 @@ export function ResultsOnnxScreen(props: {
                   tooltip="Expected Calibration Error (10 bins) measures agreement between predicted probability and observed accuracy."
                 />
                 <MetricCard
-                  label="ONNX Parity"
-                  value={selectedModel.parity_max_diff.toExponential(1)}
-                  unit="<= 1e-5"
-                  sublabel="CPU ExecutionProvider verified"
-                  accent={parityPass ? 'success' : 'warning'}
+                  label="Evaluation Scope"
+                  value={`${metrics?.evaluation_scope?.n_participants ?? partMetrics?.n_participants ?? '--'} subj`}
+                  sublabel={`${metrics?.evaluation_scope?.n_predictions ?? (cm ? cm.flat().reduce((a, b) => a + b, 0) : '--')} held-out epochs`}
                 />
               </div>
-              <div className="flex flex-wrap gap-4 rounded-xl border border-[#30333C] bg-[#17191E] px-4 py-2.5 text-[12px] text-[#A5A8B1]">
+              <div className="flex flex-wrap gap-4 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2.5 text-[12px] text-[var(--text-secondary)]">
                 <span>
                   Accuracy:{' '}
-                  <strong className="tnum text-[#F5F5F6]">
+                  <strong className="tnum text-[var(--text-primary)]">
                     {scopedMetrics?.accuracy !== undefined ? `${(scopedMetrics.accuracy * 100).toFixed(1)}%` : '--'}
                   </strong>
                 </span>
                 <span>
                   Precision (macro):{' '}
-                  <strong className="tnum text-[#F5F5F6]">
+                  <strong className="tnum text-[var(--text-primary)]">
                     {scopedMetrics?.precision_macro !== undefined ? scopedMetrics.precision_macro.toFixed(3) : '--'}
                   </strong>
                 </span>
                 <span>
                   Recall (macro):{' '}
-                  <strong className="tnum text-[#F5F5F6]">
+                  <strong className="tnum text-[var(--text-primary)]">
                     {scopedMetrics?.recall_macro !== undefined ? scopedMetrics.recall_macro.toFixed(3) : '--'}
                   </strong>
                 </span>
                 <span>
                   ROC-AUC:{' '}
-                  <strong className="tnum text-[#F5F5F6]">
+                  <strong className="tnum text-[var(--text-primary)]">
                     {scopedMetrics?.roc_auc != null ? scopedMetrics.roc_auc.toFixed(3) : 'N/A'}
                   </strong>
                 </span>
                 <span>
                   Brier score:{' '}
-                  <strong className="tnum text-[#F5F5F6]">
+                  <strong className="tnum text-[var(--text-primary)]">
                     {metrics?.brier_score != null ? metrics.brier_score.toFixed(4) : 'N/A'}
                   </strong>
                 </span>
@@ -888,33 +882,33 @@ export function ResultsOnnxScreen(props: {
                 subtitle={isRegressionModel ? 'Held-out participant continuous error summary' : 'Predictions for held-out participants'}
               >
                 {isRegressionModel ? (
-                  <p className="text-[12px] text-[#A5A8B1]">
+                  <p className="text-[12px] text-[var(--text-secondary)]">
                     Regression tasks evaluate continuous error (MAE, RMSE, R², Pearson r) rather than discrete confusion counts.
                   </p>
                 ) : cm && cm.length >= 2 ? (
                   <div className="overflow-x-auto">
                     <table className="w-full border-collapse text-center text-[12px]">
                       <thead>
-                        <tr className="border-b border-[#30333C] text-[#A5A8B1]">
+                        <tr className="border-b border-[var(--border-default)] text-[var(--text-secondary)]">
                           <th className="px-2 py-1.5 text-left font-medium">True \ Pred</th>
                           {classLabels.map((lbl) => (
-                            <th key={lbl} className="px-2 py-1.5 font-medium text-[#F5F5F6]">
+                            <th key={lbl} className="px-2 py-1.5 font-medium text-[var(--text-primary)]">
                               {lbl}
                             </th>
                           ))}
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#30333C]">
+                      <tbody className="divide-y divide-[var(--border-default)]">
                         {cm.map((row, rIdx) => (
                           <tr key={classLabels[rIdx] ?? rIdx}>
-                            <th scope="row" className="px-2 py-2 text-left font-medium text-[#F5F5F6]">
+                            <th scope="row" className="px-2 py-2 text-left font-medium text-[var(--text-primary)]">
                               {classLabels[rIdx] ?? `Class ${rIdx}`}
                             </th>
                             {row.map((cell, cIdx) => (
                               <td
                                 key={cIdx}
                                 className={`tnum px-2 py-2 font-semibold ${
-                                  rIdx === cIdx ? 'bg-[#182B26] text-[#45B692]' : 'bg-[#202229] text-[#F5F5F6]'
+                                  rIdx === cIdx ? 'bg-[var(--status-success-bg)] text-[var(--status-success)]' : 'bg-[var(--bg-surface-raised)] text-[var(--text-primary)]'
                                 }`}
                               >
                                 {cell}
@@ -926,7 +920,7 @@ export function ResultsOnnxScreen(props: {
                     </table>
                   </div>
                 ) : (
-                  <p className="text-[12px] text-[#8E939E]">Confusion matrix unavailable.</p>
+                  <p className="text-[12px] text-[var(--text-muted)]">Confusion matrix unavailable.</p>
                 )}
               </PanelCard>
             </div>
@@ -937,13 +931,15 @@ export function ResultsOnnxScreen(props: {
                   title="Baseline & Evaluation Scope"
                   subtitle={
                     metrics.evaluation_scope
-                      ? `${metrics.evaluation_scope.n_participants ?? '?'} participants · ${metrics.evaluation_scope.n_predictions ?? '?'} held-out epochs (${metrics.evaluation_scope.aggregation_method ?? 'pooled'})`
+                      ? `${metrics.evaluation_scope.n_participants ?? '?'} participants · ${metrics.evaluation_scope.n_predictions ?? '?'} held-out epochs · ${(metrics.evaluation_scope.aggregation_method ?? 'pooled').replace(/_/g, ' ')}`
                       : 'Held-out comparison against dummy baseline'
                   }
                 >
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-[13px]">
                     <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3">
-                      <span className="text-[12px] text-[var(--text-muted)]">Dummy Baseline ({metrics.baseline_metrics.strategy ?? 'most_frequent'})</span>
+                      <span className="text-[12px] text-[var(--text-muted)]">
+                        Dummy baseline ({(metrics.baseline_metrics.strategy ?? 'most frequent').replace(/_/g, ' ')})
+                      </span>
                       <p className="tnum mt-1 text-[16px] font-semibold text-[var(--text-primary)]">
                         {isRegressionModel
                           ? `MAE ${metrics.baseline_metrics.mae?.toFixed(3) ?? '--'}`
@@ -1045,17 +1041,27 @@ export function ResultsOnnxScreen(props: {
                 return (
                   <div className="space-y-2">
                     <svg
-                      viewBox="0 0 560 150"
-                      className="h-auto w-full rounded-lg bg-[#0B0C0F]"
+                      viewBox="0 0 560 170"
+                      className="h-auto w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)]"
                       role="img"
                       aria-label="Training and validation loss curve"
                     >
-                      <line x1="36" y1="128" x2="540" y2="128" stroke="#30333C" />
-                      <line x1="36" y1="20" x2="36" y2="128" stroke="#30333C" />
-                      <path d={trainPath} fill="none" stroke="#45B692" strokeWidth="2.2" />
-                      <path d={valPath} fill="none" stroke="#E0AF5A" strokeWidth="2.2" />
+                      <line x1="44" y1="128" x2="540" y2="128" stroke="var(--border-default)" />
+                      <line x1="44" y1="20" x2="44" y2="128" stroke="var(--border-default)" />
+                      <text x="40" y="26" textAnchor="end" fill="var(--text-muted)" fontSize="10">{maxLoss.toFixed(2)}</text>
+                      <text x="40" y="78" textAnchor="end" fill="var(--text-muted)" fontSize="10">{(maxLoss / 2).toFixed(2)}</text>
+                      <text x="40" y="131" textAnchor="end" fill="var(--text-muted)" fontSize="10">0</text>
+                      <text x="44" y="144" textAnchor="start" fill="var(--text-muted)" fontSize="10">Epoch 1</text>
+                      <text x="292" y="144" textAnchor="middle" fill="var(--text-muted)" fontSize="10">Epoch</text>
+                      <text x="540" y="144" textAnchor="end" fill="var(--text-muted)" fontSize="10">Epoch {trainingHistory.length}</text>
+                      <line x1="360" y1="16" x2="380" y2="16" stroke="var(--status-success)" strokeWidth="2.4" />
+                      <text x="386" y="20" fill="var(--text-secondary)" fontSize="10">Train loss</text>
+                      <line x1="450" y1="16" x2="470" y2="16" stroke="var(--status-warning)" strokeWidth="2.4" />
+                      <text x="476" y="20" fill="var(--text-secondary)" fontSize="10">Val loss</text>
+                      <path d={trainPath} fill="none" stroke="var(--status-success)" strokeWidth="2.2" />
+                      <path d={valPath} fill="none" stroke="var(--status-warning)" strokeWidth="2.2" />
                     </svg>
-                    <p className="tnum text-[11px] text-[#A5A8B1]">
+                    <p className="tnum text-[11px] text-[var(--text-secondary)]">
                       Epochs: {trainingHistory.length} · Final train loss: {lastPt.train_loss.toFixed(4)} · Final val loss:{' '}
                       {lastPt.val_loss.toFixed(4)} · Val metric: {lastPt.val_metric.toFixed(3)}
                     </p>
@@ -1299,10 +1305,10 @@ export function SettingsScreen(props: {
             type="button"
             aria-pressed={settingsTab === t.id}
             onClick={() => setSettingsTab(t.id)}
-            className={`ws-btn min-h-9 rounded-lg px-3.5 text-[13px] font-medium ${
+            className={`ws-btn min-h-9 rounded-t-lg border-b-2 px-3.5 text-[13px] font-medium ${
               settingsTab === t.id
-                ? 'bg-[var(--accent-cta)] text-white'
-                : 'border border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                ? 'border-[var(--accent-primary)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                : 'border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             }`}
           >
             {t.label}
@@ -1332,7 +1338,7 @@ export function SettingsScreen(props: {
               </p>
               <div className="flex flex-wrap gap-2">
                 <ActionButton
-                  variant="primary"
+                  variant="secondary"
                   size="sm"
                   loading={openingManual}
                   loadingLabel="Opening PDF..."
@@ -1495,9 +1501,9 @@ export function SettingsScreen(props: {
 
           {ollamaRuntime ? (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 py-2.5">
                 <div>
-                  <span className="font-semibold text-[#F5F5F6]">
+                  <span className="font-semibold text-[var(--text-primary)]">
                     Local Ollama:{' '}
                     {ollamaRuntime.status === 'running'
                       ? `Running (v${ollamaRuntime.version ?? 'unknown'})`
@@ -1505,7 +1511,7 @@ export function SettingsScreen(props: {
                         ? 'Installed · Stopped'
                         : 'Not Installed'}
                   </span>
-                  <p className="tnum mt-0.5 text-[11px] text-[#A5A8B1]">
+                  <p className="tnum mt-0.5 text-[11px] text-[var(--text-secondary)]">
                     Hardware: {ollamaRuntime.hardware.gpu_name ?? 'CPU Only'}
                     {ollamaRuntime.hardware.vram_mib > 0 ? ` · ${ollamaRuntime.hardware.vram_mib} MiB VRAM` : ''}
                     {ollamaRuntime.hardware.ram_gb > 0 ? ` · ${ollamaRuntime.hardware.ram_gb} GB RAM` : ''}
@@ -1526,16 +1532,16 @@ export function SettingsScreen(props: {
               </div>
 
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3">
-                  <p className="font-semibold text-[#F5F5F6]">Local Quantized Models ({ollamaRuntime.local_models.length})</p>
+                <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3">
+                  <p className="font-semibold text-[var(--text-primary)]">Local Quantized Models ({ollamaRuntime.local_models.length})</p>
                   {ollamaRuntime.local_models.length === 0 ? (
-                    <p className="mt-1 text-[11px] text-[#8E939E]">No local weights found.</p>
+                    <p className="mt-1 text-[11px] text-[var(--text-muted)]">No local weights found.</p>
                   ) : (
                     <ul className="mt-2 space-y-1.5">
                       {ollamaRuntime.local_models.map((m) => (
-                        <li key={m.name} className="flex items-center justify-between gap-2 rounded border border-[#30333C] bg-[#17191E] px-2.5 py-1.5">
-                          <span className="font-mono-tech text-[#F5F5F6]">{m.name}</span>
-                          <span className="tnum text-[11px] text-[#45B692]">
+                        <li key={m.name} className="flex items-center justify-between gap-2 rounded border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5">
+                          <span className="font-mono-tech text-[var(--text-primary)]">{m.name}</span>
+                          <span className="tnum text-[11px] text-[var(--status-success)]">
                             Local · {m.size_gb} GB ({m.vram_fit === 'fits_vram' ? 'Fits VRAM' : 'RAM Spill'})
                           </span>
                         </li>
@@ -1544,16 +1550,16 @@ export function SettingsScreen(props: {
                   )}
                 </div>
 
-                <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3">
-                  <p className="font-semibold text-[#F5F5F6]">Cloud-Tagged Endpoints ({ollamaRuntime.cloud_models.length})</p>
+                <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3">
+                  <p className="font-semibold text-[var(--text-primary)]">Cloud-Tagged Endpoints ({ollamaRuntime.cloud_models.length})</p>
                   {ollamaRuntime.cloud_models.length === 0 ? (
-                    <p className="mt-1 text-[11px] text-[#8E939E]">No :cloud endpoints configured.</p>
+                    <p className="mt-1 text-[11px] text-[var(--text-muted)]">No :cloud endpoints configured.</p>
                   ) : (
                     <ul className="mt-2 space-y-1.5">
                       {ollamaRuntime.cloud_models.map((m) => (
-                        <li key={m.name} className="flex items-center justify-between gap-2 rounded border border-[#30333C] bg-[#17191E] px-2.5 py-1.5">
-                          <span className="font-mono-tech text-[#F5F5F6]">{m.name}</span>
-                          <span className="rounded-full bg-[#2E2618] px-2 py-0.5 text-[10px] font-semibold text-[#E0AF5A]">
+                        <li key={m.name} className="flex items-center justify-between gap-2 rounded border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5">
+                          <span className="font-mono-tech text-[var(--text-primary)]">{m.name}</span>
+                          <span className="rounded-full bg-[var(--status-warning-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--status-warning)]">
                             Cloud Hosted
                           </span>
                         </li>
@@ -1564,8 +1570,8 @@ export function SettingsScreen(props: {
               </div>
 
               {ollamaRuntime.recommended_local.length > 0 && (
-                <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3 space-y-2">
-                  <p className="font-semibold text-[#F5F5F6]">Hardware-Matched Local Quantized Recommendations</p>
+                <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3 space-y-2">
+                  <p className="font-semibold text-[var(--text-primary)]">Hardware-Matched Local Quantized Recommendations</p>
                   <div className="flex flex-wrap gap-2">
                     {ollamaRuntime.recommended_local.map((rec) => (
                       <button
@@ -1573,13 +1579,13 @@ export function SettingsScreen(props: {
                         type="button"
                         disabled={Boolean(pullJobId)}
                         onClick={() => { void handlePullModel(rec.name); }}
-                        className="ws-btn min-h-9 rounded-lg border border-[#434754] bg-[#17191E] px-3 py-1.5 text-[11px] font-medium text-[#F5F5F6] hover:border-[#E5484D]"
+                        className="ws-btn min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)]"
                       >
                         Pull {rec.name} (~{rec.size_gb} GB)
                       </button>
                     ))}
                   </div>
-                  {pullStatusMsg && <p className="text-[11px] text-[#A5A8B1]">{pullStatusMsg}</p>}
+                  {pullStatusMsg && <p className="text-[11px] text-[var(--text-secondary)]">{pullStatusMsg}</p>}
                   {pullJobId && (
                     <ActionButton variant="secondary" size="sm" onClick={() => { void cancelJob(pullJobId); }}>
                       Cancel Download
@@ -1589,19 +1595,19 @@ export function SettingsScreen(props: {
               )}
             </div>
           ) : (
-            <p className="text-[11px] text-[#8E939E]">
+            <p className="text-[11px] text-[var(--text-muted)]">
               Click Probe Ollama Runtime to inspect local models on 127.0.0.1:11434 and separate Cloud tags safely.
             </p>
           )}
 
-          <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3 space-y-2.5">
+          <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold text-[#F5F5F6]">Opt-In Cloud API Credentials (Windows DPAPI Encrypted)</span>
-              <span className={`text-[11px] font-medium ${cloudKeyConfigured ? 'text-[#45B692]' : 'text-[#8E939E]'}`}>
+              <span className="font-semibold text-[var(--text-primary)]">Opt-In Cloud API Credentials (Windows DPAPI Encrypted)</span>
+              <span className={`text-[11px] font-medium ${cloudKeyConfigured ? 'text-[var(--status-success)]' : 'text-[var(--text-muted)]'}`}>
                 {cloudKeyConfigured ? 'DPAPI Encrypted Key Stored' : 'Not configured'}
               </span>
             </div>
-            <p className="text-[11px] text-[#A5A8B1]">
+            <p className="text-[11px] text-[var(--text-secondary)]">
               Local offline failures never fall back to Cloud; Cloud requests require per-session consent and redact local filesystem paths.
             </p>
             <div className="flex flex-wrap items-center gap-2">
@@ -1611,7 +1617,7 @@ export function SettingsScreen(props: {
                 value={cloudApiKeyInput}
                 onChange={(e) => setCloudApiKeyInput(e.target.value)}
                 placeholder="Enter Ollama Cloud API key"
-                className="h-9 min-w-[240px] flex-1 rounded-lg border border-[#30333C] bg-[#17191E] px-3 text-[#F5F5F6]"
+                className="h-9 min-w-[240px] flex-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-[var(--text-primary)]"
               />
               <ActionButton
                 variant="primary"

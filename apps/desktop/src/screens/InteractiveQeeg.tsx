@@ -34,15 +34,15 @@ const defaultBands: Record<string, number[]> = { Delta: [1, 4], Theta: [4, 8], A
 const colors: Record<string, string> = { Frontal: '#7DC8F0', Central: '#79CCAA', Parietal: '#F2C579',
   Occipital: '#B89BFA', Temporal: '#F39487', Unknown: '#A5A8B1' };
 const qcBadges: Record<ChannelReview['qc'], string> = {
-  GOOD: 'border-[#45B692]/40 bg-[#182B26] text-[#45B692]',
-  REVIEW: 'border-[#E0AF5A]/45 bg-[#2E2618] text-[#E0AF5A]',
-  BAD: 'border-[#F36C70]/50 bg-[#351B1E] text-[#F36C70]',
-  UNKNOWN: 'border-[#434754] bg-[#202229] text-[#A5A8B1]',
+  GOOD: 'border-[var(--status-success)]/40 bg-[var(--status-success-bg)] text-[var(--status-success)]',
+  REVIEW: 'border-[var(--status-warning)]/45 bg-[var(--status-warning-bg)] text-[var(--status-warning)]',
+  BAD: 'border-[var(--status-error)]/50 bg-[var(--status-error-bg)] text-[var(--status-error)]',
+  UNKNOWN: 'border-[var(--border-strong)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)]',
 };
 const bandShadeColors = ['#1D2D3E', '#2A251A', '#1B2D25', '#2E2226', '#252136', '#242A32'];
 const units: Record<Metric, string> = { absolute_uv2: 'µV²', relative_percent: '%', log_power_db: 'dB re 1 µV²' };
-const surface = 'min-w-0 rounded-xl border border-[#30333C] bg-[#17191E] p-4';
-const control = 'ws-btn min-h-11 min-w-0 max-w-full rounded-lg border border-[#434754] bg-[#202229] px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-[#F25F63] disabled:opacity-50';
+const surface = 'min-w-0 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4';
+const control = 'ws-btn min-h-11 min-w-0 max-w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] disabled:opacity-50';
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 const time = (seconds: number) => seconds.toFixed(3);
 const sorted = (a: number, b: number): Range => [Math.min(a, b), Math.max(a, b)];
@@ -71,7 +71,7 @@ function SpectrumPlot({ spectra, bandDefs }: { spectra: Spectrum[]; bandDefs: Re
   return <figure className="min-w-0">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <figcaption className="text-sm">Mean channel Welch PSD · µV²/Hz ({logAxis ? 'log₁₀ axis' : 'linear axis'})</figcaption>
-      <button type="button" className="ws-btn min-h-8 rounded border border-[#434754] bg-[#202229] px-2.5 text-xs text-[#F5F5F6] hover:bg-[#272A34]"
+      <button type="button" className="ws-btn min-h-8 rounded border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-2.5 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
         onClick={() => setLogAxis((v) => !v)}>
         {logAxis ? 'Linear PSD axis' : 'Log₁₀ PSD axis'}
       </button>
@@ -85,15 +85,15 @@ function SpectrumPlot({ spectra, bandDefs }: { spectra: Spectrum[]; bandDefs: Re
         const bw = ((hi - lo) / xMax) * 492;
         return <g key={bName}>
           <rect x={x0} y="8" width={bw} height="124" fill={bandShadeColors[idx % bandShadeColors.length]} opacity="0.55" />
-          {bw > 22 && <text x={x0 + bw / 2} y="19" textAnchor="middle" fill="#A5A8B1" fontSize="9">{bName}</text>}
+          {bw > 22 && <text x={x0 + bw / 2} y="19" textAnchor="middle" fill="var(--text-secondary)" fontSize="9">{bName}</text>}
         </g>;
       })}
-      <path d="M38 8V132H533" fill="none" stroke="#8E939E" />
+      <path d="M38 8V132H533" fill="none" stroke="var(--text-muted)" />
       {[0, .5, 1].map((ratio) => {
         const tickText = logAxis
           ? (10 ** (logMin + ratio * (logMax - logMin))).toPrecision(2)
           : (yMax * ratio).toPrecision(2);
-        return <g key={ratio} fill="#A5A8B1" fontSize="10">
+        return <g key={ratio} fill="var(--text-secondary)" fontSize="10">
           <text x="2" y={132 - ratio * 117}>{tickText}</text>
           <text x={38 + ratio * 492} y="148" textAnchor={ratio === 1 ? 'end' : ratio === 0 ? 'start' : 'middle'}>{+(xMax * ratio).toFixed(2)} Hz</text>
         </g>;
@@ -102,7 +102,7 @@ function SpectrumPlot({ spectra, bandDefs }: { spectra: Spectrum[]; bandDefs: Re
         stroke={item.signal === 'raw' ? '#A5A8B1' : '#7DC8F0'}
         points={item.frequency_hz.map((f, i) => [38 + f / xMax * 492, projectY(item.density_uv2_hz[i])].join(',')).join(' ')} />)}
     </svg>
-    <p className="text-xs text-[#A5A8B1]">{spectra.map((line) => (line.signal === 'raw' ? 'Gray' : 'Blue') + ' · ' + line.signal).join(' / ')}</p>
+    <p className="text-xs text-[var(--text-secondary)]">{spectra.map((line) => (line.signal === 'raw' ? 'Gray' : 'Blue') + ' · ' + line.signal).join(' / ')}</p>
   </figure>;
 }
 
@@ -123,7 +123,7 @@ function TimeFrequency({ data, start, end }: { data: NonNullable<Signal['spectro
   }, [data, start, end]);
   return <figure className="text-sm">
     <figcaption>{data.channel} spectrogram · 0–{data.frequency_hz.at(-1)} Hz · −40 to 40 dB re 1 µV²/Hz</figcaption>
-    <canvas ref={ref} width={512} height={108} className="w-full bg-[#111216]" aria-label="Time–frequency power on the waveform time axis" />
+    <canvas ref={ref} width={512} height={108} className="w-full bg-[var(--bg-canvas)]" aria-label="Time–frequency power on the waveform time axis" />
   </figure>;
 }
 
@@ -298,7 +298,7 @@ export function InteractiveQeeg({ source, recording, duration, channelDetails, c
       else if (event.key === ' ' && movie) { event.preventDefault(); setPlaying((p) => !p); }
     }}>
     <h2 className="text-xl font-semibold">Interactive QEEG Explorer</h2>
-    <p className="text-sm text-[#A5A8B1]">Drag across cleaned EEG or enter a range. Focus the explorer and use Left/Right to pan, +/− for gain, 1–{bandNames.length} for a band, Escape to clear, and Space for movie playback.</p>
+    <p className="text-sm text-[var(--text-secondary)]">Drag across cleaned EEG or enter a range. Focus the explorer and use Left/Right to pan, +/− for gain, 1–{bandNames.length} for a band, Escape to clear, and Space for movie playback.</p>
     <div className="grid min-w-0 gap-3 xl:grid-cols-[minmax(210px,1fr)_minmax(0,4fr)]">
       <section aria-label="Channels and quality control" className={surface}>
         <h3 className="mb-2 font-semibold">Channels and QC</h3>
@@ -320,7 +320,7 @@ export function InteractiveQeeg({ source, recording, duration, channelDetails, c
               <span style={{ color: colors[row.region] }} className="min-w-0 flex-1 break-words">{row.channel}</span>
               <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold ${qcBadges[row.qc]}`} title={qcSummaryText(row)}>{row.qc}</span>
             </label>
-            {row.reason && <p className="ml-6 break-words text-xs text-[#A5A8B1]">{row.reason.replaceAll('_', ' ')}</p>}
+            {row.reason && <p className="ml-6 break-words text-xs text-[var(--text-secondary)]">{row.reason.replaceAll('_', ' ')}</p>}
           </li>)}
         </ul>
       </section>
@@ -342,7 +342,7 @@ export function InteractiveQeeg({ source, recording, duration, channelDetails, c
           <svg
             viewBox="0 0 1000 22"
             preserveAspectRatio="none"
-            className="h-5 w-full cursor-pointer rounded border border-[#30333C] bg-[#111216]"
+            className="h-5 w-full cursor-pointer rounded border border-[var(--border-default)] bg-[var(--bg-canvas)]"
             role="img"
             aria-label="Recording timeline bar showing visible window, selected interval, and QC annotations"
             onClick={(event) => {
@@ -353,27 +353,27 @@ export function InteractiveQeeg({ source, recording, duration, channelDetails, c
             }}
           >
             {duration > 0 && shade && wave?.annotations.map((qc, i) => (
-              <rect key={i} x={(qc.start / duration) * 1000} width={Math.max(2, ((qc.end - qc.start) / duration) * 1000)} y="0" height="22" fill="#E0AF5A" opacity="0.45" />
+              <rect key={i} x={(qc.start / duration) * 1000} width={Math.max(2, ((qc.end - qc.start) / duration) * 1000)} y="0" height="22" fill="var(--status-warning)" opacity="0.45" />
             ))}
             {duration > 0 && interval && (
-              <rect x={(interval[0] / duration) * 1000} width={Math.max(3, ((interval[1] - interval[0]) / duration) * 1000)} y="0" height="22" fill="#C63338" opacity="0.45" />
+              <rect x={(interval[0] / duration) * 1000} width={Math.max(3, ((interval[1] - interval[0]) / duration) * 1000)} y="0" height="22" fill="var(--accent-cta)" opacity="0.45" />
             )}
             {duration > 0 && (
               <rect x={(start / duration) * 1000} width={Math.max(6, ((end - start) / duration) * 1000)} y="1" height="20" fill="none" stroke="#7DC8F0" strokeWidth="2" />
             )}
           </svg>
-          <input aria-label="Recording overview" type="range" className="w-full accent-[#E5484D]"
+          <input aria-label="Recording overview" type="range" className="w-full accent-[var(--accent-primary)]"
             min="0" max={maxOffset} step=".05" value={start} onChange={(e) => setOffset(+e.target.value)} />
         </div>
-        {wave?.overlay_issue && <p role="status" className="text-sm text-[#E0AF5A]">{wave.overlay_issue} Showing {wave.mode}.</p>}
+        {wave?.overlay_issue && <p role="status" className="text-sm text-[var(--status-warning)]">{wave.overlay_issue} Showing {wave.mode}.</p>}
         {waveError && <p role="alert">{waveError} <button className={control} onClick={() => setWaveRetry((n) => n + 1)}>Retry waveform</button></p>}
         {!channels.length && <p>Select channels to view their signals.</p>}
         {!!channels.length && !wave && !waveError && <p role="status">Loading actual signal window</p>}
         {wave && <>
           <div tabIndex={0} role="region" aria-label="Scrollable EEG trace strip"
-            className="max-h-[360px] overflow-y-auto rounded-lg border border-[#30333C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5484D]">
-            <div className="flex min-w-0 bg-[#111216]" style={{ height }}>
-              {!butterfly && <div aria-hidden="true" className="flex w-20 shrink-0 flex-col text-[10px] text-[#A5A8B1]">
+            className="max-h-[360px] overflow-y-auto rounded-lg border border-[var(--border-default)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)]">
+            <div className="flex min-w-0 bg-[var(--bg-canvas)]" style={{ height }}>
+              {!butterfly && <div aria-hidden="true" className="flex w-20 shrink-0 flex-col text-[10px] text-[var(--text-secondary)]">
                 {channels.map((name) => <span key={name} className="flex flex-1 items-center truncate px-1">{name}</span>)}
               </div>}
               <svg className="min-w-0 flex-1 cursor-crosshair touch-none select-none" viewBox={'0 0 1000 ' + height} preserveAspectRatio="none"
@@ -392,21 +392,21 @@ export function InteractiveQeeg({ source, recording, duration, channelDetails, c
                   if (range[1] > range[0]) updateSelection(range);
                 }}
                 onPointerCancel={() => { anchor.current = null; setDrag(null); }}>
-                {Array.from({ length: 11 }, (_, i) => <path key={i} d={'M' + i * 100 + ',0V' + height} stroke="#30333C" />)}
+                {Array.from({ length: 11 }, (_, i) => <path key={i} d={'M' + i * 100 + ',0V' + height} stroke="var(--border-default)" />)}
                 {shade && wave.annotations.map((qc, i) => <rect key={i} x={x(qc.start)} width={Math.max(1, x(qc.end) - x(qc.start))}
-                  height={height} fill="#E0AF5A" opacity=".22"><title>{qc.label}</title></rect>)}
-                {highlighted && <rect x={x(highlighted[0])} width={Math.max(1, x(highlighted[1]) - x(highlighted[0]))} height={height} fill="#E5484D" opacity=".25" />}
+                  height={height} fill="var(--status-warning)" opacity=".22"><title>{qc.label}</title></rect>)}
+                {highlighted && <rect x={x(highlighted[0])} width={Math.max(1, x(highlighted[1]) - x(highlighted[0]))} height={height} fill="var(--accent-primary)" opacity=".25" />}
                 {draw(wave.raw, true)}{draw(wave.cleaned, false)}
                 {wave.cursors.map((cursor, i) => <path key={i} d={'M' + x(cursor.time_s) + ',0V' + height} stroke="#F2C579" strokeWidth="2" />)}
                 {movieFrame && <path d={'M' + x((movieFrame.time_range_s[0] + movieFrame.time_range_s[1]) / 2) + ',0V' + height} stroke="#7DC8F0" strokeWidth="2" />}
               </svg>
             </div>
           </div>
-          <p className="text-xs text-[#A5A8B1]">{time(actualStart)}–{time(actualEnd)} s · µV · {wave.mode === 'both' ? 'Gray raw / colored cleaned' : wave.mode}
+          <p className="text-xs text-[var(--text-secondary)]">{time(actualStart)}–{time(actualEnd)} s · µV · {wave.mode === 'both' ? 'Gray raw / colored cleaned' : wave.mode}
             {shade && wave.annotations.length ? ' · Amber = saved QC exclusions' : ''}</p>
           {wave.spectrogram && <TimeFrequency data={wave.spectrogram} start={actualStart} end={actualEnd} />}
           {isolate && mode === 'cleaned' && (
-            <p className="text-xs text-[#A5A8B1]">
+            <p className="text-xs text-[var(--text-secondary)]">
               4th-order zero-phase Butterworth bandpass ({activeBand}, sosfiltfilt, 2 s edge padding) · display derivative only; cleaned FIF unmodified.
             </p>
           )}
@@ -459,15 +459,15 @@ export function InteractiveQeeg({ source, recording, duration, channelDetails, c
       {(failure || (!!runKey && canceled === runKey)) && <div role="alert">{failure ?? 'Interval analysis canceled.'}
         <button className={control} onClick={() => setRetry((n) => n + 1)}>Retry interval</button></div>}
       {current && <>
-        {current.issue && <p role="status" className="text-[#E0AF5A]">{current.code ? current.code + ' · ' : ''}{current.issue}</p>}
-        <p className="text-xs text-[#A5A8B1]">Analyzed {current.time_range_s?.map(time).join('–')} s. Each band has its own color scale.</p>
+        {current.issue && <p role="status" className="text-[var(--status-warning)]">{current.code ? current.code + ' · ' : ''}{current.issue}</p>}
+        <p className="text-xs text-[var(--text-secondary)]">Analyzed {current.time_range_s?.map(time).join('–')} s. Each band has its own color scale.</p>
         {current.png && <img className="w-full rounded-lg bg-white" src={'data:image/png;base64,' + current.png} alt="Computed scalp band power for the selected interval" />}
         <SpectrumPlot spectra={current.spectra} bandDefs={bandDefs} />
         <div className="max-h-64 overflow-auto" tabIndex={0} role="region" aria-label="Selected interval channel power">
           <table className="w-full text-left text-sm">
             <thead><tr><th className="p-2" scope="col">Channel</th><th scope="col">Cleaned ({units[metric]})</th>
               {!!rawRows.size && metric !== 'log_power_db' && <th scope="col">Raw ({units[metric]})</th>}</tr></thead>
-            <tbody>{rows.map((row) => <tr key={row.channel} className="border-t border-[#30333C]">
+            <tbody>{rows.map((row) => <tr key={row.channel} className="border-t border-[var(--border-default)]">
               <th className="p-2" scope="row">{row.channel}</th><td>{number(row[metric])}</td>
               {!!rawRows.size && metric !== 'log_power_db' && <td>{number(rawRows.get(row.channel)?.[metric])}</td>}
             </tr>)}</tbody>
@@ -477,7 +477,7 @@ export function InteractiveQeeg({ source, recording, duration, channelDetails, c
       </>}
       <details>
         <summary className="min-h-11 cursor-pointer py-2">Brain movie</summary>
-        <p className="text-sm text-[#A5A8B1]">Sensor-space power over time. Up to 24 measured windows with one color scale.</p>
+        <p className="text-sm text-[var(--text-secondary)]">Sensor-space power over time. Up to 24 measured windows with one color scale.</p>
         <div className="my-2 flex flex-wrap items-end gap-2">
           <label className="grid">Frame length (s)<input className={control + ' w-28'} type="number" min={settings.window_s} max="30" step=".25" value={movieWindow} onChange={(e) => setMovieWindow(+e.target.value)} /></label>
           <label className="grid">Frame step (s)<input className={control + ' w-28'} type="number" min=".25" max="30" step=".25" value={movieStep} onChange={(e) => setMovieStep(+e.target.value)} /></label>

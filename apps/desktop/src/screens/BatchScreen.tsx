@@ -761,7 +761,7 @@ export function BatchScreen({
     <div className="space-y-4">
       <SessionHeader
         title="Batch EEG"
-        subtitle="1. Select files · 2. Review · 3. Process recordings in offline batches."
+        subtitle="1. Source · 2. Overview · 3. Participants · 4. Configure · 5. Review & Start."
         statusBadge={
           working
             ? { label: jobStatus, tone: 'warning' }
@@ -788,7 +788,7 @@ export function BatchScreen({
       />
 
       {!desktop && (
-        <p role="status" className="text-sm text-[#A5A8B1]">
+        <p role="status" className="text-sm text-[var(--text-secondary)]">
           Open the Windows app to scan and run a batch.
         </p>
       )}

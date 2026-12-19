@@ -83,10 +83,10 @@ type Table = { columns: string[]; rows: Row[]; total: number; offset: number; na
 type Series = { label: string; points: [number, number][] };
 
 const tabs = ['Overview', 'Timeline', 'Metadata', 'QC Review', 'Features', 'Statistics', 'Figures & Tables', 'Report'] as const;
-const field = 'min-h-11 max-w-full rounded-lg border border-[#434754] bg-[#202229] px-3 text-sm text-[#F5F5F6]';
-const button = 'ws-btn min-h-11 max-w-full rounded-lg border border-[#434754] bg-[#202229] px-3 text-sm font-medium text-[#F5F5F6] hover:bg-[#292d36] active:bg-[#191B21] disabled:cursor-not-allowed disabled:opacity-50';
+const field = 'min-h-11 max-w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-3 text-sm text-[var(--text-primary)]';
+const button = 'ws-btn min-h-11 max-w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-3 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:bg-[var(--bg-surface)] disabled:cursor-not-allowed disabled:opacity-50';
 const controls = 'flex flex-wrap items-end gap-3';
-const stacked = 'grid min-w-0 gap-2 text-sm text-[#A5A8B1]';
+const stacked = 'grid min-w-0 gap-2 text-sm text-[var(--text-secondary)]';
 const names = ['participant_id', 'session_id', 'recording_id', 'condition', 'source', 'start_s', 'end_s', 'timing_basis',
   'timezone', 'score', 'score_unit', 'score_scale', 'scale_direction'];
 const designs: Record<string, string> = {
@@ -101,7 +101,7 @@ const options = (values: string[]) => values.map((v) => <option key={v}>{v}</opt
 const pair = (x: number[], y: number[]): [number, number][] => x.map((value, index) => [value, y[index]]);
 
 function DataTable({ columns, rows, label }: { columns: string[]; rows: Row[]; label: string }) {
-  if (!rows.length) return <p className="text-sm text-[#B8BDC8]">No rows available.</p>;
+  if (!rows.length) return <p className="text-sm text-[var(--text-secondary)]">No rows available.</p>;
   if (rows.length > 40) {
     const vCols: VirtualColumn<Row>[] = columns.map((c) => ({
       key: c,
@@ -123,9 +123,9 @@ function DataTable({ columns, rows, label }: { columns: string[]; rows: Row[]; l
     );
   }
   return (
-    <div className="max-w-full overflow-auto rounded border border-[#30333C]" tabIndex={0} role="region" aria-label={label}>
+    <div className="max-w-full overflow-auto rounded border border-[var(--border-default)]" tabIndex={0} role="region" aria-label={label}>
       <table className="w-full text-left text-sm">
-        <thead className="bg-[#202229] text-[#A5A8B1]">
+        <thead className="bg-[var(--bg-surface-raised)] text-[var(--text-secondary)]">
           <tr>
             {columns.map((c) => (
               <th className="px-3 py-2" scope="col" key={c}>
@@ -136,9 +136,9 @@ function DataTable({ columns, rows, label }: { columns: string[]; rows: Row[]; l
         </thead>
         <tbody>
           {rows.map((row, index) => (
-            <tr key={index} className="border-t border-[#30333C] hover:bg-[#202229]/50">
+            <tr key={index} className="border-t border-[var(--border-default)] hover:bg-[var(--bg-surface-raised)]/50">
               {columns.map((c) => (
-                <td className="min-w-24 break-words px-3 py-2 text-[#F5F5F6]" key={c}>
+                <td className="min-w-24 break-words px-3 py-2 text-[var(--text-primary)]" key={c}>
                   {text(row[c])}
                 </td>
               ))}
@@ -155,7 +155,7 @@ function Chart({ label, xUnit, unit, series, rejected = [] }: {
 }) {
   const present = series.map((s) => ({ ...s, points: s.points.filter((p) => p.every(Number.isFinite)) }));
   const points = present.flatMap((s) => s.points);
-  if (!points.length) return <p className="text-sm text-[#A5A8B1]">No measured points available.</p>;
+  if (!points.length) return <p className="text-sm text-[var(--text-secondary)]">No measured points available.</p>;
   const left = Math.min(...points.map(([x]) => x), ...rejected.map((r) => r.window_start_s));
   const right = Math.max(...points.map(([x]) => x), ...rejected.map((r) => r.window_end_s));
   const low = Math.min(...points.map(([, y]) => y));
@@ -164,13 +164,13 @@ function Chart({ label, xUnit, unit, series, rejected = [] }: {
   const y = (v: number) => 153 - (141 * (v - low)) / (high - low || 1);
   const colors = ['#F2C579', '#7DC8F0', '#D8B5FA', '#79CCAA'];
   return (
-    <figure className="rounded-lg bg-[#101114] p-3">
-      <figcaption className="text-sm text-[#F5F5F6]">
+    <figure className="rounded-lg bg-[var(--bg-canvas)] p-3">
+      <figcaption className="text-sm text-[var(--text-primary)]">
         {label} ({unit}) · {low.toPrecision(4)} to {high.toPrecision(4)}
       </figcaption>
       <svg viewBox="0 0 640 164" role="img" aria-label={label} className="w-full">
         {rejected.map((r, i) => (
-          <rect key={i} x={x(r.window_start_s)} y="0" width={x(r.window_end_s) - x(r.window_start_s)} height="164" fill="#df6262" opacity=".2" />
+          <rect key={i} x={x(r.window_start_s)} y="0" width={x(r.window_end_s) - x(r.window_start_s)} height="164" fill="var(--status-error)" opacity=".2" />
         ))}
         {present.map((s, i) => (
           <polyline
@@ -183,7 +183,7 @@ function Chart({ label, xUnit, unit, series, rejected = [] }: {
           />
         ))}
       </svg>
-      <p className="flex flex-wrap justify-between gap-2 text-xs text-[#A5A8B1]">
+      <p className="flex flex-wrap justify-between gap-2 text-xs text-[var(--text-secondary)]">
         <span>
           {left.toFixed(2)}–{right.toFixed(2)} {xUnit}
         </span>
@@ -708,7 +708,7 @@ export function ResearchWorkbenchScreen({
                   ? `${item} requires an active Research Workspace. Reopen or create one in Overview.`
                   : undefined
               }
-              className={`${button} ${tab === item ? '!border-[#DF6262] !bg-[#352125]' : ''}`}
+              className={`${button} ${tab === item ? '!border-[var(--status-error)] !bg-[var(--accent-subtle)]' : ''}`}
               onClick={() => setTab(item)}
             >
               {item}
@@ -719,14 +719,14 @@ export function ResearchWorkbenchScreen({
       </nav>
 
       {!workspace && !resolvingLink && (
-        <p className="text-xs text-[#A5A8B1]">
-          Prerequisite notice: <strong className="text-[#F5F5F6]">Overview</strong> and{' '}
-          <strong className="text-[#F5F5F6]">Timeline</strong> workbook inspection work anytime;{' '}
-          <strong className="text-[#F5F5F6]">Metadata, QC Review, Features, Statistics, Figures &amp; Tables, and Report</strong> unlock once a Research Workspace is open.
+        <p className="text-xs text-[var(--text-secondary)]">
+          Prerequisite notice: <strong className="text-[var(--text-primary)]">Overview</strong> and{' '}
+          <strong className="text-[var(--text-primary)]">Timeline</strong> workbook inspection work anytime;{' '}
+          <strong className="text-[var(--text-primary)]">Metadata, QC Review, Features, Statistics, Figures &amp; Tables, and Report</strong> unlock once a Research Workspace is open.
         </p>
       )}
 
-      {!isTauriRuntime() && <p role="status" className="text-sm text-[#A5A8B1]">Offline research commands are available in the Windows desktop app.</p>}
+      {!isTauriRuntime() && <p role="status" className="text-sm text-[var(--text-secondary)]">Offline research commands are available in the Windows desktop app.</p>}
       {error && (
         <QCNotice
           tone="error"
@@ -821,11 +821,11 @@ export function ResearchWorkbenchScreen({
                 {lookupResult.valid_matches.map((cand) => (
                   <div
                     key={cand.workspace_path}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#111216] p-3"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3"
                   >
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-[#F5F5F6]">{cand.workspace_id}</p>
-                      <p className="font-mono-tech break-all text-xs text-[#A5A8B1]">{cand.workspace_path}</p>
+                      <p className="text-sm font-semibold text-[var(--text-primary)]">{cand.workspace_id}</p>
+                      <p className="font-mono-tech break-all text-xs text-[var(--text-secondary)]">{cand.workspace_path}</p>
                     </div>
                     <ActionButton
                       variant="primary"
@@ -853,17 +853,17 @@ export function ResearchWorkbenchScreen({
               }
             >
               {!batch.trim() && (
-                <p className="mb-3 text-sm text-[#A5A8B1]">
-                  Process a batch first or select an existing <span className="font-mono-tech text-[#F5F5F6]">research-*</span> folder below.
+                <p className="mb-3 text-sm text-[var(--text-secondary)]">
+                  Process a batch first or select an existing <span className="font-mono-tech text-[var(--text-primary)]">research-*</span> folder below.
                 </p>
               )}
               <div className="grid gap-3">
-                <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#A5A8B1]">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-secondary)]">
                   <span>Step 1 · Validated batch folder</span>
                   <FieldRequirementBadge kind="required" />
                 </div>
                 {pathField('Validated batch folder', batch, setBatch)}
-                <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#A5A8B1]">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-secondary)]">
                   <span>Step 2 · Research destination (auto-suggested outside batch folder)</span>
                   <FieldRequirementBadge kind="required" />
                 </div>
@@ -883,7 +883,7 @@ export function ResearchWorkbenchScreen({
                     Create research workspace
                   </ActionButton>
                 </div>
-                <div className="mt-2 border-t border-[#30333C] pt-3">
+                <div className="mt-2 border-t border-[var(--border-default)] pt-3">
                   {pathField('Existing research workspace', open, setOpen)}
                   <div className="mt-2">
                     {act(
@@ -896,9 +896,9 @@ export function ResearchWorkbenchScreen({
                 </div>
 
                 {researchRecents.length > 0 && (
-                  <div className="mt-2 border-t border-[#30333C] pt-3">
-                    <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-[#A5A8B1]">
-                      <History className="h-3.5 w-3.5 text-[#E5484D]" aria-hidden="true" />
+                  <div className="mt-2 border-t border-[var(--border-default)] pt-3">
+                    <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
+                      <History className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
                       Recent Research Workspaces (1-Click Reopen)
                     </p>
                     <div className="flex flex-wrap gap-2">
@@ -937,7 +937,7 @@ export function ResearchWorkbenchScreen({
                   </ActionButton>
                 }
               >
-                <p className="font-mono-tech break-all text-xs text-[#A5A8B1]">{workspace.workspace}</p>
+                <p className="font-mono-tech break-all text-xs text-[var(--text-secondary)]">{workspace.workspace}</p>
 
                 <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
                   {[
@@ -978,19 +978,19 @@ export function ResearchWorkbenchScreen({
                       key={item.label}
                       className={`rounded-lg border p-2.5 text-xs ${
                         item.done
-                          ? 'border-[#45B692]/35 bg-[#182B26]/65 text-[#F5F5F6]'
-                          : 'border-[#30333C] bg-[#111216] text-[#A5A8B1]'
+                          ? 'border-[var(--status-success)]/35 bg-[var(--status-success-bg)]/65 text-[var(--text-primary)]'
+                          : 'border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
                       }`}
                     >
                       <div className="flex items-center gap-1.5 font-semibold">
                         {item.done ? (
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#45B692]" aria-hidden="true" />
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--status-success)]" aria-hidden="true" />
                         ) : (
-                          <Circle className="h-3.5 w-3.5 shrink-0 text-[#8E939E]" aria-hidden="true" />
+                          <Circle className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
                         )}
                         <span className="truncate">{item.label}</span>
                       </div>
-                      <p className="mt-1 truncate text-[11px] text-[#A5A8B1]">{item.detail}</p>
+                      <p className="mt-1 truncate text-[11px] text-[var(--text-secondary)]">{item.detail}</p>
                     </div>
                   ))}
                 </div>
@@ -1024,9 +1024,9 @@ export function ResearchWorkbenchScreen({
                               targetTab: 'Report' as const,
                             };
                   return (
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#45B692]/35 bg-[#182B26]/70 px-4 py-3 text-xs">
-                      <span className="text-[#F5F5F6]">
-                        <strong className="text-[#45B692]">Recommended next step:</strong> {nextStep.message}
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--status-success)]/35 bg-[var(--status-success-bg)]/70 px-4 py-3 text-xs">
+                      <span className="text-[var(--text-primary)]">
+                        <strong className="text-[var(--status-success)]">Recommended next step:</strong> {nextStep.message}
                       </span>
                       <div className="flex flex-wrap items-center gap-2">
                         <div className="inline-block" data-onboarding-target="rw-recommended-cta">
@@ -1056,8 +1056,8 @@ export function ResearchWorkbenchScreen({
                   );
                 })()}
 
-                <details className="mt-3 border-t border-[#30333C] pt-3">
-                  <summary className="cursor-pointer text-xs font-medium text-[#A5A8B1] hover:text-[#F5F5F6]">
+                <details className="mt-3 border-t border-[var(--border-default)] pt-3">
+                  <summary className="cursor-pointer text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
                     Switch, reopen, or create another Research Workspace
                   </summary>
                   <div className="mt-3 grid gap-3">
@@ -1110,8 +1110,8 @@ export function ResearchWorkbenchScreen({
 
           {workspace && (
             <PanelCard title="Research dataset export" subtitle="QC-reviewed recordings with their measured channel order and sampling rate.">
-              <p className="mb-3 text-sm text-[#F2BC71]">Supervised training · Verified classification labels required.</p>
-              {!workspace.counts.included && <p className="mb-3 text-sm text-[#A5A8B1]">Include at least one QC-passing recording in QC Review.</p>}
+              <p className="mb-3 text-sm text-[var(--status-warning)]">Supervised training · Verified classification labels required.</p>
+              {!workspace.counts.included && <p className="mb-3 text-sm text-[var(--text-secondary)]">Include at least one QC-passing recording in QC Review.</p>}
               <div className="grid gap-3">
                 {pathField('Dataset destination folder', datasetFolder, setDatasetFolder)}
                 <div>
@@ -1129,17 +1129,17 @@ export function ResearchWorkbenchScreen({
               </div>
               {datasetExport && (
                 <div className="mt-3 space-y-2">
-                  <p className="break-all text-sm text-[#45B692]" role="status">
+                  <p className="break-all text-sm text-[var(--status-success)]" role="status">
                     Exported {datasetExport.recordings} recordings to {datasetExport.path}
                   </p>
                   <ExportArtifactPanel title="Unlabeled Dataset Output" paths={[{ label: 'Dataset Folder', path: datasetExport.path }]} />
                 </div>
               )}
               {openModels && (
-                <details className="mt-3 border-t border-[#30333C] pt-3">
-                  <summary className="cursor-pointer text-sm font-medium text-[#F5F5F6]">Train a binary experimental-phase model</summary>
+                <details className="mt-3 border-t border-[var(--border-default)] pt-3">
+                  <summary className="cursor-pointer text-sm font-medium text-[var(--text-primary)]">Train a binary experimental-phase model</summary>
                   <div className="mt-3 grid gap-3">
-                    <p className="text-sm text-[#A5A8B1]">
+                    <p className="text-sm text-[var(--text-secondary)]">
                       Choose two approved phases as the prediction target. All recordings and epochs from each participant stay in the same fold.
                     </p>
                     <div className={controls}>
@@ -1168,10 +1168,10 @@ export function ResearchWorkbenchScreen({
                   </div>
                 </details>
               )}
-              <details className="mt-3 border-t border-[#30333C] pt-3">
-                <summary className="cursor-pointer text-sm font-medium text-[#F5F5F6]">Apply existing ONNX model</summary>
+              <details className="mt-3 border-t border-[var(--border-default)] pt-3">
+                <summary className="cursor-pointer text-sm font-medium text-[var(--text-primary)]">Apply existing ONNX model</summary>
                 <div className="mt-3 grid gap-3">
-                  <p className="text-sm text-[#A5A8B1]">
+                  <p className="text-sm text-[var(--text-secondary)]">
                     Use a verified model bundle and a QC-reviewed unlabeled export from the evaluation experiment. Results contain predictions and abstentions.
                   </p>
                   {pathField('ONNX bundle folder', modelFolder, setModelFolder)}
@@ -1196,7 +1196,7 @@ export function ResearchWorkbenchScreen({
                   </div>
                   {predictions && (
                     <div className="space-y-2">
-                      <p className="break-all text-sm text-[#F5F5F6]" role="status">
+                      <p className="break-all text-sm text-[var(--text-primary)]" role="status">
                         {predictions.predicted} predicted epochs · {predictions.abstained} abstentions · {predictions.path}
                       </p>
                       <ExportArtifactPanel title="External ONNX Predictions" paths={[{ label: 'Predictions Output', path: predictions.path }]} />
@@ -1210,11 +1210,11 @@ export function ResearchWorkbenchScreen({
           {workspace && (
             <PanelCard title="Export cleaned experiment EEG">
               <div className="grid gap-3">
-                <p className="text-sm text-[#A5A8B1]">
+                <p className="text-sm text-[var(--text-secondary)]">
                   Include recordings in QC Review and approve their Excel intervals in Timeline. Each interval keeps its remark, sample bounds, QC exclusions, and measured features.
                 </p>
                 {pathField('Experiment output folder', segmentPath, setSegmentPath)}
-                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-[#F5F5F6]">
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-[var(--text-primary)]">
                   <input type="checkbox" checked={segmentCsv} onChange={(event) => setSegmentCsv(event.target.checked)} /> Also export cleaned CSV
                 </label>
                 <div className={controls}>
@@ -1246,7 +1246,7 @@ export function ResearchWorkbenchScreen({
                 </div>
                 {segmentExport && (
                   <div className="space-y-2">
-                    <p className="break-all text-sm text-[#45B692]" role="status">
+                    <p className="break-all text-sm text-[var(--status-success)]" role="status">
                       {segmentExport.scope === 'recordings'
                         ? segmentExport.published_recordings + ' recordings exported without phase labels'
                         : segmentExport.published_segments +
@@ -1267,7 +1267,7 @@ export function ResearchWorkbenchScreen({
 
           {workspace && (
             <PanelCard title="Cohort inventory" subtitle={`${workspace.mapped_recordings} mapped recordings · ${workspace.channels.length} measured channels`}>
-              <p className="mb-3 text-sm text-[#A5A8B1]">
+              <p className="mb-3 text-sm text-[var(--text-secondary)]">
                 {Object.entries(workspace.counts)
                   .map(([key, count]) => `${display(key)} ${count}`)
                   .join(' · ')}
@@ -1291,12 +1291,12 @@ export function ResearchWorkbenchScreen({
                 rows={workspace.recordings}
               />
               {!!workspace.failed_or_skipped.length && (
-                <p className="mt-3 text-sm text-[#E0AF5A]">Failed or skipped recordings · {workspace.failed_or_skipped.join(', ')}</p>
+                <p className="mt-3 text-sm text-[var(--status-warning)]">Failed or skipped recordings · {workspace.failed_or_skipped.join(', ')}</p>
               )}
               <details className="mt-3">
-                <summary className="cursor-pointer text-sm text-[#A5A8B1]">Measured channels and optional analyses</summary>
-                <p className="mt-2 font-mono-tech text-xs text-[#F5F5F6]">{workspace.channels.join(', ')}</p>
-                <ul className="mt-2 text-xs text-[#A5A8B1]">
+                <summary className="cursor-pointer text-sm text-[var(--text-secondary)]">Measured channels and optional analyses</summary>
+                <p className="mt-2 font-mono-tech text-xs text-[var(--text-primary)]">{workspace.channels.join(', ')}</p>
+                <ul className="mt-2 text-xs text-[var(--text-secondary)]">
                   {Object.entries(workspace.availability).map(([key, detail]) => (
                     <li key={key}>
                       {display(key)} · {display(detail)}
@@ -1360,18 +1360,18 @@ export function ResearchWorkbenchScreen({
                     </div>
                   ))}
                 </div>
-                <p className="text-sm text-[#F5F5F6]">
+                <p className="text-sm text-[var(--text-primary)]">
                   Matched rows {metadata.matched} · Unmatched recordings {metadata.unmatched_recordings.length} · Errors {metadata.error_count}
                 </p>
-                {!!metadata.missing_columns.length && <p className="text-sm text-[#E0AF5A]">Map required fields · {metadata.missing_columns.join(', ')}</p>}
+                {!!metadata.missing_columns.length && <p className="text-sm text-[var(--status-warning)]">Map required fields · {metadata.missing_columns.join(', ')}</p>}
                 {!!metadata.unmatched_recordings.length && (
                   <details>
-                    <summary className="text-sm text-[#A5A8B1]">Unmatched recording IDs</summary>
-                    <p className="text-xs text-[#A5A8B1]">{metadata.unmatched_recordings.join(', ')}</p>
+                    <summary className="text-sm text-[var(--text-secondary)]">Unmatched recording IDs</summary>
+                    <p className="text-xs text-[var(--text-secondary)]">{metadata.unmatched_recordings.join(', ')}</p>
                   </details>
                 )}
                 {!!metadata.errors.length && (
-                  <ul className="list-inside list-disc text-sm text-[#F36C70]">
+                  <ul className="list-inside list-disc text-sm text-[var(--status-error)]">
                     {metadata.errors.map((err) => (
                       <li key={err.row}>
                         Row {err.row} · {err.reason}
@@ -1408,10 +1408,10 @@ export function ResearchWorkbenchScreen({
                 </div>
               </>
             )}
-            <p className="text-sm text-[#A5A8B1]">Approved conditions · {workspace?.conditions.join(', ') || 'None recorded'}</p>
-            <div className="grid gap-3 border-t border-[#30333C] pt-3">
-              <h3 className="font-semibold text-[#F5F5F6]">Record a collected score</h3>
-              <p className="text-sm text-[#A5A8B1]">Use a pseudonym and visit. Record the instrument and its scale for the selected recording.</p>
+            <p className="text-sm text-[var(--text-secondary)]">Approved conditions · {workspace?.conditions.join(', ') || 'None recorded'}</p>
+            <div className="grid gap-3 border-t border-[var(--border-default)] pt-3">
+              <h3 className="font-semibold text-[var(--text-primary)]">Record a collected score</h3>
+              <p className="text-sm text-[var(--text-secondary)]">Use a pseudonym and visit. Record the instrument and its scale for the selected recording.</p>
               {recordingField}
               <div className={controls}>
                 {Object.entries({
@@ -1451,7 +1451,7 @@ export function ResearchWorkbenchScreen({
                 )}
               </div>
               {clinicalResult && clinicalResult.recording_id === selected?.recording_id && (
-                <p role="status" className="text-sm text-[#45B692]">
+                <p role="status" className="text-sm text-[var(--status-success)]">
                   {clinicalResult.entry
                     ? 'Recorded score · ' +
                       text(clinicalResult.entry.score) +
@@ -1489,7 +1489,7 @@ export function ResearchWorkbenchScreen({
             ) : (
               qc && (
                 <>
-                  <p className="text-sm text-[#A5A8B1]">
+                  <p className="text-sm text-[var(--text-secondary)]">
                     Reference {text(qc.reference)} · Passband {text(qc.passband)} Hz · ICA {text(qc.ica)} · Epochs {qc.epoch_counts.retained}/
                     {qc.epoch_counts.candidate} retained
                   </p>
@@ -1497,12 +1497,12 @@ export function ResearchWorkbenchScreen({
                   {waveSeries.length ? (
                     <Chart label={`Before and after · ${waveName}`} xUnit="s" unit="µV" series={waveSeries} />
                   ) : (
-                    <p className="text-sm text-[#A5A8B1]">Waveform comparison unavailable for this batch revision.</p>
+                    <p className="text-sm text-[var(--text-secondary)]">Waveform comparison unavailable for this batch revision.</p>
                   )}
                   {psdSeries.length > 0 && <Chart label="Measured Welch PSD" xUnit="Hz" unit="µV²/Hz" series={psdSeries} />}
                   <details>
-                    <summary className="cursor-pointer text-sm text-[#A5A8B1]">Raw, cleaned and epoch QC metrics</summary>
-                    <pre className="mt-2 max-h-80 overflow-auto text-xs text-[#F5F5F6]">
+                    <summary className="cursor-pointer text-sm text-[var(--text-secondary)]">Raw, cleaned and epoch QC metrics</summary>
+                    <pre className="mt-2 max-h-80 overflow-auto text-xs text-[var(--text-primary)]">
                       {JSON.stringify({ thresholds: qc.thresholds, raw: qc.raw, clean: qc.clean, epoch_reasons: qc.epoch_reasons }, null, 2)}
                     </pre>
                   </details>
@@ -1512,7 +1512,7 @@ export function ResearchWorkbenchScreen({
             )}
             {reviewFields}
             {unshareable && (
-              <p className="text-xs text-[#E0AF5A]">
+              <p className="text-xs text-[var(--status-warning)]">
                 Review required: enter both <strong>Reviewer</strong> and <strong>Review reason</strong> above to enable inclusion actions.
               </p>
             )}
@@ -1604,7 +1604,7 @@ export function ResearchWorkbenchScreen({
             ) : (
               trajectory && (
                 <>
-                  <p className="text-sm text-[#A5A8B1]">
+                  <p className="text-sm text-[var(--text-secondary)]">
                     {trajectory.definition} · {trajectory.n_epochs} retained windows · {trajectory.rejected_count} rejected
                     {trajectory.display_step > 1 && ` · Display sampling every ${trajectory.display_step} points`}
                   </p>
@@ -1647,13 +1647,13 @@ export function ResearchWorkbenchScreen({
           }
         >
           <div className="grid gap-4">
-            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-[#F5F5F6]">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-[var(--text-primary)]">
               <input type="checkbox" checked={timelineOnly} onChange={(event) => setTimelineOnly(event.target.checked)} />
               Require approved timeline intervals for this analysis
             </label>
             {waveformScope && (
               <div className={controls}>
-                <p className="text-sm text-[#A5A8B1]">
+                <p className="text-sm text-[var(--text-secondary)]">
                   Include synchronous {text(waveformScope.method)} · {text(waveformScope.recording_id)} · {text(waveformScope.scope)}
                 </p>
                 {act('Remove recording correlation', () => setWaveformScope(undefined))}
@@ -1719,10 +1719,10 @@ export function ResearchWorkbenchScreen({
             {design !== 'one_sample_t' && (
               <>
                 <fieldset>
-                  <legend className="text-sm text-[#A5A8B1]">Approved contrast conditions</legend>
+                  <legend className="text-sm text-[var(--text-secondary)]">Approved contrast conditions</legend>
                   <div className="flex flex-wrap gap-3">
                     {workspace.conditions.map((condition) => (
-                      <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-[#F5F5F6]" key={condition}>
+                      <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-[var(--text-primary)]" key={condition}>
                         <input
                           type="checkbox"
                           checked={levels.includes(condition)}
@@ -1733,7 +1733,7 @@ export function ResearchWorkbenchScreen({
                     ))}
                   </div>
                 </fieldset>
-                <p className="text-sm text-[#A5A8B1]">
+                <p className="text-sm text-[var(--text-secondary)]">
                   {levels.length
                     ? `Contrast order · ${levels.join(' → ')}`
                     : 'No conditions selected. Condition-dependent inference requires an approved mapping.'}
@@ -1741,7 +1741,7 @@ export function ResearchWorkbenchScreen({
               </>
             )}
             {design !== 'descriptive' && input('Hypothesis or exploratory question', hypothesis, setHypothesis)}
-            {!workspace.counts.included && <p className="text-sm text-[#E0AF5A]">Use QC Review to include at least one QC-passing recording.</p>}
+            {!workspace.counts.included && <p className="text-sm text-[var(--status-warning)]">Use QC Review to include at least one QC-passing recording.</p>}
             <div>
               {act(
                 'Run analysis and generate evidence',
@@ -1774,7 +1774,7 @@ export function ResearchWorkbenchScreen({
             </div>
             {result && (
               <>
-                <ul className="list-inside list-disc text-sm text-[#F5F5F6]">
+                <ul className="list-inside list-disc text-sm text-[var(--text-primary)]">
                   {result.results.map((line) => (
                     <li key={line}>{line}</li>
                   ))}
@@ -1821,7 +1821,7 @@ export function ResearchWorkbenchScreen({
               </>,
             )}
           </div>
-          {!workspace?.runs.length && <p className="mt-3 text-sm text-[#A5A8B1]">Run an analysis in Statistics to publish evidence.</p>}
+          {!workspace?.runs.length && <p className="mt-3 text-sm text-[var(--text-secondary)]">Run an analysis in Statistics to publish evidence.</p>}
         </PanelCard>
       )}
 
@@ -1845,7 +1845,7 @@ export function ResearchWorkbenchScreen({
                   alt={result.figures.find((f) => f.id === figure.id)?.title}
                   className="w-full max-w-4xl rounded bg-white"
                 />
-                <figcaption className="text-sm text-[#A5A8B1]">{result.figures.find((f) => f.id === figure.id)?.caption}</figcaption>
+                <figcaption className="text-sm text-[var(--text-secondary)]">{result.figures.find((f) => f.id === figure.id)?.caption}</figcaption>
               </figure>
             )}
             <div className={controls}>
@@ -1859,7 +1859,7 @@ export function ResearchWorkbenchScreen({
                 <div className={controls}>
                   {act('Previous 50', () => viewTable(table.name, table.offset - 50), table.offset === 0)}
                   {act('Next 50', () => viewTable(table.name, table.offset + 50), table.offset + 50 >= table.total)}
-                  <p className="text-sm text-[#A5A8B1]">
+                  <p className="text-sm text-[var(--text-secondary)]">
                     {Math.min(table.offset + table.rows.length, table.total)} of {table.total} rows
                   </p>
                 </div>
@@ -1872,15 +1872,15 @@ export function ResearchWorkbenchScreen({
       {tab === 'Report' && result && (
         <PanelCard title={`Report · ${result.report_status}`} subtitle={result.run_id}>
           <div className="grid gap-4">
-            <p className="break-all text-xs text-[#A5A8B1]">Evidence SHA-256 {result.manifest_sha256}</p>
+            <p className="break-all text-xs text-[var(--text-secondary)]">Evidence SHA-256 {result.manifest_sha256}</p>
             {[
               ['Methods', result.methods],
               ['Results', result.results],
             ].map(([heading, lines]) => (
               <div key={heading as string}>
-                <h3 className="font-semibold text-[#F5F5F6]">{heading}</h3>
+                <h3 className="font-semibold text-[var(--text-primary)]">{heading}</h3>
                 {(lines as string[]).map((line) => (
-                  <p className="mt-1 text-sm text-[#A5A8B1]" key={line}>
+                  <p className="mt-1 text-sm text-[var(--text-secondary)]" key={line}>
                     {line}
                   </p>
                 ))}
@@ -1926,7 +1926,7 @@ export function ResearchWorkbenchScreen({
             </div>
             {exported && (
               <div className="space-y-2">
-                <p className="break-all text-sm text-[#45B692]" role="status">
+                <p className="break-all text-sm text-[var(--status-success)]" role="status">
                   Evidence exported to {exported}
                 </p>
                 <ExportArtifactPanel title="Verified Evidence Pack" paths={[{ label: 'Evidence Bundle', path: exported }]} />

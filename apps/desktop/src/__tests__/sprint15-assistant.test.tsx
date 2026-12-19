@@ -131,7 +131,7 @@ describe('Sprint 15 EP-09 & EP-10 AI Research Assistant UI', () => {
     );
 
     // Wait for runtime + history + evidence load
-    await waitFor(() => expect(screen.getByText(/34\.2 uV\^2/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/34\.2 µV²/i)).toBeInTheDocument());
 
     // Load prior stale session and verify stale revision badge
     await user.click(screen.getByRole('button', { name: /^Alpha Band Review/i }));

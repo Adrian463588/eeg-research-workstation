@@ -421,27 +421,27 @@ export function ImportScreen(props: {
         ))
       )}
       {probeError && <QCNotice tone="error" title={probeError.title} detail={probeError.detail} />}
-      {integrity && probe && <section className="rounded-xl border border-[#30333C] bg-[#17191E] p-4" aria-label="Recording integrity">
-        <h2 className="font-semibold">{candidateName} <span className="text-sm font-normal text-[#A5A8B1]">· {probe.format.toUpperCase()} · {integrity.status}</span></h2>
-        <p className="mt-1 break-all text-sm text-[#A5A8B1]">{sourcePath}</p>
+      {integrity && probe && <section className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4" aria-label="Recording integrity">
+        <h2 className="font-semibold">{candidateName} <span className="text-sm font-normal text-[var(--text-secondary)]">· {probe.format.toUpperCase()} · {integrity.status}</span></h2>
+        <p className="mt-1 break-all text-sm text-[var(--text-secondary)]">{sourcePath}</p>
         <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm">
-          <div><dt className="text-[#A5A8B1]">Declared duration</dt><dd>{integrity.declared_duration_s == null ? 'Unavailable' : `${integrity.declared_duration_s} s`}</dd></div>
-          <div><dt className="text-[#A5A8B1]">Available validated duration</dt><dd>{integrity.validated_duration_s == null ? 'Unavailable' : `${integrity.validated_duration_s} s`}</dd></div>
-          {integrity.missing_interval_s && <div><dt className="text-[#A5A8B1]">Declared interval absent from the payload</dt><dd>{integrity.missing_interval_s.join('–')} s</dd></div>}
+          <div><dt className="text-[var(--text-secondary)]">Declared duration</dt><dd>{integrity.declared_duration_s == null ? 'Unavailable' : `${integrity.declared_duration_s} s`}</dd></div>
+          <div><dt className="text-[var(--text-secondary)]">Available validated duration</dt><dd>{integrity.validated_duration_s == null ? 'Unavailable' : `${integrity.validated_duration_s} s`}</dd></div>
+          {integrity.missing_interval_s && <div><dt className="text-[var(--text-secondary)]">Declared interval absent from the payload</dt><dd>{integrity.missing_interval_s.join('–')} s</dd></div>}
         </dl>
         <details className="mt-3 text-sm">
-          <summary className="min-h-11 cursor-pointer py-3 focus-visible:outline-[#F25F63]">Inspect File Details</summary>
+          <summary className="min-h-11 cursor-pointer py-3 focus-visible:outline-[var(--focus-ring)]">Inspect File Details</summary>
           <p>Records in header {integrity.declared_records === -1 ? 'unknown' : integrity.declared_records ?? 'unavailable'} · Whole records {integrity.records ?? 'unavailable'} · Trailing bytes {integrity.trailing_bytes ?? 'unavailable'}</p>
-          {probe.sha256 && <p className="mt-1 break-all font-mono text-[#A5A8B1]">SHA-256 {probe.sha256}</p>}
+          {probe.sha256 && <p className="mt-1 break-all font-mono text-[var(--text-secondary)]">SHA-256 {probe.sha256}</p>}
         </details>
         {!probe.supported && <div className="flex flex-wrap gap-2">
           <ActionButton disabled={busy} onClick={() => void handleBrowseNative()}>Choose Alternative Recording</ActionButton>
           <ActionButton disabled={busy} onClick={() => void inspectLocalPath(sourcePath, true)}>Retry Validation</ActionButton>
           {recoverable && !partialReview && <ActionButton disabled={busy} onClick={() => setPartialReview(true)}>Review Partial Import</ActionButton>}
         </div>}
-        {partialReview && recoverable && <div className="mt-3 grid gap-2 border-t border-[#30333C] pt-3 text-sm">
+        {partialReview && recoverable && <div className="mt-3 grid gap-2 border-t border-[var(--border-default)] pt-3 text-sm">
           <p>Approve importing only the verified complete prefix ({integrity.validated_duration_s ?? '?'} s of {integrity.declared_duration_s ?? '?'} s declared) into the research workspace, or save a separate standalone FIF.</p>
-          <label className="grid max-w-sm gap-1">Researcher name<input className="min-h-11 rounded-lg border border-[#434754] bg-[#202229] px-3 focus-visible:outline-[#F25F63]" maxLength={100} value={partialReviewer} disabled={partialSaving || importing} onChange={(event) => setPartialReviewer(event.target.value)} /></label>
+          <label className="grid max-w-sm gap-1">Researcher name<input className="min-h-11 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-3 focus-visible:outline-[var(--focus-ring)]" maxLength={100} value={partialReviewer} disabled={partialSaving || importing} onChange={(event) => setPartialReviewer(event.target.value)} /></label>
           <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={partialApproved} disabled={partialSaving || importing} onChange={(event) => setPartialApproved(event.target.checked)} /> I approve saving only the verified available samples.</label>
           <div className="flex flex-wrap gap-2">
             <ActionButton variant="primary" disabled={busy || !partialApproved || !partialReviewer.trim()} loading={importing} loadingLabel="Importing verified prefix…" onClick={() => void handleImportPartial()}>Import Verified Partial Prefix</ActionButton>
@@ -487,14 +487,14 @@ export function ImportScreen(props: {
               }}
               className={`ws-btn flex flex-col gap-3 rounded-xl border border-dashed p-5 ${
                 dragActive
-                  ? 'border-[#E5484D] bg-[#302024]/45'
-                  : 'border-[#434754] bg-[#0B0C0F]'
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)]/45'
+                  : 'border-[var(--border-strong)] bg-[var(--bg-canvas)]'
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <UploadCloud className="h-4 w-4 text-[#E5484D]" aria-hidden="true" />
-                  <span className="text-[13px] font-semibold text-[#F5F5F6]">
+                  <UploadCloud className="h-4 w-4 text-[var(--accent-primary)]" aria-hidden="true" />
+                  <span className="text-[13px] font-semibold text-[var(--text-primary)]">
                     Local EEG File, Folder, or Drop Here
                   </span>
                   <FieldRequirementBadge kind="required" />
@@ -505,7 +505,7 @@ export function ImportScreen(props: {
                     size="sm"
                     onClick={() => { void handleBrowseNative(); }}
                     disabled={busy}
-                    icon={<FolderOpen className="h-4 w-4 text-[#E5484D]" aria-hidden="true" />}
+                    icon={<FolderOpen className="h-4 w-4 text-[var(--accent-primary)]" aria-hidden="true" />}
                   >
                     Choose file...
                   </ActionButton>
@@ -526,7 +526,7 @@ export function ImportScreen(props: {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') void inspectLocalPath(sourcePath);
                   }}
-                  className="font-mono-tech h-10 flex-1 rounded-lg border border-[#30333C] bg-[#17191E] px-3 text-[12px] text-[#F5F5F6] placeholder:text-[#8E939E]"
+                  className="font-mono-tech h-10 flex-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
                 />
                 <ActionButton
                   variant="secondary"
@@ -543,9 +543,9 @@ export function ImportScreen(props: {
             </div>
 
             {recordingFiles.length > 0 && (
-              <div className="mt-3 rounded-lg border border-[#30333C] bg-[#202229] p-3 text-[12px]">
+              <div className="mt-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3 text-[12px]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-medium text-[#F5F5F6]">
+                  <p className="font-medium text-[var(--text-primary)]">
                     Select a recording to probe ({recordingFiles.length} found)
                   </p>
                   {recordingFiles.length > 1 && props.onOpenInBatch && batchTargetPath && (
@@ -568,8 +568,8 @@ export function ImportScreen(props: {
                       disabled={busy}
                       className={`ws-btn min-h-10 rounded-lg border px-2.5 font-mono-tech text-[11px] ${
                         sourcePath === item.path
-                          ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
-                          : 'border-[#30333C] bg-[#17191E] text-[#A5A8B1] hover:border-[#434754] hover:text-[#F5F5F6]'
+                          ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)] text-[var(--text-primary)]'
+                          : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                       }`}
                     >
                       {item.relative_entry} ({item.format.toUpperCase()})
@@ -579,17 +579,17 @@ export function ImportScreen(props: {
               </div>
             )}
 
-            <div className="mt-4 grid grid-cols-1 gap-3 rounded-lg border border-[#30333C] bg-[#202229] p-3 text-[12px] sm:grid-cols-2">
+            <div className="mt-4 grid grid-cols-1 gap-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3 text-[12px] sm:grid-cols-2">
               <div>
-                <span className="text-[#8E939E]">Selected file</span>
-                <p className="font-mono-tech mt-0.5 truncate text-[#F5F5F6]">{candidateName}</p>
+                <span className="text-[var(--text-muted)]">Selected file</span>
+                <p className="font-mono-tech mt-0.5 truncate text-[var(--text-primary)]">{candidateName}</p>
               </div>
               <div>
-                <span className="text-[#8E939E]">File details</span>
+                <span className="text-[var(--text-muted)]">File details</span>
                 {probing ? (
-                  <SkeletonBlock className="mt-1 h-4 w-48 bg-[#272A34]" />
+                  <SkeletonBlock className="mt-1 h-4 w-48 bg-[var(--bg-hover)]" />
                 ) : (
-                  <p className="font-mono-tech mt-0.5 text-[#F5F5F6]">
+                  <p className="font-mono-tech mt-0.5 text-[var(--text-primary)]">
                     {!probe
                       ? 'Ready to check file'
                       : !probe.supported
@@ -601,18 +601,18 @@ export function ImportScreen(props: {
                 )}
               </div>
               {probe?.sha256 && (
-                <details className="sm:col-span-2 pt-1 text-[11px] text-[#A5A8B1]">
-                  <summary className="cursor-pointer font-medium hover:text-[#F5F5F6]">
+                <details className="sm:col-span-2 pt-1 text-[11px] text-[var(--text-secondary)]">
+                  <summary className="cursor-pointer font-medium hover:text-[var(--text-primary)]">
                     Technical verification details
                   </summary>
-                  <p className="font-mono-tech mt-1 truncate text-[#A5A8B1]">
+                  <p className="font-mono-tech mt-1 truncate text-[var(--text-secondary)]">
                     File SHA-256: {probe.sha256}
                   </p>
                 </details>
               )}
             </div>
 
-            <label className="mt-3 flex min-h-10 cursor-pointer items-center gap-2.5 text-[12px] text-[#A5A8B1]">
+            <label className="mt-3 flex min-h-10 cursor-pointer items-center gap-2.5 text-[12px] text-[var(--text-secondary)]">
               <input
                 type="checkbox"
                 checked={readOnlyCopy}
@@ -623,21 +623,21 @@ export function ImportScreen(props: {
                     setReadOnlyCopy(true);
                   }
                 }}
-                className="h-4 w-4 accent-[#E5484D]"
+                className="h-4 w-4 accent-[var(--accent-primary)]"
               />
-              <Lock className="h-3.5 w-3.5 text-[#45B692]" aria-hidden="true" />
+              <Lock className="h-3.5 w-3.5 text-[var(--status-success)]" aria-hidden="true" />
               <span>Keep a protected read-only copy of the original recording</span>
             </label>
           </PanelCard>
 
-          <details className="rounded-xl border border-[#30333C] bg-[#17191E] p-3 text-[12px]">
-            <summary className="min-h-9 cursor-pointer py-1 font-medium text-[#A5A8B1] hover:text-[#F5F5F6] focus-visible:outline-[#F25F63]">
-              Supported file formats (6)
+          <details className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 text-[12px]">
+            <summary className="min-h-9 cursor-pointer py-1 font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] focus-visible:outline-[var(--focus-ring)]">
+              Supported file formats (EDF, BDF, BrainVision, EEGLAB, FIF, CSV, XLSX)
             </summary>
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
               {['EDF / EDF+', 'BDF (BioSemi)', 'BrainVision (.vhdr)', 'EEGLAB (.set)', 'MNE FIF (.fif)', 'Mapped CSV / XLSX'].map((fmt) => (
-                <div key={fmt} className="flex items-center gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2 text-[#A5A8B1]">
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#45B692]" aria-hidden="true" />
+                <div key={fmt} className="flex items-center gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 py-2 text-[var(--text-secondary)]">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--status-success)]" aria-hidden="true" />
                   <span>{fmt}</span>
                 </div>
               ))}
@@ -649,30 +649,30 @@ export function ImportScreen(props: {
           <PanelCard
             title={isTabular ? 'Metadata & Tabular Mapping' : 'Recording Metadata'}
             subtitle={isTabular ? 'Assign a participant pseudonym, consent reference, and tabular column units.' : 'Assign a participant pseudonym and consent reference.'}
-            rightSlot={<FileSpreadsheet className="h-4 w-4 text-[#A5A8B1]" aria-hidden="true" />}
+            rightSlot={<FileSpreadsheet className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />}
           >
             <div className="space-y-3 text-[12px]">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="csv-part" className="block font-medium text-[#A5A8B1]">
+                  <label htmlFor="csv-part" className="block font-medium text-[var(--text-secondary)]">
                     Participant Pseudonym
                   </label>
                   <input
                     id="csv-part"
                     value={csvDraft.participantId}
                     onChange={(e) => setCsvDraft((p) => ({ ...p, participantId: e.target.value }))}
-                    className="font-mono-tech mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                    className="font-mono-tech mt-1 h-10 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 text-[var(--text-primary)]"
                   />
                 </div>
                 <div>
-                  <label htmlFor="csv-consent" className="block font-medium text-[#A5A8B1]">
+                  <label htmlFor="csv-consent" className="block font-medium text-[var(--text-secondary)]">
                     Consent / IRB Ref
                   </label>
                   <input
                     id="csv-consent"
                     value={csvDraft.consentRef}
                     onChange={(e) => setCsvDraft((p) => ({ ...p, consentRef: e.target.value }))}
-                    className="font-mono-tech mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                    className="font-mono-tech mt-1 h-10 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 text-[var(--text-primary)]"
                   />
                 </div>
               </div>
@@ -680,20 +680,20 @@ export function ImportScreen(props: {
               {isTabular && (
                 <div className="space-y-3">
                   <div>
-                    <label htmlFor="csv-time-col" className="block font-medium text-[#A5A8B1]">
+                    <label htmlFor="csv-time-col" className="block font-medium text-[var(--text-secondary)]">
                       Timestamp / Sample Index Column (Tabular)
                     </label>
                     <input
                       id="csv-time-col"
                       value={csvDraft.timeColumn}
                       onChange={(e) => setCsvDraft((p) => ({ ...p, timeColumn: e.target.value }))}
-                      className="font-mono-tech mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                      className="font-mono-tech mt-1 h-10 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 text-[var(--text-primary)]"
                     />
                   </div>
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label htmlFor="csv-sfreq" className="block font-medium text-[#A5A8B1]">
+                      <label htmlFor="csv-sfreq" className="block font-medium text-[var(--text-secondary)]">
                         Sampling Rate (Hz)
                       </label>
                       <input
@@ -704,18 +704,18 @@ export function ImportScreen(props: {
                         aria-invalid={sfreqInvalid}
                         aria-describedby={sfreqInvalid ? 'csv-sfreq-err' : undefined}
                         onChange={(e) => setCsvDraft((p) => ({ ...p, sfreqHz: e.target.value }))}
-                        className={`tnum mt-1 h-10 w-full rounded-lg border px-3 text-[#F5F5F6] ${
-                          sfreqInvalid ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#202229]'
+                        className={`tnum mt-1 h-10 w-full rounded-lg border px-3 text-[var(--text-primary)] ${
+                          sfreqInvalid ? 'border-[var(--status-error)] bg-[var(--status-error-bg)]' : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)]'
                         }`}
                       />
                       {sfreqInvalid && (
-                        <p id="csv-sfreq-err" className="mt-1 text-[11px] text-[#F36C70]">
+                        <p id="csv-sfreq-err" className="mt-1 text-[11px] text-[var(--status-error)]">
                           Enter sampling rate &gt; 0 Hz.
                         </p>
                       )}
                     </div>
                     <div>
-                      <label htmlFor="csv-unit" className="block font-medium text-[#A5A8B1]">
+                      <label htmlFor="csv-unit" className="block font-medium text-[var(--text-secondary)]">
                         Amplitude Unit
                       </label>
                       <select
@@ -724,8 +724,8 @@ export function ImportScreen(props: {
                         aria-invalid={unitInvalid}
                         aria-describedby={unitInvalid ? 'csv-unit-err' : undefined}
                         onChange={(e) => setCsvDraft((p) => ({ ...p, unit: e.target.value as CsvMappingDraft['unit'] }))}
-                        className={`mt-1 h-10 w-full rounded-lg border px-3 text-[#F5F5F6] ${
-                          unitInvalid ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#202229]'
+                        className={`mt-1 h-10 w-full rounded-lg border px-3 text-[var(--text-primary)] ${
+                          unitInvalid ? 'border-[var(--status-error)] bg-[var(--status-error-bg)]' : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)]'
                         }`}
                       >
                         <option value="">-- Select Unit --</option>
@@ -734,7 +734,7 @@ export function ImportScreen(props: {
                         <option value="V">V (volts SI)</option>
                       </select>
                       {unitInvalid && (
-                        <p id="csv-unit-err" className="mt-1 text-[11px] text-[#F36C70]">
+                        <p id="csv-unit-err" className="mt-1 text-[11px] text-[var(--status-error)]">
                           Select an amplitude unit.
                         </p>
                       )}
@@ -742,7 +742,7 @@ export function ImportScreen(props: {
                   </div>
 
                   <div>
-                    <label htmlFor="csv-channels" className="block font-medium text-[#A5A8B1]">
+                    <label htmlFor="csv-channels" className="block font-medium text-[var(--text-secondary)]">
                       EEG Channel Columns (comma-separated)
                     </label>
                     <input
@@ -756,12 +756,12 @@ export function ImportScreen(props: {
                           channelColumns: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
                         }))
                       }
-                      className={`font-mono-tech mt-1 h-10 w-full rounded-lg border px-3 text-[#F5F5F6] ${
-                        channelsInvalid ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#202229]'
+                      className={`font-mono-tech mt-1 h-10 w-full rounded-lg border px-3 text-[var(--text-primary)] ${
+                        channelsInvalid ? 'border-[var(--status-error)] bg-[var(--status-error-bg)]' : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)]'
                       }`}
                     />
                     {channelsInvalid && (
-                      <p id="csv-channels-err" className="mt-1 text-[11px] text-[#F36C70]">
+                      <p id="csv-channels-err" className="mt-1 text-[11px] text-[var(--status-error)]">
                         Provide at least one EEG channel column.
                       </p>
                     )}
@@ -791,11 +791,11 @@ export function ImportScreen(props: {
                   </div>
 
                   {showPreview && previewRows.length > 0 && (
-                    <div className="max-h-44 overflow-auto rounded-lg border border-[#30333C] bg-[#0B0C0F] p-2.5 text-[11px]">
-                      <p className="mb-1.5 font-semibold text-[#A5A8B1]">Tabular File Preview ({previewRows.length} rows)</p>
-                      <table className="font-mono-tech w-full border-collapse text-left text-[#F5F5F6]">
+                    <div className="max-h-44 overflow-auto rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2.5 text-[11px]">
+                      <p className="mb-1.5 font-semibold text-[var(--text-secondary)]">Tabular File Preview ({previewRows.length} rows)</p>
+                      <table className="font-mono-tech w-full border-collapse text-left text-[var(--text-primary)]">
                         <thead>
-                          <tr className="border-b border-[#30333C] text-[#8E939E]">
+                          <tr className="border-b border-[var(--border-default)] text-[var(--text-muted)]">
                             {previewCols.slice(0, 6).map((c) => (
                               <th key={c} className="px-2 py-1">{c}</th>
                             ))}
@@ -803,7 +803,7 @@ export function ImportScreen(props: {
                         </thead>
                         <tbody>
                           {previewRows.slice(0, 15).map((r, rIdx) => (
-                            <tr key={rIdx} className="border-b border-[#1C1F26]">
+                            <tr key={rIdx} className="border-b border-[var(--bg-surface)]">
                               {previewCols.slice(0, 6).map((c) => (
                                 <td key={c} className="px-2 py-1">{String(r[c] ?? '')}</td>
                               ))}
@@ -923,7 +923,7 @@ export function OverviewScreen(props: {
           <PanelCard
             title="Recent Batch & Research Workspaces"
             subtitle="Reopen a saved study or linked Research Workspace in 1 click"
-            rightSlot={<History className="h-4 w-4 text-[#A5A8B1]" aria-hidden="true" />}
+            rightSlot={<History className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />}
           >
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {props.recentStudies.map((item) => (
@@ -931,12 +931,12 @@ export function OverviewScreen(props: {
                   key={item.path}
                   type="button"
                   onClick={() => props.onOpenRecentStudy?.(item)}
-                  className="ws-btn flex min-h-11 flex-col items-start justify-center rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2 text-left hover:border-[#E5484D] hover:bg-[#272A34]"
+                  className="ws-btn flex min-h-11 flex-col items-start justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 py-2 text-left hover:border-[var(--accent-primary)] hover:bg-[var(--bg-hover)]"
                 >
-                  <span className="text-[12px] font-semibold text-[#F5F5F6]">
+                  <span className="text-[12px] font-semibold text-[var(--text-primary)]">
                     {item.kind === 'research' ? 'Research Workspace' : 'Batch Output'} · {item.label}
                   </span>
-                  <span className="font-mono-tech mt-0.5 max-w-full truncate text-[11px] text-[#8E939E]">
+                  <span className="font-mono-tech mt-0.5 max-w-full truncate text-[11px] text-[var(--text-muted)]">
                     {item.path}
                   </span>
                 </button>
@@ -1001,14 +1001,14 @@ export function OverviewScreen(props: {
 
       {props.recordingsList.length > 1 && (
         <div className="flex flex-wrap items-center gap-3 text-[12px]">
-          <label htmlFor="saved-recording" className="text-[#A5A8B1]">Saved recordings ({props.recordingsList.length})</label>
+          <label htmlFor="saved-recording" className="text-[var(--text-secondary)]">Saved recordings ({props.recordingsList.length})</label>
           <select
             id="saved-recording"
             aria-label="Switch saved recording"
             value={props.session.recordingId}
             onChange={(e) => props.onSelectRecording(e.target.value)}
             disabled={props.openingRecording}
-            className="min-h-11 max-w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+            className="min-h-11 max-w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 text-[var(--text-primary)]"
           >
             {props.recordingsList.map((r) => (
               <option key={r.recording_id} value={r.recording_id}>
@@ -1016,7 +1016,7 @@ export function OverviewScreen(props: {
               </option>
             ))}
           </select>
-          {props.openingRecording && <span role="status" className="text-[#A5A8B1]">Opening selected recording…</span>}
+          {props.openingRecording && <span role="status" className="text-[var(--text-secondary)]">Opening selected recording…</span>}
         </div>
       )}
 
@@ -1131,12 +1131,12 @@ export function OverviewScreen(props: {
                     onMouseLeave={() => setHighlightedChannel(null)}
                     className={`ws-btn flex items-center justify-between rounded-lg border px-3 py-2 text-[12px] ${
                       highlightedChannel === ch.name
-                        ? 'border-[#E5484D] bg-[#302024]'
-                        : 'border-[#30333C] bg-[#202229]'
+                        ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)]'
+                        : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)]'
                     }`}
                   >
-                    <span className="font-mono-tech text-[#F5F5F6]">{ch.name}</span>
-                    <span className={`tnum ${ch.isBad ? 'text-[#F36C70]' : 'text-[#45B692]'}`}>{rms}</span>
+                    <span className="font-mono-tech text-[var(--text-primary)]">{ch.name}</span>
+                    <span className={`tnum ${ch.isBad ? 'text-[var(--status-error)]' : 'text-[var(--status-success)]'}`}>{rms}</span>
                   </div>
                 );
               })}
@@ -1145,13 +1145,13 @@ export function OverviewScreen(props: {
 
           <PanelCard title="Annotations Timeline" subtitle="Synchronized protocol markers">
             {props.session.events.length === 0 ? (
-              <p className="text-[12px] text-[#8E939E]">No markers stored in file/database yet.</p>
+              <p className="text-[12px] text-[var(--text-muted)]">No markers stored in file/database yet.</p>
             ) : (
               <ul className="space-y-2 text-[12px]">
                 {props.session.events.map((ev) => (
-                  <li key={ev.id} className="flex items-center justify-between rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2">
-                    <span className="font-mono-tech text-[#A5A8B1]">{ev.onsetS.toFixed(1)} s</span>
-                    <span className="font-medium text-[#F5F5F6]">{ev.label}</span>
+                  <li key={ev.id} className="flex items-center justify-between rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 py-2">
+                    <span className="font-mono-tech text-[var(--text-secondary)]">{ev.onsetS.toFixed(1)} s</span>
+                    <span className="font-medium text-[var(--text-primary)]">{ev.label}</span>
                   </li>
                 ))}
               </ul>

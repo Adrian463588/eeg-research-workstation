@@ -102,19 +102,19 @@ export function ConfirmationDialog(props: {
   if (!props.open) return null;
   return (
     <ModalFrame title={props.title} onClose={props.onCancel}>
-      <p className="text-[13px] text-[#A5A8B1]">{props.description}</p>
+      <p className="text-[13px] text-[var(--text-secondary)]">{props.description}</p>
       <div className="mt-5 flex justify-end gap-2">
         <button
           type="button"
           onClick={props.onCancel}
-          className="ws-btn min-h-10 rounded-lg border border-[#434754] bg-[#202229] px-4 text-[13px] font-medium text-[#F5F5F6] hover:bg-[#272A34]"
+          className="ws-btn min-h-10 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-4 text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
         >
           Cancel
         </button>
         <button
           type="button"
           onClick={props.onConfirm}
-          className="ws-btn min-h-10 rounded-lg bg-[#C63338] px-4 text-[13px] font-semibold text-white hover:bg-[#D63E43] active:bg-[#A8292E]"
+          className="ws-btn min-h-10 rounded-lg bg-[var(--accent-cta)] px-4 text-[13px] font-semibold text-white hover:bg-[var(--accent-cta-hover)] active:bg-[var(--accent-cta-active)]"
         >
           {props.confirmLabel}
         </button>
@@ -159,14 +159,14 @@ export function AnnotationModal(props: {
     <ModalFrame title="Add Protocol Annotation Marker" onClose={props.onClose}>
       <div className="space-y-3 text-[12px]">
         <div>
-          <label htmlFor="ann-type" className="block font-medium text-[#A5A8B1]">
+          <label htmlFor="ann-type" className="block font-medium text-[var(--text-secondary)]">
             Event Type
           </label>
           <select
             id="ann-type"
             value={label}
             onChange={(e) => setLabel(e.target.value as EventMarkerItem['label'])}
-            className="mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+            className="mt-1 h-10 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 text-[var(--text-primary)]"
           >
             <option value="Baseline">Baseline</option>
             <option value="Task">Task</option>
@@ -177,7 +177,7 @@ export function AnnotationModal(props: {
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label htmlFor="ann-onset" className="block font-medium text-[#A5A8B1]">
+            <label htmlFor="ann-onset" className="block font-medium text-[var(--text-secondary)]">
               Onset (s)
             </label>
             <input
@@ -188,18 +188,18 @@ export function AnnotationModal(props: {
               aria-invalid={Boolean(onsetError)}
               aria-describedby={onsetError ? 'ann-onset-err' : undefined}
               onChange={(e) => setOnsetS(e.target.value)}
-              className={`tnum mt-1 h-10 w-full rounded-lg border px-3 text-[#F5F5F6] ${
-                onsetError ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#202229]'
+              className={`tnum mt-1 h-10 w-full rounded-lg border px-3 text-[var(--text-primary)] ${
+                onsetError ? 'border-[var(--status-error)] bg-[var(--status-error-bg)]' : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)]'
               }`}
             />
             {onsetError && (
-              <p id="ann-onset-err" className="mt-1 text-[11px] text-[#F36C70]">
+              <p id="ann-onset-err" className="mt-1 text-[11px] text-[var(--status-error)]">
                 {onsetError}
               </p>
             )}
           </div>
           <div>
-            <label htmlFor="ann-duration" className="block font-medium text-[#A5A8B1]">
+            <label htmlFor="ann-duration" className="block font-medium text-[var(--text-secondary)]">
               Duration (s)
             </label>
             <input
@@ -210,12 +210,12 @@ export function AnnotationModal(props: {
               aria-invalid={Boolean(durationError)}
               aria-describedby={durationError ? 'ann-duration-err' : undefined}
               onChange={(e) => setDurationS(e.target.value)}
-              className={`tnum mt-1 h-10 w-full rounded-lg border px-3 text-[#F5F5F6] ${
-                durationError ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#202229]'
+              className={`tnum mt-1 h-10 w-full rounded-lg border px-3 text-[var(--text-primary)] ${
+                durationError ? 'border-[var(--status-error)] bg-[var(--status-error-bg)]' : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)]'
               }`}
             />
             {durationError && (
-              <p id="ann-duration-err" className="mt-1 text-[11px] text-[#F36C70]">
+              <p id="ann-duration-err" className="mt-1 text-[11px] text-[var(--status-error)]">
                 {durationError}
               </p>
             )}
@@ -227,7 +227,7 @@ export function AnnotationModal(props: {
         <button
           type="button"
           onClick={props.onClose}
-          className="ws-btn min-h-10 rounded-lg border border-[#434754] bg-[#202229] px-4 text-[13px] font-medium text-[#F5F5F6] hover:bg-[#272A34]"
+          className="ws-btn min-h-10 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-4 text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
         >
           Cancel
         </button>
@@ -237,7 +237,7 @@ export function AnnotationModal(props: {
           onClick={() => {
             if (!invalid) props.onSave(label, onsetNum, durationNum);
           }}
-          className="ws-btn min-h-10 rounded-lg bg-[#C63338] px-4 text-[13px] font-semibold text-white hover:bg-[#D63E43] active:bg-[#A8292E] disabled:cursor-not-allowed disabled:bg-[#272124] disabled:text-[#8E939E]"
+          className="ws-btn min-h-10 rounded-lg bg-[var(--accent-cta)] px-4 text-[13px] font-semibold text-white hover:bg-[var(--accent-cta-hover)] active:bg-[var(--accent-cta-active)] disabled:cursor-not-allowed disabled:bg-[var(--accent-subtle)] disabled:text-[var(--text-muted)]"
         >
           Save Annotation
         </button>
@@ -271,11 +271,11 @@ export function VasPssModal(props: {
   return (
     <ModalFrame title="Link VAS / PSS Questionnaire Thresholds" onClose={props.onClose}>
       <div className="space-y-3 text-[12px]">
-        <p className="text-[#A5A8B1]">
+        <p className="text-[var(--text-secondary)]">
           Adjust Perceived Stress Scale (PSS) cutoff grouping protocol epochs per participant_id.
         </p>
         <div>
-          <label htmlFor="pss-cutoff" className="block font-medium text-[#A5A8B1]">
+          <label htmlFor="pss-cutoff" className="block font-medium text-[var(--text-secondary)]">
             PSS High-Stress Cutoff (&gt;=)
           </label>
           <input
@@ -287,12 +287,12 @@ export function VasPssModal(props: {
             aria-invalid={Boolean(thresholdError)}
             aria-describedby={thresholdError ? 'pss-cutoff-err' : undefined}
             onChange={(e) => setThreshold(e.target.value)}
-            className={`tnum mt-1 h-10 w-full rounded-lg border px-3 text-[#F5F5F6] ${
-              thresholdError ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#202229]'
+            className={`tnum mt-1 h-10 w-full rounded-lg border px-3 text-[var(--text-primary)] ${
+              thresholdError ? 'border-[var(--status-error)] bg-[var(--status-error-bg)]' : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)]'
             }`}
           />
           {thresholdError && (
-            <p id="pss-cutoff-err" className="mt-1 text-[11px] text-[#F36C70]">
+            <p id="pss-cutoff-err" className="mt-1 text-[11px] text-[var(--status-error)]">
               {thresholdError}
             </p>
           )}
@@ -302,7 +302,7 @@ export function VasPssModal(props: {
         <button
           type="button"
           onClick={props.onClose}
-          className="ws-btn min-h-10 rounded-lg border border-[#434754] bg-[#202229] px-4 text-[13px] font-medium text-[#F5F5F6] hover:bg-[#272A34]"
+          className="ws-btn min-h-10 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-4 text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
         >
           Cancel
         </button>
@@ -312,7 +312,7 @@ export function VasPssModal(props: {
           onClick={() => {
             if (!thresholdError) props.onApply(num);
           }}
-          className="ws-btn min-h-10 rounded-lg bg-[#C63338] px-4 text-[13px] font-semibold text-white hover:bg-[#D63E43] active:bg-[#A8292E] disabled:cursor-not-allowed disabled:bg-[#272124] disabled:text-[#8E939E]"
+          className="ws-btn min-h-10 rounded-lg bg-[var(--accent-cta)] px-4 text-[13px] font-semibold text-white hover:bg-[var(--accent-cta-hover)] active:bg-[var(--accent-cta-active)] disabled:cursor-not-allowed disabled:bg-[var(--accent-subtle)] disabled:text-[var(--text-muted)]"
         >
           Apply PSS Threshold
         </button>
@@ -343,7 +343,7 @@ export function ReportExportModal(props: {
     <ModalFrame title="Export Research Report Bundle" onClose={props.onClose}>
       <div className="space-y-3 text-[12px]">
         <div>
-          <label htmlFor="report-study-title" className="block font-medium text-[#A5A8B1]">
+          <label htmlFor="report-study-title" className="block font-medium text-[var(--text-secondary)]">
             Study Title (Embedded in PDF, CSV & Parquet)
           </label>
           <input
@@ -352,17 +352,17 @@ export function ReportExportModal(props: {
             aria-invalid={Boolean(titleError)}
             aria-describedby={titleError ? 'report-title-err' : undefined}
             onChange={(e) => setStudyTitle(e.target.value)}
-            className={`mt-1 h-10 w-full rounded-lg border px-3 text-[#F5F5F6] ${
-              titleError ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#202229]'
+            className={`mt-1 h-10 w-full rounded-lg border px-3 text-[var(--text-primary)] ${
+              titleError ? 'border-[var(--status-error)] bg-[var(--status-error-bg)]' : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)]'
             }`}
           />
           {titleError && (
-            <p id="report-title-err" className="mt-1 text-[11px] text-[#F36C70]">
+            <p id="report-title-err" className="mt-1 text-[11px] text-[var(--status-error)]">
               {titleError}
             </p>
           )}
         </div>
-        <p className="rounded-lg border border-[#E0AF5A]/40 bg-[#2E2618] p-2.5 text-[11px] text-[#E0AF5A]">
+        <p className="rounded-lg border border-[var(--status-warning)]/40 bg-[var(--status-warning-bg)] p-2.5 text-[11px] text-[var(--status-warning)]">
           Mandatory research-only non-diagnostic disclaimer and SHA-256 provenance digests are embedded automatically.
         </p>
       </div>
@@ -371,7 +371,7 @@ export function ReportExportModal(props: {
           type="button"
           disabled={props.submitting}
           onClick={props.onClose}
-          className="ws-btn min-h-10 rounded-lg border border-[#434754] bg-[#202229] px-4 text-[13px] font-medium text-[#F5F5F6] hover:bg-[#272A34] disabled:opacity-50"
+          className="ws-btn min-h-10 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-4 text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
         >
           Cancel
         </button>
@@ -382,7 +382,7 @@ export function ReportExportModal(props: {
           onClick={() => {
             if (!titleError && !props.submitting) props.onConfirm(studyTitle.trim());
           }}
-          className="ws-btn inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#C63338] px-4 text-[13px] font-semibold text-white hover:bg-[#D63E43] active:bg-[#A8292E] disabled:cursor-not-allowed disabled:bg-[#272124] disabled:text-[#8E939E]"
+          className="ws-btn inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--accent-cta)] px-4 text-[13px] font-semibold text-white hover:bg-[var(--accent-cta-hover)] active:bg-[var(--accent-cta-active)] disabled:cursor-not-allowed disabled:bg-[var(--accent-subtle)] disabled:text-[var(--text-muted)]"
         >
           {props.submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
           <span>{props.submitting ? 'Exporting...' : 'Confirm Export'}</span>

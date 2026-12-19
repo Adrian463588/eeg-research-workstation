@@ -120,18 +120,18 @@ export function QCNotice(props: {
 }) {
   const styles = {
     success: {
-      wrap: 'border-[#45B692]/40 bg-[#182B26] text-[#F5F5F6]',
-      icon: <CheckCircle2 className="h-4 w-4 shrink-0 text-[#45B692]" aria-hidden="true" />,
+      wrap: 'border-[var(--status-success)]/40 bg-[var(--status-success-bg)] text-[var(--text-primary)]',
+      icon: <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--status-success)]" aria-hidden="true" />,
       role: 'status' as const,
     },
     warning: {
-      wrap: 'border-[#E0AF5A]/50 bg-[#2E2618] text-[#F5F5F6]',
-      icon: <AlertTriangle className="h-4 w-4 shrink-0 text-[#E0AF5A]" aria-hidden="true" />,
+      wrap: 'border-[var(--status-warning)]/50 bg-[var(--status-warning-bg)] text-[var(--text-primary)]',
+      icon: <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--status-warning)]" aria-hidden="true" />,
       role: 'status' as const,
     },
     error: {
-      wrap: 'border-[#F36C70]/50 bg-[#351B1E] text-[#F5F5F6]',
-      icon: <XCircle className="h-4 w-4 shrink-0 text-[#F36C70]" aria-hidden="true" />,
+      wrap: 'border-[var(--status-error)]/50 bg-[var(--status-error-bg)] text-[var(--text-primary)]',
+      icon: <XCircle className="h-4 w-4 shrink-0 text-[var(--status-error)]" aria-hidden="true" />,
       role: 'alert' as const,
     },
   }[props.tone];
@@ -150,11 +150,11 @@ export function QCNotice(props: {
         <div className="mt-0.5">{styles.icon}</div>
         <div className="min-w-0">
           <p className="text-[13px] font-semibold">{props.title}</p>
-          <p className="break-words text-[12px] text-[#A5A8B1]">{visibleDetail}</p>
+          <p className="break-words text-[12px] text-[var(--text-secondary)]">{visibleDetail}</p>
           {technicalDetail && (
-            <details className="mt-1.5 text-[11px] text-[#E6B8BA]">
+            <details className="mt-1.5 text-[11px] text-[var(--text-secondary)]">
               <summary className="cursor-pointer font-medium hover:underline">Technical details</summary>
-              <pre className="mt-1 max-h-32 overflow-auto rounded border border-[#5D2A2F] bg-[#1E1012] p-2 font-mono-tech text-[10px] whitespace-pre-wrap">
+              <pre className="mt-1 max-h-32 overflow-auto rounded border border-[var(--status-error)] bg-[var(--bg-canvas)] p-2 font-mono-tech text-[10px] whitespace-pre-wrap">
                 {technicalDetail}
               </pre>
             </details>
@@ -165,7 +165,7 @@ export function QCNotice(props: {
         <button
           type="button"
           onClick={props.onAction}
-          className="ws-btn min-h-9 rounded-lg border border-[#434754] bg-[#202229] px-3 text-[12px] font-medium text-[#F5F5F6] hover:bg-[#272A34]"
+          className="ws-btn min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
         >
           {props.actionLabel}
         </button>
@@ -201,21 +201,21 @@ export function JobProgress(props: {
     <div
       role="status"
       aria-live="polite"
-      className="ws-panel-enter rounded-xl border border-[#434754] bg-[#17191E] p-4"
+      className="ws-panel-enter rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-[13px] font-semibold text-[#F5F5F6]">{props.title}</p>
+            <p className="text-[13px] font-semibold text-[var(--text-primary)]">{props.title}</p>
             {props.status && <OperationStatusBadge status={props.status} />}
             {props.jobId && (
-              <span className="font-mono-tech text-[11px] text-[#8E939E]">{props.jobId}</span>
+              <span className="font-mono-tech text-[11px] text-[var(--text-muted)]">{props.jobId}</span>
             )}
           </div>
-          <p className="mt-0.5 text-[12px] text-[#A5A8B1]">Active step: {props.activeStep}</p>
+          <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">Active step: {props.activeStep}</p>
         </div>
         <div className="flex items-center gap-3">
-          <span className="tnum text-[13px] font-semibold text-[#F5F5F6]">
+          <span className="tnum text-[13px] font-semibold text-[var(--text-primary)]">
             {showIndeterminate ? 'In progress' : `${props.progressPct}%`}
           </span>
           {props.onCancel && (
@@ -224,7 +224,7 @@ export function JobProgress(props: {
               onClick={props.onCancel}
               disabled={props.cancelDisabled || props.canceling}
               aria-busy={props.canceling || undefined}
-              className="ws-btn inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[#F36C70]/50 bg-[#351B1E] px-3 text-[12px] font-medium text-[#F36C70] hover:bg-[#492226] disabled:cursor-not-allowed disabled:opacity-50"
+              className="ws-btn inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--status-error)]/50 bg-[var(--status-error-bg)] px-3 text-[12px] font-medium text-[var(--status-error)] hover:bg-[var(--status-error-bg)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {props.canceling && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
               <span>{props.canceling ? 'Canceling…' : 'Cancel Job'}</span>
@@ -234,7 +234,7 @@ export function JobProgress(props: {
             <button
               type="button"
               onClick={props.onRetry}
-              className="ws-btn min-h-10 rounded-lg border border-[#434754] bg-[#202229] px-3 text-[12px] font-medium text-[#F5F5F6] hover:bg-[#272A34]"
+              className="ws-btn min-h-10 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
             >
               Retry
             </button>
@@ -247,13 +247,13 @@ export function JobProgress(props: {
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={showIndeterminate ? undefined : (props.progressPct ?? 0)}
-        className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#202229]"
+        className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[var(--bg-surface-raised)]"
       >
         {showIndeterminate ? (
-          <div className="ws-indeterminate-bar h-full rounded-full bg-[#E5484D]" />
+          <div className="ws-indeterminate-bar h-full rounded-full bg-[var(--accent-cta)]" />
         ) : (
           <div
-            className="h-full rounded-full bg-[#E5484D] transition-all"
+            className="h-full rounded-full bg-[var(--accent-cta)] transition-all"
             style={{ width: `${Math.max(2, Math.min(100, props.progressPct ?? 0))}%` }}
           />
         )}
@@ -269,22 +269,22 @@ export function EmptyState(props: {
   extraAction?: ReactNode;
 }) {
   return (
-    <section className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#434754] bg-[#17191E] px-6 py-12 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[#30333C] bg-[#202229]">
-        <FileUp className="h-5 w-5 text-[#E5484D]" aria-hidden="true" />
+    <section className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-12 text-center">
+      <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[var(--border-default)] bg-[var(--bg-surface-raised)]">
+        <FileUp className="h-5 w-5 text-[var(--accent-primary)]" aria-hidden="true" />
       </div>
-      <h2 className="mt-4 text-[18px] font-semibold text-[#F5F5F6]">Start your EEG analysis</h2>
-      <p className="mt-1 text-[11px] font-medium text-[#8E939E]">No EEG recording loaded yet</p>
-      <p className="mt-2 max-w-lg text-[13px] text-[#A5A8B1]">
+      <h2 className="mt-4 text-[18px] font-semibold text-[var(--text-primary)]">Start your EEG analysis</h2>
+      <p className="mt-1 text-[11px] font-medium text-[var(--text-muted)]">No EEG recording loaded yet</p>
+      <p className="mt-2 max-w-lg text-[13px] text-[var(--text-secondary)]">
         Import one EDF/BDF file or a multi-participant research folder to begin post-acquisition processing. Supported formats:{' '}
-        <span className="font-mono-tech text-[#F5F5F6]">.edf, .bdf, .vhdr, .set, .fif</span> and explicitly mapped{' '}
-        <span className="font-mono-tech text-[#F5F5F6]">.csv / .xlsx</span>.
+        <span className="font-mono-tech text-[var(--text-primary)]">.edf, .bdf, .vhdr, .set, .fif</span> and explicitly mapped{' '}
+        <span className="font-mono-tech text-[var(--text-primary)]">.csv / .xlsx</span>.
       </p>
       <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
         <button
           type="button"
           onClick={props.onGoImport}
-          className="ws-btn min-h-10 rounded-lg bg-[#C63338] px-5 text-[13px] font-semibold text-white hover:bg-[#D63E43] active:bg-[#A8292E]"
+          className="ws-btn min-h-10 rounded-lg bg-[var(--accent-cta)] px-5 text-[13px] font-semibold text-white hover:bg-[var(--accent-cta-hover)] active:bg-[var(--accent-cta-active)]"
         >
           Import EEG Recording
         </button>
@@ -293,7 +293,7 @@ export function EmptyState(props: {
             <button
               type="button"
               onClick={props.onGoBatch}
-              className="ws-btn min-h-10 rounded-lg border border-[#434754] bg-[#202229] px-4 text-[13px] font-semibold text-[#F5F5F6] hover:bg-[#272A34]"
+              className="ws-btn min-h-10 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-4 text-[13px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
             >
               Import Research Batch
             </button>
@@ -302,7 +302,7 @@ export function EmptyState(props: {
           <button
             type="button"
             onClick={props.onOpenHelp}
-            className="ws-btn min-h-10 rounded-lg border border-transparent px-3 text-[12px] font-medium text-[#A5A8B1] hover:bg-[#202229] hover:text-[#F5F5F6]"
+            className="ws-btn min-h-10 rounded-lg border border-transparent px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-raised)] hover:text-[var(--text-primary)]"
           >
             Open Offline Help & Manual
           </button>
@@ -378,14 +378,14 @@ export const SignalWaveformSvg = memo(function SignalWaveformSvg(props: {
 
   if (tracesToShow.length === 0) {
     return (
-      <div className="flex min-h-44 flex-col items-center justify-center rounded-xl border border-dashed border-[#30333C] bg-[#0B0C0F] p-6 text-center text-[12px] text-[#8E939E]">
+      <div className="flex min-h-44 flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-canvas)] p-6 text-center text-[12px] text-[var(--text-muted)]">
         <span>{props.emptyMessage ?? 'No real signal window loaded for this recording yet.'}</span>
       </div>
     );
   }
 
   return (
-    <div className="w-full overflow-hidden rounded-xl border border-[#30333C] bg-[#0B0C0F] p-2">
+    <div className="w-full overflow-hidden rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2">
       <svg
         viewBox={`0 0 ${width} ${height}`}
         className="h-auto w-full"
@@ -399,7 +399,7 @@ export const SignalWaveformSvg = memo(function SignalWaveformSvg(props: {
             x2={width * frac}
             y1={0}
             y2={height}
-            stroke="#1C1F26"
+            stroke="var(--bg-surface)"
             strokeDasharray="3 4"
           />
         ))}
@@ -428,7 +428,7 @@ export const SignalWaveformSvg = memo(function SignalWaveformSvg(props: {
 
           return (
             <g key={tr.channel}>
-              <line x1={60} x2={width} y1={cy} y2={cy} stroke="#17191E" />
+              <line x1={60} x2={width} y1={cy} y2={cy} stroke="var(--bg-surface)" />
               <text
                 x={8}
                 y={cy + 4}
@@ -444,7 +444,7 @@ export const SignalWaveformSvg = memo(function SignalWaveformSvg(props: {
                   d={dCompare}
                   transform="translate(62,0)"
                   fill="none"
-                  stroke="#8E939E"
+                  stroke="var(--text-muted)"
                   strokeOpacity={dimmed ? 0.2 : 0.45}
                   strokeDasharray="3 2"
                   strokeWidth={1.15}
@@ -468,7 +468,7 @@ export const SignalWaveformSvg = memo(function SignalWaveformSvg(props: {
           );
         })}
       </svg>
-      <div className="mt-1 flex items-center justify-between px-2 text-[11px] text-[#8E939E]">
+      <div className="mt-1 flex items-center justify-between px-2 text-[11px] text-[var(--text-muted)]">
         <span>Scale: ±{props.gainUv} µV/div</span>
         <span className="tnum">
           Window: {props.offsetS.toFixed(1)} s – {(props.offsetS + winDur).toFixed(1)} s

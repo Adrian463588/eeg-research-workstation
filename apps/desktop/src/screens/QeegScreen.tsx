@@ -898,7 +898,7 @@ export function QeegScreen({
   return (
     <section className="grid min-w-0 gap-4" aria-label="QEEG Brain Mapping">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-[#A5A8B1]">
+        <p className="text-sm text-[var(--text-secondary)]">
           Verify scalp electrode locations and explore authentic MNE band-power topographies with Welch PSD provenance.
         </p>
         <div className="flex flex-wrap items-center gap-2">
@@ -924,7 +924,7 @@ export function QeegScreen({
 
       {!desktop && <p role="status">Open the Windows desktop app to process cleaned recordings.</p>}
       {notice && (
-        <p role="alert" className="rounded-lg border border-[#9D4A50] bg-[#351B1E] p-3 text-sm text-[#F5F5F6]">
+        <p role="alert" className="rounded-lg border border-[var(--status-error)] bg-[var(--status-error-bg)] p-3 text-sm text-[var(--text-primary)]">
           {notice}
         </p>
       )}
@@ -939,7 +939,7 @@ export function QeegScreen({
         {(!source || changingSource) && (
           <section aria-label="Data Source Switcher" className={`${SURFACE_CLS} grid gap-3 p-3.5`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-[#F5F5F6]">Select Data Source</h2>
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">Select Data Source</h2>
               {source && (
                 <button
                   type="button"
@@ -970,13 +970,13 @@ export function QeegScreen({
 
             {catalog && (
               <div className="grid gap-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#111216] px-3 py-2 text-xs">
-                  <span className="font-medium text-[#F5F5F6]">Active: {activeSourceLabel}</span>
-                  <span className="text-[#A5A8B1]">{catalog.records.length} eligible recordings</span>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-xs">
+                  <span className="font-medium text-[var(--text-primary)]">Active: {activeSourceLabel}</span>
+                  <span className="text-[var(--text-secondary)]">{catalog.records.length} eligible recordings</span>
                 </div>
 
                 {catalog.unavailable.length > 0 && (
-                  <details className="break-words text-xs text-[#A5A8B1]">
+                  <details className="break-words text-xs text-[var(--text-secondary)]">
                     <summary className="min-h-11 cursor-pointer py-2">
                       Unavailable recordings ({catalog.unavailable.length})
                     </summary>
@@ -1040,8 +1040,8 @@ export function QeegScreen({
                 )}
 
                 {current && source?.source !== 'single' && (
-                  <details className="rounded-lg border border-[#30333C] bg-[#111216] px-3 py-2 text-xs">
-                    <summary className="min-h-11 cursor-pointer py-2 text-[#A5A8B1] hover:text-[#F5F5F6]">
+                  <details className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-xs">
+                    <summary className="min-h-11 cursor-pointer py-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
                       Batch selections &amp; pre/post comparison ({selections.length || 1} queued)
                     </summary>
                     <div className="mt-2 grid gap-2">
@@ -1089,26 +1089,26 @@ export function QeegScreen({
 
         {/* CONTEXT BAR */}
         {current && !changingSource && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#111216] px-3.5 py-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs">
             <div className="flex flex-wrap items-center gap-3">
-              <span className="font-semibold text-[#F5F5F6]">{recordLabel(current)}</span>
+              <span className="font-semibold text-[var(--text-primary)]">{recordLabel(current)}</span>
               {inspection && (
-                <span className="text-[#A5A8B1]">
+                <span className="text-[var(--text-secondary)]">
                   {inspection.passband_hz.join('–')} Hz · {inspection.reference} ref
                   {inspection.duration_s ? ` · ${inspection.duration_s.toFixed(1)} s` : ''}
                 </span>
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded bg-[#1F2228] px-2 py-0.5 font-medium text-[#A5A8B1]">
-                {recognizedCount} recognized · <span className="text-[#45B692]">{mappedCount} mapped</span> · <span className="text-[#E0AF5A]">{unmappedCount} excluded</span>
+              <span className="rounded bg-[var(--bg-surface)] px-2 py-0.5 font-medium text-[var(--text-secondary)]">
+                {recognizedCount} recognized · <span className="text-[var(--status-success)]">{mappedCount} mapped</span> · <span className="text-[var(--status-warning)]">{unmappedCount} excluded</span>
               </span>
               <span
                 className={`rounded px-2 py-0.5 font-semibold text-[11px] ${
                   currentSpatialMode === 'full_scalp'
-                    ? 'bg-[#1D3B2E] text-[#45B692]'
+                    ? 'bg-[var(--status-success-bg)] text-[var(--status-success)]'
                     : currentSpatialMode === 'regional'
-                      ? 'bg-[#3B301D] text-[#E0AF5A]'
+                      ? 'bg-[var(--status-warning-bg)] text-[var(--status-warning)]'
                       : 'bg-[#2E203B] text-[#B084CC]'
                 }`}
               >
@@ -1122,7 +1122,7 @@ export function QeegScreen({
         {current && (
           <section aria-label="Electrode and Montage Review" className={`${SURFACE_CLS} grid content-start gap-3 p-3.5`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-[#F5F5F6]">Electrode &amp; Montage Review</h2>
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">Electrode &amp; Montage Review</h2>
               <button
                 type="button"
                 className={ACTION_CLS + ' !min-h-8 !py-1 text-xs'}
@@ -1161,12 +1161,12 @@ export function QeegScreen({
                 {standard && (
                   <div className="grid gap-1 text-xs">
                     <label htmlFor="qeeg-montage-reviewer" className="font-medium">
-                      Montage reviewer <span className="text-xs font-normal text-[#FCA5A5]">(required)</span>
+                      Montage reviewer <span className="text-xs font-normal text-[var(--status-error)]">(required)</span>
                     </label>
                     <input
                       id="qeeg-montage-reviewer"
                       ref={reviewerInputRef}
-                      className={missingReviewer ? `${CONTROL_CLS} text-xs !border-[#E5484D]` : `${CONTROL_CLS} text-xs`}
+                      className={missingReviewer ? `${CONTROL_CLS} text-xs !border-[var(--accent-primary)]` : `${CONTROL_CLS} text-xs`}
                       value={reviewer}
                       maxLength={80}
                       required
@@ -1179,7 +1179,7 @@ export function QeegScreen({
                         setNotice('');
                       }}
                     />
-                    <span id="qeeg-reviewer-help" className={missingReviewer ? 'text-[11px] text-[#E0AF5A]' : 'text-[11px] text-[#A5A8B1]'}>
+                    <span id="qeeg-reviewer-help" className={missingReviewer ? 'text-[11px] text-[var(--status-warning)]' : 'text-[11px] text-[var(--text-secondary)]'}>
                       {missingReviewer
                         ? "Enter the reviewing researcher's name before inspecting electrodes or generating scalp maps."
                         : 'Recorded in methods.json for montage provenance.'}
@@ -1232,14 +1232,14 @@ export function QeegScreen({
               </div>
 
               {inspection && (
-                <div className="grid gap-1.5 break-words rounded-lg border border-[#30333C] bg-[#111216] p-2.5 text-xs">
-                  <strong className={inspection.montage.issue ? 'text-[#E0AF5A]' : 'text-[#45B692]'}>
+                <div className="grid gap-1.5 break-words rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2.5 text-xs">
+                  <strong className={inspection.montage.issue ? 'text-[var(--status-warning)]' : 'text-[var(--status-success)]'}>
                     {inspection.montage.issue
                       ? [inspection.montage.code, inspection.montage.issue].filter(Boolean).join(' · ')
                       : `Verified geometry · ${inspection.montage.source}`}
                   </strong>
                   {Object.keys(inspection.montage.spatial_exclusions ?? {}).length > 0 && (
-                    <span className="text-[#A5A8B1]">
+                    <span className="text-[var(--text-secondary)]">
                       Unverified spatial positions · {Object.keys(inspection.montage.spatial_exclusions ?? {}).join(', ')}
                     </span>
                   )}
@@ -1250,27 +1250,27 @@ export function QeegScreen({
                       </button>
                     )}
                   <details>
-                    <summary className="min-h-8 cursor-pointer py-1 text-[#A5A8B1] hover:text-[#F5F5F6]">
+                    <summary className="min-h-8 cursor-pointer py-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
                       Review channel positions and reference labels
                     </summary>
-                    <div className="max-h-48 overflow-auto rounded-lg border border-[#30333C] bg-[#17191E] mt-1">
+                    <div className="max-h-48 overflow-auto rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] mt-1">
                       <table className="w-full text-left text-xs">
-                        <thead className="sticky top-0 bg-[#202229] text-[#A5A8B1]">
+                        <thead className="sticky top-0 bg-[var(--bg-surface-raised)] text-[var(--text-secondary)]">
                           <tr>
                             {['Original', 'Proposed Site', 'Ref', 'Region', 'QC', 'Coordinate (m)'].map((col) => (
                               <th key={col} scope="col" className="px-2 py-1.5 font-semibold">{col}</th>
                             ))}
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#30333C]">
+                        <tbody className="divide-y divide-[var(--border-default)]">
                           {inspection.channel_details.map((row) => (
                             <tr key={row.channel}>
-                              <th scope="row" className="px-2 py-1.5 font-mono text-[#F5F5F6]">{row.channel}</th>
+                              <th scope="row" className="px-2 py-1.5 font-mono text-[var(--text-primary)]">{row.channel}</th>
                               <td className="px-2 py-1.5">{inspection.montage.mapping[row.channel] ?? row.site ?? 'unmapped'}</td>
-                              <td className="px-2 py-1.5 text-[#A5A8B1]">{row.reference ?? '—'}</td>
-                              <td className="px-2 py-1.5 text-[#A5A8B1]">{row.region}</td>
+                              <td className="px-2 py-1.5 text-[var(--text-secondary)]">{row.reference ?? '—'}</td>
+                              <td className="px-2 py-1.5 text-[var(--text-secondary)]">{row.region}</td>
                               <td className="px-2 py-1.5">{row.qc}</td>
-                              <td className="px-2 py-1.5 font-mono text-[#A5A8B1]">
+                              <td className="px-2 py-1.5 font-mono text-[var(--text-secondary)]">
                                 {row.coordinate_m ? row.coordinate_m.map((v) => v.toFixed(3)).join(', ') : 'Not verified'}
                               </td>
                             </tr>
@@ -1292,7 +1292,7 @@ export function QeegScreen({
               {/* Left: Presets, Metric, Scale, Interval */}
               <div className="flex flex-wrap items-center gap-2.5">
                 <div className="flex items-center gap-1.5 text-xs">
-                  <label htmlFor="qeeg-preset-select" className="text-[#A5A8B1]">Band preset:</label>
+                  <label htmlFor="qeeg-preset-select" className="text-[var(--text-secondary)]">Band preset:</label>
                   <select
                     id="qeeg-preset-select"
                     aria-label="Band preset"
@@ -1324,7 +1324,7 @@ export function QeegScreen({
                 </div>
 
                 <div className="flex items-center gap-1.5 text-xs">
-                  <label htmlFor="qeeg-metric-select" className="text-[#A5A8B1]">Metric:</label>
+                  <label htmlFor="qeeg-metric-select" className="text-[var(--text-secondary)]">Metric:</label>
                   <select
                     id="qeeg-metric-select"
                     aria-label="Power metric"
@@ -1343,7 +1343,7 @@ export function QeegScreen({
                 </div>
 
                 <div className="flex items-center gap-1.5 text-xs">
-                  <label htmlFor="qeeg-scale-select" className="text-[#A5A8B1]">Scale:</label>
+                  <label htmlFor="qeeg-scale-select" className="text-[var(--text-secondary)]">Scale:</label>
                   <select
                     id="qeeg-scale-select"
                     aria-label="Color scale"
@@ -1358,7 +1358,7 @@ export function QeegScreen({
 
                 {source?.source !== 'single' && (catalog?.records.length ?? 0) > 1 && (
                   <div className="flex items-center gap-1.5 text-xs">
-                    <label htmlFor="qeeg-batch-scope-select" className="text-[#A5A8B1]">Scope:</label>
+                    <label htmlFor="qeeg-batch-scope-select" className="text-[var(--text-secondary)]">Scope:</label>
                     <select
                       id="qeeg-batch-scope-select"
                       aria-label="Batch execution scope"
@@ -1373,7 +1373,7 @@ export function QeegScreen({
                 )}
 
                 <div className="flex items-center gap-1 text-xs">
-                  <span className="text-[#A5A8B1]">Time:</span>
+                  <span className="text-[var(--text-secondary)]">Time:</span>
                   <input
                     type="number"
                     min="0"
@@ -1385,7 +1385,7 @@ export function QeegScreen({
                     onChange={(e) => setTimeStart(e.target.value)}
                     className={CONTROL_CLS + ' !w-16 !min-h-9 !py-1 text-xs text-center'}
                   />
-                  <span className="text-[#717582]">–</span>
+                  <span className="text-[var(--border-strong)]">–</span>
                   <input
                     type="number"
                     min="0"
@@ -1406,13 +1406,13 @@ export function QeegScreen({
                   type="button"
                   data-onboarding="qeeg-channels"
                   data-onboarding-target="qeeg-channels"
-                  className={`${ACTION_CLS} !min-h-9 !py-1 text-xs ${channelSelectorOpen ? '!border-[#E5484D] text-[#F5F5F6]' : ''}`}
+                  className={`${ACTION_CLS} !min-h-9 !py-1 text-xs ${channelSelectorOpen ? '!border-[var(--accent-primary)] text-[var(--text-primary)]' : ''}`}
                   onClick={() => setChannelSelectorOpen((v) => !v)}
                 >
                   <span className="inline-flex items-center gap-1.5">
-                    <Layers className="h-3.5 w-3.5 text-[#E5484D]" aria-hidden="true" />
+                    <Layers className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
                     <span>Channels</span>
-                    <span className="rounded bg-[#202229] px-1.5 py-0.5 font-mono text-[10px] text-[#A5A8B1]">
+                    <span className="rounded bg-[var(--bg-surface-raised)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]">
                       {selectedChannels.length ? selectedChannels.length : mappedCount}/{recognizedCount}
                     </span>
                   </span>
@@ -1422,7 +1422,7 @@ export function QeegScreen({
                   type="button"
                   data-onboarding="qeeg-montage"
                   data-onboarding-target="qeeg-montage"
-                  className={`${ACTION_CLS} !min-h-9 !py-1 text-xs ${missingReviewer ? '!border-[#E0AF5A] text-[#E0AF5A]' : ''}`}
+                  className={`${ACTION_CLS} !min-h-9 !py-1 text-xs ${missingReviewer ? '!border-[var(--status-warning)] text-[var(--status-warning)]' : ''}`}
                   onClick={() => {
                     setMontageModalError('');
                     setMontageModalOpen(true);
@@ -1430,13 +1430,13 @@ export function QeegScreen({
                 >
                   <span className="inline-flex items-center gap-1.5">
                     <span>Montage: {standard ? '10–20' : 'Needed'}</span>
-                    {missingReviewer && <span className="h-1.5 w-1.5 rounded-full bg-[#E0AF5A]" aria-hidden="true" />}
+                    {missingReviewer && <span className="h-1.5 w-1.5 rounded-full bg-[var(--status-warning)]" aria-hidden="true" />}
                   </span>
                 </button>
 
                 <button
                   type="button"
-                  className={`${ACTION_CLS} !min-h-9 !py-1 text-xs ${techDrawerOpen ? '!border-[#A5A8B1]' : ''}`}
+                  className={`${ACTION_CLS} !min-h-9 !py-1 text-xs ${techDrawerOpen ? '!border-[var(--text-secondary)]' : ''}`}
                   onClick={() => setTechDrawerOpen((v) => !v)}
                   title="Welch & Figure settings"
                 >
@@ -1539,7 +1539,7 @@ export function QeegScreen({
 
             {/* Collapsible Channels Drawer */}
             {channelSelectorOpen && (
-              <div className="mt-2 border-t border-[#30333C] pt-3">
+              <div className="mt-2 border-t border-[var(--border-default)] pt-3">
                 <QeegChannelSelector
                   channels={channelItems}
                   selectedChannels={selectedChannels.length ? selectedChannels : channelItems.filter((c) => c.eligible).map((c) => c.channel)}
@@ -1553,9 +1553,9 @@ export function QeegScreen({
             <details
               open={techDrawerOpen}
               onToggle={(e) => setTechDrawerOpen((e.target as HTMLDetailsElement).open)}
-              className="mt-2 rounded-lg border border-[#30333C] bg-[#111216] px-3 py-1 text-sm"
+              className="mt-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-1 text-sm"
             >
-              <summary className="flex min-h-11 cursor-pointer items-center gap-2 py-2 text-[#A5A8B1] hover:text-[#F5F5F6]">
+              <summary className="flex min-h-11 cursor-pointer items-center gap-2 py-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
                 <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Welch and figure settings</span>
               </summary>
@@ -1607,9 +1607,9 @@ export function QeegScreen({
 
         {/* STALE CONFIGURATION BANNER */}
         {isStale && !needsMontageReview && !missingReviewer && (
-          <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E0AF5A]/60 bg-[#2E2618] px-3.5 py-2.5 text-xs text-[#F5F5F6]">
+          <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--status-warning)]/60 bg-[var(--status-warning-bg)] px-3.5 py-2.5 text-xs text-[var(--text-primary)]">
             <div className="flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-[#E0AF5A] shrink-0" aria-hidden="true" />
+              <AlertTriangle className="h-4 w-4 text-[var(--status-warning)] shrink-0" aria-hidden="true" />
               <span>Configuration changed since this figure was generated. Refresh to recompute MNE spectral values.</span>
             </div>
             <button
@@ -1626,7 +1626,7 @@ export function QeegScreen({
         {/* SECTION D: BRAIN MAP RESULTS (MAIN VISUAL STAGE) */}
         <section aria-label="QEEG results" aria-busy={!!busy} className={`${SURFACE_CLS} grid content-start gap-4`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-semibold text-[#F5F5F6]">D. Brain Map Results · Figures and channel power</h2>
+            <h2 className="font-semibold text-[var(--text-primary)]">D. Brain Map Results · Figures and channel power</h2>
             {(!result && runId && !busy) && (
               <button type="button" className={ACTION_CLS} onClick={() => run(runId)}>
                 Resume latest job
@@ -1639,7 +1639,7 @@ export function QeegScreen({
               <div role="status" className="grid gap-2 text-sm">
                 <p>{jobId ? stage : busy}</p>
                 {jobId && (
-                  <progress className="h-2 w-full accent-[#E5484D]" aria-label="QEEG background job" max={100} value={progress ?? undefined} />
+                  <progress className="h-2 w-full accent-[var(--accent-primary)]" aria-label="QEEG background job" max={100} value={progress ?? undefined} />
                 )}
               </div>
               <QeegTopomapSkeleton />
@@ -1647,7 +1647,7 @@ export function QeegScreen({
           )}
 
           {!result && !busy && (
-            <p className="rounded-lg border border-dashed border-[#30333C] bg-[#111216] p-6 text-center text-sm text-[#A5A8B1]">
+            <p className="rounded-lg border border-dashed border-[var(--border-default)] bg-[var(--bg-canvas)] p-6 text-center text-sm text-[var(--text-secondary)]">
               Select cleaned EEG and click <strong>Generate QEEG</strong> to render MNE spectral topographies and inspect per-electrode Welch PSDs.
             </p>
           )}
@@ -1687,10 +1687,10 @@ export function QeegScreen({
           )}
 
           {result && result.items.length === 1 && result.items.map((item) => (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#30333C] py-2" key={item.item}>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-default)] py-2" key={item.item}>
               <div className="min-w-0 break-words text-sm">
                 <strong>{item.label}</strong>
-                <p className="text-[#A5A8B1]">{item.status === 'MAPPED' ? 'Figure and tables ready' : item.issue}</p>
+                <p className="text-[var(--text-secondary)]">{item.status === 'MAPPED' ? 'Figure and tables ready' : item.issue}</p>
               </div>
               {item.status !== 'FAILED' && (
                 <button type="button" disabled={!!busy} className={ACTION_CLS} onClick={() => openPreview(item.item)}>
@@ -1701,8 +1701,8 @@ export function QeegScreen({
           ))}
 
           {needsMontageReview && !preview?.png && !busy && (
-            <div className="grid gap-2 rounded-lg border border-[#9A7432] bg-[#241D14] p-4 text-sm text-[#F5F5F6]">
-              <strong className="text-[#E0AF5A]">Scalp map requires reviewed Standard 10–20 montage</strong>
+            <div className="grid gap-2 rounded-lg border border-[var(--status-warning)] bg-[var(--status-warning-bg)] p-4 text-sm text-[var(--text-primary)]">
+              <strong className="text-[var(--status-warning)]">Scalp map requires reviewed Standard 10–20 montage</strong>
               <p>
                 EDF/BDF recordings do not embed 3D digitized head coordinates. Apply reviewed Standard 10–20 mapping (parses 10–20 scalp labels and omits unmapped channels like Add_lead), enter Montage reviewer, then click Generate QEEG.
               </p>
@@ -1772,7 +1772,7 @@ export function QeegScreen({
             />
           )}
 
-          <p className="text-xs text-[#A5A8B1]">
+          <p className="text-xs text-[var(--text-secondary)]">
             {catalog?.normative ?? 'BLOCKED — VALIDATED REFERENCE REQUIRED'} · Normative Z-scores
           </p>
         </section>

@@ -35,10 +35,10 @@ export function FieldRequirementBadge({
   kind: 'required' | 'optional' | 'review' | 'blocked';
 }) {
   const styles = {
-    required: 'border-[#E5484D]/45 bg-[#302024] text-[#F36C70]',
-    optional: 'border-[#30333C] bg-[#202229] text-[#A5A8B1]',
-    review: 'border-[#E0AF5A]/45 bg-[#2E2618] text-[#E0AF5A]',
-    blocked: 'border-[#F36C70]/45 bg-[#351B1E] text-[#F36C70]',
+    required: 'border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)]',
+    optional: 'border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-muted)]',
+    review: 'border-[var(--status-warning)]/45 bg-[var(--status-warning-bg)] text-[var(--status-warning)]',
+    blocked: 'border-[var(--status-error)]/45 bg-[var(--status-error-bg)] text-[var(--status-error)]',
   }[kind];
   const label = {
     required: 'Required',
@@ -48,7 +48,7 @@ export function FieldRequirementBadge({
   }[kind];
   return (
     <span
-      className={`ml-1.5 inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-semibold tracking-wide uppercase ${styles}`}
+      className={`ml-1.5 inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium ${styles}`}
     >
       {label}
     </span>
@@ -93,14 +93,14 @@ export function WelcomeGoalSelector({
   return (
     <section
       aria-label="Choose research workflow"
-      className="ws-panel-enter rounded-xl border border-[#30333C] bg-[#17191E] p-4"
+      className="ws-panel-enter rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="text-[14px] font-semibold text-[#F5F5F6]">
+          <p className="text-[14px] font-semibold text-[var(--text-primary)]">
             Choose your workflow (optional)
           </p>
-          <p className="text-[12px] text-[#A5A8B1]">
+          <p className="text-[12px] text-[var(--text-secondary)]">
             Highlights relevant next actions offline without restricting any sidebar tools.
           </p>
         </div>
@@ -112,7 +112,7 @@ export function WelcomeGoalSelector({
             type="button"
             aria-label="Close workflow selector"
             onClick={onDismiss}
-            className="ws-btn flex h-8 w-8 items-center justify-center rounded-lg border border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:text-[#F5F5F6]"
+            className="ws-btn flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -131,18 +131,18 @@ export function WelcomeGoalSelector({
               aria-pressed={active}
               className={`ws-btn flex min-h-11 flex-col items-start rounded-lg border p-3 text-left ${
                 active
-                  ? 'border-[#E5484D] bg-[#302024]'
-                  : 'border-[#30333C] bg-[#202229] hover:border-[#62687A] hover:bg-[#272A34]'
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)]'
+                  : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]'
               }`}
             >
               <div className="flex items-center gap-2">
                 <Icon
-                  className={`h-4 w-4 ${active ? 'text-[#E5484D]' : 'text-[#A5A8B1]'}`}
+                  className={`h-4 w-4 ${active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'}`}
                   aria-hidden="true"
                 />
-                <span className="text-[13px] font-semibold text-[#F5F5F6]">{g.title}</span>
+                <span className="text-[13px] font-semibold text-[var(--text-primary)]">{g.title}</span>
               </div>
-              <span className="mt-1 text-[11px] leading-relaxed text-[#A5A8B1]">{g.detail}</span>
+              <span className="mt-1 text-[11px] leading-relaxed text-[var(--text-secondary)]">{g.detail}</span>
             </button>
           );
         })}
@@ -171,7 +171,7 @@ export function DockableTaskChecklist({
   return (
     <section
       aria-label={heading}
-      className="mb-4 rounded-xl border border-[#30333C] bg-[#17191E] px-4 py-2.5"
+      className="mb-4 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -179,21 +179,21 @@ export function DockableTaskChecklist({
             type="button"
             aria-expanded={!collapsed}
             onClick={onToggleCollapsed}
-            className="ws-btn inline-flex min-h-9 items-center gap-2 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[12px] font-semibold text-[#F5F5F6] hover:bg-[#272A34]"
+            className="ws-btn inline-flex min-h-9 items-center gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 text-[12px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
           >
             <span>{heading}</span>
-            <span className="tnum rounded-full bg-[#111216] px-2 py-0.5 text-[11px] text-[#45B692]">
+            <span className="tnum rounded-full bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px] text-[var(--status-success)]">
               {doneCount}/{totalCount}
             </span>
             {collapsed ? (
-              <ChevronDown className="h-3.5 w-3.5 text-[#A5A8B1]" aria-hidden="true" />
+              <ChevronDown className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
             ) : (
-              <ChevronUp className="h-3.5 w-3.5 text-[#A5A8B1]" aria-hidden="true" />
+              <ChevronUp className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
             )}
           </button>
 
           {workflowState.recommendedAction && (
-            <span className="text-[12px] text-[#A5A8B1]">
+            <span className="text-[12px] text-[var(--text-secondary)]">
               Next:{' '}
               <button
                 type="button"
@@ -201,7 +201,7 @@ export function DockableTaskChecklist({
                   workflowState.recommendedAction &&
                   onNavigateStep(workflowState.recommendedAction.route, workflowState.recommendedAction.tab)
                 }
-                className="font-semibold text-[#F5F5F6] underline decoration-[#E5484D] underline-offset-4 hover:text-white"
+                className="font-semibold text-[var(--text-primary)] underline decoration-[var(--accent-primary)] underline-offset-4 hover:text-[var(--accent-primary)]"
               >
                 {workflowState.recommendedAction.label}
               </button>
@@ -212,15 +212,15 @@ export function DockableTaskChecklist({
         <button
           type="button"
           onClick={onOpenHelp}
-          className="ws-btn inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-[#A5A8B1] hover:bg-[#202229] hover:text-[#F5F5F6]"
+          className="ws-btn inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-raised)] hover:text-[var(--text-primary)]"
         >
-          <BookOpen className="h-3.5 w-3.5 text-[#E5484D]" aria-hidden="true" />
+          <BookOpen className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
           <span>Workflow Guide</span>
         </button>
       </div>
 
       {!collapsed && (
-        <div className="mt-3 grid grid-cols-1 gap-2 border-t border-[#30333C] pt-3 sm:grid-cols-5">
+        <div className="mt-3 grid grid-cols-1 gap-2 border-t border-[var(--border-default)] pt-3 sm:grid-cols-5">
           {workflowState.checklist.map((item) => (
             <button
               key={item.id}
@@ -229,14 +229,14 @@ export function DockableTaskChecklist({
               title={item.blockedReason ?? item.label}
               className={`ws-btn flex min-h-11 items-start gap-2 rounded-lg border px-2.5 py-2 text-left text-[11px] ${
                 item.done
-                  ? 'border-[#45B692]/35 bg-[#182B26]/80 text-[#F5F5F6] hover:bg-[#1E3730]'
-                  : 'border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:border-[#434754] hover:text-[#F5F5F6]'
+                  ? 'border-[var(--status-success)]/35 bg-[var(--status-success-bg)]/80 text-[var(--text-primary)] hover:bg-[var(--status-success-bg)]'
+                  : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
               }`}
             >
               {item.done ? (
-                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#45B692]" aria-hidden="true" />
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--status-success)]" aria-hidden="true" />
               ) : (
-                <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#8E939E]" aria-hidden="true" />
+                <Circle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
               )}
               <span className="min-w-0 leading-snug">{item.label}</span>
             </button>
@@ -401,7 +401,7 @@ export function AnchoredSpotlightPopover({
     <>
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed z-[var(--z-scrim)] rounded-lg border-2 border-[#E5484D] shadow-[0_0_0_2px_rgba(229,72,77,0.35)]"
+        className="pointer-events-none fixed z-[var(--z-scrim)] rounded-lg border-2 border-[var(--accent-primary)] shadow-[0_0_0_2px_rgba(229,72,77,0.35)]"
         style={{
           top: Math.max(2, targetRect.top - 4),
           left: Math.max(2, targetRect.left - 4),
@@ -414,14 +414,14 @@ export function AnchoredSpotlightPopover({
         role="region"
         aria-labelledby={titleId}
         aria-describedby={descId}
-        className="ws-panel-enter fixed z-[var(--z-spotlight)] w-[340px] max-w-[calc(100vw-24px)] rounded-xl border border-[#E5484D] bg-[#17191E] p-4 text-[#F5F5F6] shadow-2xl"
+        className="ws-panel-enter fixed z-[var(--z-spotlight)] w-[340px] max-w-[calc(100vw-24px)] rounded-xl border border-[var(--accent-primary)] bg-[var(--bg-surface)] p-4 text-[var(--text-primary)] shadow-2xl"
         style={{
           top: coords.top,
           left: coords.left,
         }}
       >
         <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#F36C70]">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--status-error)]">
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
             <span>
               Step {step.stepNumber} of {step.totalSteps}
@@ -431,25 +431,25 @@ export function AnchoredSpotlightPopover({
             type="button"
             aria-label="Close guide popover"
             onClick={() => onDismissStep(step.id)}
-            className="ws-btn flex h-7 w-7 items-center justify-center rounded-md text-[#A5A8B1] hover:bg-[#272A34] hover:text-[#F5F5F6]"
+            className="ws-btn flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
 
-        <h3 id={titleId} className="mt-1.5 text-[14px] font-semibold text-[#F5F5F6]">
+        <h3 id={titleId} className="mt-1.5 text-[14px] font-semibold text-[var(--text-primary)]">
           {step.title}
         </h3>
-        <p id={descId} className="mt-1 text-[12px] leading-relaxed text-[#A5A8B1]">
+        <p id={descId} className="mt-1 text-[12px] leading-relaxed text-[var(--text-secondary)]">
           {step.description}
         </p>
         {step.nextPreview && (
-          <p className="mt-2 rounded-md border border-[#30333C] bg-[#111216] px-2.5 py-1.5 text-[11px] text-[#A5A8B1]">
+          <p className="mt-2 rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)]">
             {step.nextPreview}
           </p>
         )}
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#30333C] pt-2.5">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-default)] pt-2.5">
           <div className="flex items-center gap-1.5">
             {onBack && step.prevStepId && (
               <ActionButton variant="secondary" size="sm" onClick={onBack}>
@@ -460,7 +460,7 @@ export function AnchoredSpotlightPopover({
               Maybe Later
             </ActionButton>
           </div>
-          <span className="text-[11px] text-[#8E939E]">Esc to dismiss</span>
+          <span className="text-[11px] text-[var(--text-muted)]">Esc to dismiss</span>
         </div>
       </aside>
     </>,
@@ -629,7 +629,7 @@ export function OfflineHelpHub({
           </label>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-[220px_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-[260px_minmax(0,1fr)]">
           <nav aria-label="Help topics" className="space-y-1">
             {filteredTopics.map((topic) => (
               <button
@@ -637,14 +637,19 @@ export function OfflineHelpHub({
                 type="button"
                 aria-pressed={activeTopic.id === topic.id}
                 onClick={() => onChangeTopic(topic.id)}
-                className={`ws-btn flex min-h-9 w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[13px] font-medium ${
+                className={`ws-btn flex min-h-10 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-[13px] font-medium ${
                   activeTopic.id === topic.id
-                    ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)] text-[var(--text-primary)]'
-                    : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                    ? 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                    : 'border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <HelpCircle className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
-                <span className="truncate">{topic.title}</span>
+                <HelpCircle
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    activeTopic.id === topic.id ? 'text-[var(--accent-primary)]' : 'text-[var(--text-muted)]'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="leading-snug">{topic.title}</span>
               </button>
             ))}
           </nav>

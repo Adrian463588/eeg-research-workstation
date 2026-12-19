@@ -595,17 +595,17 @@ export function AssistantScreen(props: AssistantScreenProps) {
 
   return (
     <div className="mx-auto flex h-full max-w-6xl flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#30333C] pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-default)] pb-3">
         <div className="min-w-0">
-          <h1 className="text-[20px] font-bold tracking-tight text-[#F5F5F6]">AI Research Assistant</h1>
-          <p className="text-[12px] text-[#A5A8B1]">
-            GelombangAI · Ask your EEG data. See the evidence. (Non-diagnostic research scope)
+          <h1 className="text-[24px] leading-8 font-semibold tracking-tight text-[var(--text-primary)]">AI Research Assistant</h1>
+          <p className="mt-0.5 text-[14px] leading-5 text-[var(--text-secondary)]">
+            GelombangAI · Ask your EEG data and inspect the supporting evidence.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <div className="flex items-center gap-1.5 rounded-lg border border-[#30333C] bg-[#17191E] px-2.5 py-1.5 text-[12px] text-[#F5F5F6]">
-            <Cpu className="h-3.5 w-3.5 text-[#A5A8B1]" aria-hidden="true" />
+          <div className="flex items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[12px] text-[var(--text-primary)]">
+            <Cpu className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
             <label htmlFor="ai-model-select" className="sr-only">
               Select model
             </label>
@@ -617,15 +617,15 @@ export function AssistantScreen(props: AssistantScreenProps) {
                 setSelectedModel(e.target.value);
                 setCloudConsent(false);
               }}
-              className="max-w-44 truncate bg-transparent text-[12px] font-medium text-[#F5F5F6] focus:outline-none"
+              className="max-w-44 truncate bg-transparent text-[12px] font-medium text-[var(--text-primary)] focus:outline-none"
             >
               {allModels.length === 0 ? (
-                <option value="" className="bg-[#17191E] text-[#F5F5F6]">
+                <option value="" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
                   No model available
                 </option>
               ) : (
                 allModels.map((m) => (
-                  <option key={m.name} value={m.name} className="bg-[#17191E] text-[#F5F5F6]">
+                  <option key={m.name} value={m.name} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
                     [{m.runtime === 'cloud' ? 'Cloud' : 'Local'}] {m.name}
                   </option>
                 ))
@@ -636,11 +636,11 @@ export function AssistantScreen(props: AssistantScreenProps) {
           <span
             className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-medium ${
               activeMode === 'cloud'
-                ? 'border-[#E0AF5A]/50 bg-[#2E2618] text-[#E0AF5A]'
-                : 'border-[#30333C] bg-[#17191E] text-[#A5A8B1]'
+                ? 'border-[var(--status-warning)]/50 bg-[var(--status-warning-bg)] text-[var(--status-warning)]'
+                : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
             }`}
           >
-            <span className={`h-1.5 w-1.5 rounded-full ${activeMode === 'cloud' ? 'bg-[#E0AF5A]' : 'bg-[#45B692]'}`} aria-hidden="true" />
+            <span className={`h-1.5 w-1.5 rounded-full ${activeMode === 'cloud' ? 'bg-[var(--status-warning)]' : 'bg-[var(--status-success)]'}`} aria-hidden="true" />
             {activeMode === 'cloud' ? 'Cloud · Consent Required' : `Local${runtime?.version ? ` v${runtime.version}` : ''}`}
           </span>
 
@@ -648,18 +648,18 @@ export function AssistantScreen(props: AssistantScreenProps) {
             type="button"
             onClick={() => setSourcesOpen((v) => !v)}
             aria-expanded={sourcesOpen}
-            className="ws-btn inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 text-[12px] font-medium text-[#F5F5F6] hover:border-[#434754]"
+            className="ws-btn inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
           >
-            <BookOpen className="h-3.5 w-3.5 text-[#E0AF5A]" aria-hidden="true" />
+            <BookOpen className="h-3.5 w-3.5 text-[var(--status-warning)]" aria-hidden="true" />
             <span>References ({referenceCount})</span>
           </button>
 
           <button
             type="button"
             onClick={handleNewChat}
-            className="ws-btn inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 text-[12px] font-medium text-[#F5F5F6] hover:border-[#434754] hover:bg-[#272A34]"
+            className="ws-btn inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
           >
-            <MessageSquarePlus className="h-3.5 w-3.5 text-[#A5A8B1]" aria-hidden="true" />
+            <MessageSquarePlus className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
             <span>New chat</span>
           </button>
 
@@ -667,37 +667,39 @@ export function AssistantScreen(props: AssistantScreenProps) {
             type="button"
             onClick={() => { void handleExportChat(); }}
             disabled={!activeSessionId && sessions.length === 0}
-            className="ws-btn inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 text-[12px] font-medium text-[#F5F5F6] hover:border-[#434754] disabled:opacity-50"
+            className="ws-btn inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-50"
           >
-            <Download className="h-3.5 w-3.5 text-[#45B692]" aria-hidden="true" />
+            <Download className="h-3.5 w-3.5 text-[var(--status-success)]" aria-hidden="true" />
             <span>Export Chat</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setHistoryToggle((prev) => !(prev ?? sessions.length > 0))}
-            aria-expanded={showHistory}
-            className="ws-btn inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#30333C] bg-[#17191E] px-2.5 text-[12px] text-[#A5A8B1] hover:text-[#F5F5F6]"
-          >
-            <History className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Sessions ({sessions.length})</span>
-          </button>
+          {(sessions.length > 0 || showHistory) && (
+            <button
+              type="button"
+              onClick={() => setHistoryToggle((prev) => !(prev ?? sessions.length > 0))}
+              aria-expanded={showHistory}
+              className="ws-btn inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              <History className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Sessions ({sessions.length})</span>
+            </button>
+          )}
         </div>
       </div>
 
       {errorInfo && (
         <div
           role="alert"
-          className="rounded-xl border border-[#F36C70]/50 bg-[#351B1E] px-4 py-3 text-[12px] text-[#F5F5F6]"
+          className="rounded-xl border border-[var(--status-error)]/50 bg-[var(--status-error-bg)] px-4 py-3 text-[12px] text-[var(--text-primary)]"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1">
-              <p className="font-semibold text-[#F36C70]">Unable to respond</p>
-              <p className="text-[#F5F5F6]">{errorInfo.summary}</p>
+              <p className="font-semibold text-[var(--status-error)]">Unable to respond</p>
+              <p className="text-[var(--text-primary)]">{errorInfo.summary}</p>
               {errorInfo.technicalDetail && (
-                <details className="pt-1 text-[11px] text-[#E6B8BA]">
+                <details className="pt-1 text-[11px] text-[var(--text-secondary)]">
                   <summary className="cursor-pointer font-medium hover:underline">Technical details</summary>
-                  <pre className="mt-1.5 max-h-32 overflow-auto rounded border border-[#5D2A2F] bg-[#1E1012] p-2 font-mono-tech text-[10px] whitespace-pre-wrap">
+                  <pre className="mt-1.5 max-h-32 overflow-auto rounded border border-[var(--status-error)] bg-[var(--bg-canvas)] p-2 font-mono-tech text-[10px] whitespace-pre-wrap">
                     {errorInfo.technicalDetail}
                   </pre>
                 </details>
@@ -707,7 +709,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
               type="button"
               aria-label="Dismiss alert"
               onClick={() => setErrorInfo(null)}
-              className="rounded p-1 text-[#E6B8BA] hover:bg-[#492226] hover:text-white"
+              className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--status-error-bg)] hover:text-[var(--text-primary)]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -718,7 +720,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
       {staleRevision && (
         <div
           role="status"
-          className="flex items-center gap-2.5 rounded-xl border border-[#E0AF5A]/50 bg-[#2E2618] px-4 py-2.5 text-[12px] text-[#E0AF5A]"
+          className="flex items-center gap-2.5 rounded-xl border border-[var(--status-warning)]/50 bg-[var(--status-warning-bg)] px-4 py-2.5 text-[12px] text-[var(--status-warning)]"
         >
           <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>
@@ -740,7 +742,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
         rightSlot={
           <div className="flex flex-wrap items-center gap-2">
             {(props.recordingsList?.length ?? 0) > 0 && (
-              <div className="flex items-center rounded-md border border-[#30333C] bg-[#111216] px-2 py-1 text-[11px] text-[#F5F5F6]">
+              <div className="flex items-center rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2 py-1 text-[11px] text-[var(--text-primary)]">
                 <label htmlFor="ai-scope-select" className="sr-only">
                   Active research data
                 </label>
@@ -749,17 +751,17 @@ export function AssistantScreen(props: AssistantScreenProps) {
                   aria-label="Active research data"
                   value={selectedScopeValue}
                   onChange={(e) => handleScopeSwitch(e.target.value)}
-                  className="max-w-52 bg-transparent text-[11px] font-medium text-[#F5F5F6] focus:outline-none"
+                  className="max-w-52 bg-transparent text-[11px] font-medium text-[var(--text-primary)] focus:outline-none"
                 >
-                  <option value="__workspace__" className="bg-[#17191E] text-[#F5F5F6]">
+                  <option value="__workspace__" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
                     Latest Workspace Results
                   </option>
                   {props.recordingsList?.map((r) => (
-                    <option key={r.recording_id} value={r.recording_id} className="bg-[#17191E] text-[#F5F5F6]">
+                    <option key={r.recording_id} value={r.recording_id} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
                       {r.participant_id} · {r.raw_rel_path.split(/[/\\]/).pop() || r.recording_id.slice(0, 8)}
                     </option>
                   ))}
-                  <option value="__batch__" className="bg-[#17191E] text-[#F5F5F6]">
+                  <option value="__batch__" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
                     Batch QEEG Cohort
                   </option>
                 </select>
@@ -769,9 +771,9 @@ export function AssistantScreen(props: AssistantScreenProps) {
               type="button"
               onClick={() => { void loadContextPacket(contextSeed); }}
               disabled={loadingContext || !isTauriRuntime()}
-              className="ws-btn inline-flex min-h-8 items-center gap-1 rounded-md border border-[#30333C] bg-[#202229] px-2.5 text-[11px] font-medium text-[#F5F5F6] hover:border-[#434754] disabled:opacity-50"
+              className="ws-btn inline-flex min-h-8 items-center gap-1 rounded-md border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-50"
             >
-              <FileSpreadsheet className="h-3.5 w-3.5 text-[#A5A8B1]" aria-hidden="true" />
+              <FileSpreadsheet className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
               <span>{loadingContext ? 'Refreshing...' : 'Refresh data'}</span>
             </button>
           </div>
@@ -784,8 +786,8 @@ export function AssistantScreen(props: AssistantScreenProps) {
                 <span
                   className={`rounded-full border px-2 py-0.5 font-semibold uppercase ${
                     packet.stage === 'raw' && !isBatchContext
-                      ? 'border-[#E0AF5A]/50 bg-[#2E2618] text-[#E0AF5A]'
-                      : 'border-[#45B692]/50 bg-[#182B26] text-[#45B692]'
+                      ? 'border-[var(--status-warning)]/50 bg-[var(--status-warning-bg)] text-[var(--status-warning)]'
+                      : 'border-[var(--status-success)]/50 bg-[var(--status-success-bg)] text-[var(--status-success)]'
                   }`}
                 >
                   {isBatchContext
@@ -796,7 +798,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
                 </span>
               )}
               {packet.protocol && packet.protocol.sampling_hz > 0 && (
-                <span className="font-mono-tech text-[#A5A8B1]">
+                <span className="font-mono-tech text-[var(--text-secondary)]">
                   {packet.protocol.sampling_hz} Hz · {packet.protocol.reference}
                   {packet.protocol.window_seconds ? ` · ${packet.protocol.window_seconds[0]}–${packet.protocol.window_seconds[1]}s` : ''}
                 </span>
@@ -805,7 +807,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
                 type="button"
                 onClick={() => setSupportingDataOpen((v) => !v)}
                 aria-expanded={supportingDataOpen}
-                className="ml-auto inline-flex items-center gap-1 text-[#A5A8B1] hover:text-[#F5F5F6]"
+                className="ml-auto inline-flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
                 <span>Supporting data ({refList.length})</span>
                 {supportingDataOpen ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
@@ -819,20 +821,20 @@ export function AssistantScreen(props: AssistantScreenProps) {
                     type="button"
                     title={`${formatMetricLabel(refItem)} (${refItem.id})`}
                     onClick={() => navigateForEvidenceId(refItem.id)}
-                    className="inline-flex items-center gap-1.5 rounded border border-[#30333C] bg-[#111216] px-2.5 py-1 text-[11px] text-[#F5F5F6] hover:border-[#45B692]"
+                    className="inline-flex items-center gap-1.5 rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] text-[var(--text-primary)] hover:border-[var(--status-success)]"
                   >
-                    <span className="font-medium text-[#45B692]">{formatMetricLabel(refItem)}</span>
-                    <span className="tnum text-[#F5F5F6]">
-                      {refItem.value} {refItem.unit}
+                    <span className="font-medium text-[var(--status-success)]">{formatMetricLabel(refItem)}</span>
+                    <span className="tnum text-[var(--text-primary)]">
+                      {refItem.value} {refItem.unit === 'uV^2' ? 'µV²' : refItem.unit === 'uV' ? 'µV' : refItem.unit}
                     </span>
                   </button>
                 ))}
               </div>
             )}
             {supportingDataOpen && (
-              <div className="max-h-48 overflow-auto rounded-lg border border-[#30333C] bg-[#111216] p-2">
+              <div className="max-h-48 overflow-auto rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2">
                 <table className="w-full text-left text-[11px]">
-                  <thead className="text-[#A5A8B1]">
+                  <thead className="text-[var(--text-secondary)]">
                     <tr>
                       <th className="px-2 py-1">ID</th>
                       <th className="px-2 py-1">Metric</th>
@@ -841,18 +843,18 @@ export function AssistantScreen(props: AssistantScreenProps) {
                       <th className="px-2 py-1">Source</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#30333C]/60 font-mono-tech">
+                  <tbody className="divide-y divide-[var(--border-default)]/60 font-mono-tech">
                     {refList.map((r) => (
                       <tr key={r.id}>
-                        <td className="px-2 py-1 text-[#45B692]">
+                        <td className="px-2 py-1 text-[var(--status-success)]">
                           <button type="button" onClick={() => navigateForEvidenceId(r.id)} className="hover:underline">
                             {r.id}
                           </button>
                         </td>
-                        <td className="px-2 py-1 text-[#F5F5F6]">{r.name ?? r.metric}</td>
-                        <td className="px-2 py-1 tnum text-[#F5F5F6]">{String(r.value ?? 'not available')}</td>
-                        <td className="px-2 py-1 text-[#A5A8B1]">{r.unit}</td>
-                        <td className="px-2 py-1 text-[#A5A8B1]">{r.artifact_ref ?? r.source_artifact}</td>
+                        <td className="px-2 py-1 text-[var(--text-primary)]">{r.name ?? r.metric}</td>
+                        <td className="px-2 py-1 tnum text-[var(--text-primary)]">{String(r.value ?? 'not available')}</td>
+                        <td className="px-2 py-1 text-[var(--text-secondary)]">{r.unit}</td>
+                        <td className="px-2 py-1 text-[var(--text-secondary)]">{r.artifact_ref ?? r.source_artifact}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -860,13 +862,13 @@ export function AssistantScreen(props: AssistantScreenProps) {
               </div>
             )}
             {missingLabels.length > 0 && (
-              <p className="text-[11px] text-[#A5A8B1]">
+              <p className="text-[11px] text-[var(--text-secondary)]">
                 Not yet available for this recording: {missingLabels.join(', ')}.
               </p>
             )}
           </div>
         ) : (
-          <p className="text-[12px] text-[#A5A8B1]">
+          <p className="text-[12px] text-[var(--text-secondary)]">
             Import or select a recording, run QEEG Brain Mapping, Signal Explorer, or Statistics &amp; EDA, then click Refresh data.
           </p>
         )}
@@ -879,30 +881,30 @@ export function AssistantScreen(props: AssistantScreenProps) {
         >
           <div className="space-y-2 text-[12px]">
             {activeKb.pending_review_present && (
-              <div className="rounded-lg border border-[#E0AF5A]/50 bg-[#2E2618] px-3 py-2 text-[11px] text-[#E0AF5A]">
+              <div className="rounded-lg border border-[var(--status-warning)]/50 bg-[var(--status-warning-bg)] px-3 py-2 text-[11px] text-[var(--status-warning)]">
                 Knowledge notes carry <span className="font-semibold">Pending Domain Review</span> — review alongside measured EEG values before reporting results.
               </div>
             )}
             <div className="grid gap-2 md:grid-cols-2">
               {activeKb.cards.map((card) => (
-                <div key={card.id} className="rounded-lg border border-[#30333C] bg-[#111216] p-2.5 space-y-1">
+                <div key={card.id} className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2.5 space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-[#F5F5F6]">
+                    <span className="font-semibold text-[var(--text-primary)]">
                       [{card.id}] {card.title}
                     </span>
-                    <span className="font-mono-tech text-[10px] text-[#E0AF5A]">{card.review_status}</span>
+                    <span className="font-mono-tech text-[10px] text-[var(--status-warning)]">{card.review_status}</span>
                   </div>
-                  <p className="text-[11px] text-[#A5A8B1]">{card.text_id}</p>
-                  <p className="text-[11px] text-[#A5A8B1]">Limitation: {card.limitations_id}</p>
+                  <p className="text-[11px] text-[var(--text-secondary)]">{card.text_id}</p>
+                  <p className="text-[11px] text-[var(--text-secondary)]">Limitation: {card.limitations_id}</p>
                 </div>
               ))}
             </div>
             {activeKb.cited_sources.length > 0 && (
-              <ul className="space-y-1 pt-1 text-[11px] text-[#A5A8B1]">
+              <ul className="space-y-1 pt-1 text-[11px] text-[var(--text-secondary)]">
                 {activeKb.cited_sources.map((src) => (
                   <li key={src.id} className="break-all">
-                    <span className="font-mono-tech font-semibold text-[#45B692]">{src.id}</span> · {src.title} —{' '}
-                    <span className="font-mono-tech text-[#A5A8B1]">{src.url}</span>
+                    <span className="font-mono-tech font-semibold text-[var(--status-success)]">{src.id}</span> · {src.title} —{' '}
+                    <span className="font-mono-tech text-[var(--text-secondary)]">{src.url}</span>
                   </li>
                 ))}
               </ul>
@@ -912,12 +914,12 @@ export function AssistantScreen(props: AssistantScreenProps) {
       )}
 
       {activeMode === 'cloud' && (
-        <div className="rounded-xl border border-[#E0AF5A]/50 bg-[#2E2618] p-3 text-[12px] text-[#F5F5F6] space-y-2">
-          <div className="flex items-center gap-2 font-semibold text-[#E0AF5A]">
+        <div className="rounded-xl border border-[var(--status-warning)]/50 bg-[var(--status-warning-bg)] p-3 text-[12px] text-[var(--text-primary)] space-y-2">
+          <div className="flex items-center gap-2 font-semibold text-[var(--status-warning)]">
             <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Opt-In Cloud Transmission Disclosure</span>
           </div>
-          <p className="text-[11px] text-[#A5A8B1]">
+          <p className="text-[11px] text-[var(--text-secondary)]">
             Only de-identified summary metrics (local file paths and participant identifiers redacted) and your prompt will be sent to Ollama Cloud.
           </p>
           <label className="flex items-center gap-2 text-[12px] font-medium">
@@ -925,7 +927,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
               type="checkbox"
               checked={cloudConsent}
               onChange={(e) => setCloudConsent(e.target.checked)}
-              className="h-4 w-4 accent-[#E5484D]"
+              className="h-4 w-4 accent-[var(--accent-primary)]"
             />
             <span>I consent to send this de-identified research summary to external Ollama Cloud</span>
           </label>
@@ -934,21 +936,21 @@ export function AssistantScreen(props: AssistantScreenProps) {
 
       <div className={`grid flex-1 gap-4 ${showHistory ? 'lg:grid-cols-12' : 'grid-cols-1'}`}>
         {showHistory && (
-          <aside className="rounded-xl border border-[#30333C] bg-[#111216] p-3 lg:col-span-4 space-y-2">
-            <p className="text-[11px] font-semibold tracking-wider text-[#A5A8B1] uppercase">Saved Sessions</p>
+          <aside className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 lg:col-span-4 space-y-2">
+            <p className="text-[11px] font-semibold tracking-wider text-[var(--text-secondary)] uppercase">Saved Sessions</p>
             {sessions.length === 0 ? (
-              <p className="text-[11px] text-[#A5A8B1]">No saved conversations yet.</p>
+              <p className="text-[11px] text-[var(--text-secondary)]">No saved conversations yet.</p>
             ) : (
               <ul className="space-y-1.5 max-h-80 overflow-y-auto">
                 {sessions.map((s) => (
-                  <li key={s.id} className="flex items-center justify-between gap-1.5 rounded-lg border border-[#30333C] bg-[#17191E] p-2">
+                  <li key={s.id} className="flex items-center justify-between gap-1.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] p-2">
                     <button
                       type="button"
                       onClick={() => { void handleSelectSession(s); }}
                       className="min-w-0 flex-1 text-left"
                     >
-                      <p className="truncate text-[12px] font-medium text-[#F5F5F6]">{s.title}</p>
-                      <p className="truncate text-[10px] text-[#A5A8B1]">
+                      <p className="truncate text-[12px] font-medium text-[var(--text-primary)]">{s.title}</p>
+                      <p className="truncate text-[10px] text-[var(--text-secondary)]">
                         {s.model_name} · {s.execution_mode}
                       </p>
                     </button>
@@ -956,7 +958,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
                       type="button"
                       aria-label={`Delete session ${s.title}`}
                       onClick={() => { void handleDeleteSession(s.id); }}
-                      className="ws-btn rounded p-1.5 text-[#A5A8B1] hover:bg-[#351B1E] hover:text-[#F36C70]"
+                      className="ws-btn rounded p-1.5 text-[var(--text-secondary)] hover:bg-[var(--status-error-bg)] hover:text-[var(--status-error)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -967,14 +969,14 @@ export function AssistantScreen(props: AssistantScreenProps) {
           </aside>
         )}
 
-        <div className={`flex flex-col rounded-xl border border-[#30333C] bg-[#17191E]/60 p-4 ${showHistory ? 'lg:col-span-8' : ''}`}>
+        <div className={`flex flex-col rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)]/60 p-4 ${showHistory ? 'lg:col-span-8' : ''}`}>
           {turns.length === 0 && !streamingText ? (
             <div className="flex flex-1 flex-col items-center justify-center py-6">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#30333C] bg-[#202229] text-[#E5484D]">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--accent-primary)]">
                 <Bot className="h-5 w-5" aria-hidden="true" />
               </div>
-              <h2 className="mt-3 text-[16px] font-semibold text-[#F5F5F6]">Explore your EEG results</h2>
-              <p className="mt-1 max-w-md text-center text-[12px] text-[#A5A8B1]">
+              <h2 className="mt-3 text-[16px] font-semibold text-[var(--text-primary)]">Explore your EEG results</h2>
+              <p className="mt-1 max-w-md text-center text-[12px] text-[var(--text-secondary)]">
                 Responses stay grounded in your measured workspace values and cited EEG literature, with transparent limitations.
               </p>
               <div className="mt-4 grid w-full max-w-xl gap-2">
@@ -1030,7 +1032,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
           )}
 
           <form
-            className="mt-3 rounded-xl border border-[#30333C] bg-[#111216] p-2.5"
+            className="mt-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2.5"
             onSubmit={(e) => {
               e.preventDefault();
               void submitPrompt(draft);
@@ -1052,10 +1054,10 @@ export function AssistantScreen(props: AssistantScreenProps) {
                 }
               }}
               placeholder="Ask about your research..."
-              className="w-full resize-none bg-transparent px-2 py-1 text-[13px] text-[#F5F5F6] placeholder-[#A5A8B1] focus:outline-none"
+              className="w-full resize-none bg-transparent px-2 py-1 text-[13px] text-[var(--text-primary)] placeholder-[#A5A8B1] focus:outline-none"
             />
             <div className="mt-1.5 flex items-center justify-between gap-2">
-              <span className="text-[11px] text-[#A5A8B1]">
+              <span className="text-[11px] text-[var(--text-secondary)]">
                 {activeMode === 'cloud' ? 'Cloud mode · Redacted research summary only' : 'Runs locally on this device'}
               </span>
               <div className="flex items-center gap-2">
@@ -1064,7 +1066,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
                     type="button"
                     aria-label="Stop generation"
                     onClick={() => { void handleStop(); }}
-                    className="ws-btn inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#E5484D]/50 bg-[#302024] px-3 text-[12px] font-semibold text-[#F36C70]"
+                    className="ws-btn inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--accent-primary)]/50 bg-[var(--accent-subtle)] px-3 text-[12px] font-semibold text-[var(--status-error)]"
                   >
                     <Square className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Stop</span>
@@ -1074,7 +1076,7 @@ export function AssistantScreen(props: AssistantScreenProps) {
                   type="submit"
                   aria-label="Send message"
                   disabled={!draft.trim() || sending}
-                  className="ws-btn inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#C63338] text-white hover:bg-[#D63E43] disabled:cursor-not-allowed disabled:bg-[#272124] disabled:text-[#A5A8B1]"
+                  className="ws-btn inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--accent-cta)] text-white hover:bg-[var(--accent-cta-hover)] disabled:cursor-not-allowed disabled:bg-[var(--accent-subtle)] disabled:text-[var(--text-secondary)]"
                 >
                   <Send className="h-4 w-4" aria-hidden="true" />
                 </button>

@@ -95,10 +95,10 @@ export function BatchStepper({
                   <span
                     className={`tnum shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                       item.status === 'warning'
-                        ? 'bg-[#2E2618] text-[#E0AF5A]'
+                        ? 'bg-[var(--status-warning-bg)] text-[var(--status-warning)]'
                         : item.status === 'complete'
-                          ? 'bg-[#182B26] text-[#45B692]'
-                          : 'bg-[#202229] text-[#A5A8B1]'
+                          ? 'bg-[var(--status-success-bg)] text-[var(--status-success)]'
+                          : 'bg-[var(--bg-surface-raised)] text-[var(--text-secondary)]'
                     }`}
                   >
                     {item.badgeText}

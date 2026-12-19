@@ -139,26 +139,26 @@ export function QeegChannelSelector({
   );
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-[#30333C] bg-[#17191E] p-3 text-[#F5F5F6]" data-testid="qeeg-channel-selector">
+    <div className="flex flex-col gap-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 text-[var(--text-primary)]" data-testid="qeeg-channel-selector">
       {/* Header & Spatial Mode Indicator */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Layers className="h-4 w-4 text-[#F25F63]" aria-hidden="true" />
-          <span className="text-xs font-semibold tracking-wide uppercase text-[#F5F5F6]">Channel Analysis Selection</span>
-          <span className="rounded bg-[#202229] px-2 py-0.5 font-mono text-[11px] text-[#A5A8B1]">
+          <Layers className="h-4 w-4 text-[var(--focus-ring)]" aria-hidden="true" />
+          <span className="text-xs font-semibold tracking-wide uppercase text-[var(--text-primary)]">Channel Analysis Selection</span>
+          <span className="rounded bg-[var(--bg-surface-raised)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
             {selectedEligibleCount} / {eligibleNames.length} selected
           </span>
         </div>
 
         <div className="flex items-center gap-1.5 text-xs">
-          <span className="text-[#8E939E]">Mapping Mode:</span>
+          <span className="text-[var(--text-muted)]">Mapping Mode:</span>
           <span
             className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${
               effectiveSpatialMode === 'full_scalp'
-                ? 'border-[#2F6846]/60 bg-[#162D20] text-[#70DE9E]'
+                ? 'border-[var(--status-success)]/50 bg-[var(--status-success-bg)] text-[var(--status-success)]'
                 : effectiveSpatialMode === 'regional'
-                ? 'border-[#3E7BFA]/60 bg-[#142340] text-[#70A5FF]'
-                : 'border-[#E0AF5A]/60 bg-[#2E2618] text-[#E0AF5A]'
+                ? 'border-[var(--border-strong)] bg-[var(--bg-surface-raised)] text-[var(--text-primary)]'
+                : 'border-[var(--status-warning)]/60 bg-[var(--status-warning-bg)] text-[var(--status-warning)]'
             }`}
             data-testid="spatial-mode-badge"
           >
@@ -186,8 +186,8 @@ export function QeegChannelSelector({
                 onClick={() => setActiveRegion(reg)}
                 className={`ws-btn min-h-8 rounded-md px-2 py-1 text-xs font-medium transition-colors ${
                   isCurrent
-                    ? 'border border-[#434754] bg-[#272A34] text-[#F5F5F6]'
-                    : 'border border-[#30333C] bg-[#111216] text-[#A5A8B1] hover:text-[#F5F5F6]'
+                    ? 'border border-[var(--border-strong)] bg-[var(--bg-hover)] text-[var(--text-primary)]'
+                    : 'border border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {reg} ({count})
@@ -197,20 +197,20 @@ export function QeegChannelSelector({
         </div>
 
         <div className="relative min-w-[140px] max-w-[200px]">
-          <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[#8E939E]" aria-hidden="true" />
+          <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" aria-hidden="true" />
           <input
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search channels..."
             aria-label="Filter channels by name"
-            className="w-full rounded-md border border-[#434754] bg-[#111216] py-1 pl-8 pr-2 text-xs text-[#F5F5F6] placeholder-[#8E939E] focus-visible:outline-2 focus-visible:outline-[#F25F63]"
+            className="w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] py-1 pl-8 pr-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute right-1.5 top-1.5 rounded p-1 text-[#8E939E] hover:text-[#F5F5F6]"
+              className="absolute right-1.5 top-1.5 rounded p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               aria-label="Clear search"
             >
               <X className="h-3 w-3" />
@@ -225,7 +225,7 @@ export function QeegChannelSelector({
           type="button"
           onClick={handleSelectAllEligible}
           disabled={disabled || selectedEligibleCount === eligibleNames.length}
-          className="ws-btn min-h-8 rounded border border-[#30333C] bg-[#202229] px-2.5 py-1 text-xs text-[#F5F5F6] hover:bg-[#272A34] disabled:opacity-40"
+          className="ws-btn min-h-8 rounded border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2.5 py-1 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40"
         >
           Select All Eligible
         </button>
@@ -233,7 +233,7 @@ export function QeegChannelSelector({
           type="button"
           onClick={handleDeselectAll}
           disabled={disabled || selectedChannels.length === 0}
-          className="ws-btn min-h-8 rounded border border-[#30333C] bg-[#202229] px-2.5 py-1 text-xs text-[#F5F5F6] hover:bg-[#272A34] disabled:opacity-40"
+          className="ws-btn min-h-8 rounded border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2.5 py-1 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40"
         >
           Deselect All
         </button>
@@ -242,7 +242,7 @@ export function QeegChannelSelector({
             type="button"
             onClick={() => handleSelectRegion(activeRegion)}
             disabled={disabled}
-            className="ws-btn min-h-8 rounded border border-[#3E7BFA]/50 bg-[#142340] px-2.5 py-1 text-xs text-[#70A5FF] hover:bg-[#1C325C]"
+            className="ws-btn min-h-8 rounded border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-2.5 py-1 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
           >
             Add All {activeRegion}
           </button>
@@ -251,7 +251,7 @@ export function QeegChannelSelector({
           type="button"
           onClick={handleInvertSelection}
           disabled={disabled || eligibleNames.length === 0}
-          className="ws-btn min-h-8 rounded border border-[#30333C] bg-[#202229] px-2.5 py-1 text-xs text-[#A5A8B1] hover:text-[#F5F5F6] disabled:opacity-40"
+          className="ws-btn min-h-8 rounded border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2.5 py-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40"
         >
           Invert
         </button>
@@ -260,7 +260,7 @@ export function QeegChannelSelector({
             type="button"
             onClick={handleExcludeBad}
             disabled={disabled}
-            className="ws-btn min-h-8 rounded border border-[#E5484D]/40 bg-[#302024] px-2.5 py-1 text-xs text-[#F25F63] hover:bg-[#3d272d]"
+            className="ws-btn min-h-8 rounded border border-[var(--accent-primary)]/40 bg-[var(--accent-subtle)] px-2.5 py-1 text-xs text-[var(--focus-ring)] hover:bg-[var(--accent-subtle)]"
           >
             Exclude Bad QC
           </button>
@@ -269,12 +269,12 @@ export function QeegChannelSelector({
 
       {/* Channel Grid / Chips */}
       <div
-        className="grid max-h-48 grid-cols-2 gap-1.5 overflow-y-auto rounded-lg border border-[#30333C] bg-[#111216] p-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6"
+        className="grid max-h-48 grid-cols-2 gap-1.5 overflow-y-auto rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6"
         role="group"
         aria-label="Channel selection checklist"
       >
         {filteredChannels.length === 0 ? (
-          <p className="col-span-full py-4 text-center text-xs text-[#8E939E]">
+          <p className="col-span-full py-4 text-center text-xs text-[var(--text-muted)]">
             No channels match the active region or search filter.
           </p>
         ) : (
@@ -286,10 +286,10 @@ export function QeegChannelSelector({
                 key={ch.channel}
                 className={`flex cursor-pointer items-center justify-between gap-1.5 rounded-md border px-2 py-1.5 text-xs transition-colors ${
                   !isEligible
-                    ? 'border-[#30333C]/40 bg-[#17191E]/50 text-[#8E939E] opacity-60'
+                    ? 'border-[var(--border-default)]/40 bg-[var(--bg-surface)]/50 text-[var(--text-muted)] opacity-60'
                     : isSelected
-                    ? 'border-[#F25F63]/50 bg-[#302024]/40 text-[#F5F5F6]'
-                    : 'border-[#30333C] bg-[#17191E] text-[#A5A8B1] hover:border-[#434754] hover:text-[#F5F5F6]'
+                    ? 'border-[var(--focus-ring)]/50 bg-[var(--accent-subtle)]/40 text-[var(--text-primary)]'
+                    : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 <div className="flex min-w-0 items-center gap-1.5">
@@ -298,7 +298,7 @@ export function QeegChannelSelector({
                     checked={isSelected}
                     disabled={disabled || !isEligible}
                     onChange={() => handleToggleChannel(ch.channel)}
-                    className="h-3.5 w-3.5 rounded border-[#434754] bg-[#111216] text-[#F25F63] focus:ring-0"
+                    className="h-3.5 w-3.5 rounded border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[var(--focus-ring)] focus:ring-0"
                     aria-label={`Include channel ${ch.channel} in QEEG calculation`}
                   />
                   <span className="truncate font-mono font-medium">{ch.channel}</span>
@@ -306,12 +306,12 @@ export function QeegChannelSelector({
 
                 <div className="flex shrink-0 items-center gap-1">
                   {ch.site && ch.site !== ch.channel && (
-                    <span className="rounded bg-[#202229] px-1 py-0.2 text-[10px] font-mono text-[#8E939E]">
+                    <span className="rounded bg-[var(--bg-surface-raised)] px-1 py-0.2 text-[10px] font-mono text-[var(--text-muted)]">
                       {ch.site}
                     </span>
                   )}
                   {ch.qc === 'BAD' && (
-                    <span className="rounded bg-[#E5484D]/30 px-1 py-0.2 text-[10px] font-bold text-[#F25F63]">
+                    <span className="rounded bg-[var(--accent-cta)]/30 px-1 py-0.2 text-[10px] font-bold text-[var(--focus-ring)]">
                       BAD
                     </span>
                   )}

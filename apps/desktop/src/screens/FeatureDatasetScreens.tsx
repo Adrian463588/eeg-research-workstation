@@ -78,7 +78,7 @@ const PsdChart = memo(function PsdChart({ psd, relative }: { psd: WelchPsdPayloa
     <div className="space-y-2">
       <svg
         viewBox="0 0 600 214"
-        className="h-auto w-full rounded-lg bg-[#0B0C0F]"
+        className="h-auto w-full rounded-lg bg-[var(--bg-canvas)]"
         role="img"
         aria-label={`Welch PSD spectrum from ${low} to ${high} Hz in ${relative ? 'percent per Hz' : 'microvolts squared per Hz'}`}
         onMouseLeave={() => setHoverIdx(null)}
@@ -111,8 +111,8 @@ const PsdChart = memo(function PsdChart({ psd, relative }: { psd: WelchPsdPayloa
           />
         ))}
         {[0, peak / 2, peak].map((value) => (
-          <g key={value} fill="#A5A8B1" fontSize="10">
-            <line x1="52" x2="570" y1={yScale(value)} y2={yScale(value)} stroke="#30333C" />
+          <g key={value} fill="var(--text-secondary)" fontSize="10">
+            <line x1="52" x2="570" y1={yScale(value)} y2={yScale(value)} stroke="var(--border-default)" />
             <text x="46" y={yScale(value) + 3} textAnchor="end">
               {Number(value.toPrecision(2))}
             </text>
@@ -121,20 +121,20 @@ const PsdChart = memo(function PsdChart({ psd, relative }: { psd: WelchPsdPayloa
         <path d={line} fill="none" stroke="#7DC8F0" strokeWidth="2" />
         {hoveredHz !== null && hoveredVal !== null && (
           <g>
-            <line x1={xScale(hoveredHz)} x2={xScale(hoveredHz)} y1="26" y2="170" stroke="#E5484D" strokeDasharray="3 2" />
-            <circle cx={xScale(hoveredHz)} cy={yScale(hoveredVal)} r="4" fill="#F5F5F6" stroke="#E5484D" strokeWidth="1.5" />
+            <line x1={xScale(hoveredHz)} x2={xScale(hoveredHz)} y1="26" y2="170" stroke="var(--accent-primary)" strokeDasharray="3 2" />
+            <circle cx={xScale(hoveredHz)} cy={yScale(hoveredVal)} r="4" fill="var(--text-primary)" stroke="var(--accent-primary)" strokeWidth="1.5" />
           </g>
         )}
         {ticks.map((hz) => (
-          <text key={hz} x={xScale(hz)} y="188" textAnchor="middle" fill="#A5A8B1" fontSize="10">
+          <text key={hz} x={xScale(hz)} y="188" textAnchor="middle" fill="var(--text-secondary)" fontSize="10">
             {Number(hz.toFixed(2))}
           </text>
         ))}
-        <text x="311" y="204" textAnchor="middle" fill="#A5A8B1" fontSize="10">
+        <text x="311" y="204" textAnchor="middle" fill="var(--text-secondary)" fontSize="10">
           Frequency (Hz)
         </text>
       </svg>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8E939E]">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
         <span>
           {hoveredHz !== null && hoveredVal !== null
             ? `Cursor: ${hoveredHz.toFixed(2)} Hz -> ${hoveredVal.toFixed(4)} ${relative ? '%/Hz' : 'µV²/Hz'}`
@@ -216,7 +216,7 @@ export function FeatureExplorerScreen(props: {
     computePsd(fifTarget, 45)
       .then((res) => {
         if (res.signal_source !== 'retained_epochs' || !res.n_epochs) {
-          throw new Error('The selected source does not contain retained epochs. Run Auto-Cleaning again.');
+          throw new Error('The selected source does not contain retained epochs. Run Clean EEG again.');
         }
         if (active) {
           setPsd(res);
@@ -367,19 +367,19 @@ export function FeatureExplorerScreen(props: {
       key: 'metric',
       label: 'Feature',
       sortable: true,
-      render: (r) => <span className="font-medium text-[#F5F5F6]">{r.metric}</span>,
+      render: (r) => <span className="font-medium text-[var(--text-primary)]">{r.metric}</span>,
     },
     {
       key: 'unit',
       label: 'Unit',
       sortable: true,
-      render: (r) => <span className="font-mono-tech text-[#A5A8B1]">{r.unit}</span>,
+      render: (r) => <span className="font-mono-tech text-[var(--text-secondary)]">{r.unit}</span>,
     },
     {
       key: 'category',
       label: 'Category',
       sortable: true,
-      render: (r) => <span className="text-[#A5A8B1]">{r.category}</span>,
+      render: (r) => <span className="text-[var(--text-secondary)]">{r.category}</span>,
     },
     {
       key: 'median',
@@ -395,7 +395,7 @@ export function FeatureExplorerScreen(props: {
       sortable: false,
       align: 'right',
       render: (r) => (
-        <span className="tnum text-[#8E939E]">
+        <span className="tnum text-[var(--text-muted)]">
           {r.min_val} .. {r.max_val}
         </span>
       ),
@@ -468,7 +468,7 @@ export function FeatureExplorerScreen(props: {
           onClick: () => { void handleExtractFeatures(); },
           disabled: !fifTarget || running,
           loading: running,
-          disabledReason: !fifTarget ? 'Run Auto-Cleaning first to generate retained epochs.' : undefined,
+          disabledReason: !fifTarget ? 'Run Clean EEG first to generate retained epochs.' : undefined,
         }}
       />
 
@@ -476,13 +476,13 @@ export function FeatureExplorerScreen(props: {
         <QCNotice
           tone="warning"
           title="Preprocessing Required Before Feature Extraction"
-          detail="Run Auto-Cleaning to generate the retained epochs used by this screen and its exports."
+          detail="Run Clean EEG to generate the retained epochs used by this screen and its exports."
           actionLabel="Open Preprocessing"
           onAction={() => props.onNavigate('preprocess')}
         />
       ) : (
-        <p className="break-words text-[12px] text-[#A5A8B1]">
-          Cleaned source <strong className="text-[#F5F5F6]">{props.session.fileName}</strong>
+        <p className="break-words text-[12px] text-[var(--text-secondary)]">
+          Cleaned source <strong className="text-[var(--text-primary)]">{props.session.fileName}</strong>
           {psd && ` · ${psd.n_epochs} retained epochs · ${psd.n_channels} EEG channels`}
           {' · Run '}
           <span className="font-mono-tech">{runId}</span>
@@ -551,10 +551,10 @@ export function FeatureExplorerScreen(props: {
               type="button"
               onClick={() => setActiveTab(tab.id)}
               aria-pressed={activeTab === tab.id}
-              className={`ws-btn min-h-11 rounded-lg border px-3 font-medium ${
+              className={`ws-btn min-h-10 rounded-lg border px-3 font-medium ${
                 activeTab === tab.id
-                  ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
-                  : 'border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:border-[#434754] hover:text-[#F5F5F6]'
+                  ? 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                  : 'border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
               }`}
             >
               {tab.label}
@@ -581,7 +581,7 @@ export function FeatureExplorerScreen(props: {
               ) : psdLoading ? (
                 <ChartSkeleton heightClass="h-56" />
               ) : (
-                <div className="flex min-h-40 items-center justify-center rounded-lg bg-[#0B0C0F] text-[12px] text-[#8E939E]">
+                <div className="flex min-h-40 items-center justify-center rounded-lg bg-[var(--bg-canvas)] text-[12px] text-[var(--text-muted)]">
                   {psdError ? 'Spectrum unavailable.' : 'Waiting to compute Welch PSD…'}
                 </div>
               )}
@@ -600,13 +600,13 @@ export function FeatureExplorerScreen(props: {
                   ))}
                 </div>
               ) : bandEntries.length === 0 ? (
-                <p className="text-[12px] text-[#8E939E]">No PSD band metrics computed yet.</p>
+                <p className="text-[12px] text-[var(--text-muted)]">No PSD band metrics computed yet.</p>
               ) : (
                 <div className="space-y-2.5 text-[12px]">
                   {bandEntries.map(([band, val]) => (
-                    <div key={band} className="flex items-center justify-between rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2.5">
-                      <span className="font-medium capitalize text-[#F5F5F6]">
-                        {band} <span className="ml-1 text-[#A5A8B1]">{psd?.band_ranges_hz[band]?.join('–')} Hz</span>
+                    <div key={band} className="flex items-center justify-between rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 py-2.5">
+                      <span className="font-medium capitalize text-[var(--text-primary)]">
+                        {band} <span className="ml-1 text-[var(--text-secondary)]">{psd?.band_ranges_hz[band]?.join('–')} Hz</span>
                       </span>
                       <span className="tnum font-mono-tech text-[#7DC8F0]">
                         {val.toFixed(3)} {bandUnit}
@@ -624,7 +624,7 @@ export function FeatureExplorerScreen(props: {
         readingParquet ? (
           <TableSkeleton rows={5} />
         ) : (
-          <p role="status" className="text-[12px] text-[#A5A8B1]">
+          <p role="status" className="text-[12px] text-[var(--text-secondary)]">
             {parquetPath ? 'Reading saved Parquet…' : 'Export features to compute the time-domain summary and Parquet schema for this run.'}
           </p>
         )
@@ -637,17 +637,17 @@ export function FeatureExplorerScreen(props: {
             title="Exported Parquet Schema"
             subtitle={`${featureData.n_rows} channel × epoch rows · ${featureData.schema_columns?.length ?? 0} columns`}
           >
-            <p className="mb-3 break-all font-mono-tech text-[12px] text-[#A5A8B1]">{featureData.parquet_path}</p>
+            <p className="mb-3 break-all font-mono-tech text-[12px] text-[var(--text-secondary)]">{featureData.parquet_path}</p>
             {featureData.schema_metadata?.epochs_fif_sha256 && (
-              <p className="mb-3 break-all text-[12px] text-[#A5A8B1]">
+              <p className="mb-3 break-all text-[12px] text-[var(--text-secondary)]">
                 Source FIF SHA-256 <span className="font-mono-tech">{featureData.schema_metadata.epochs_fif_sha256}</span>
               </p>
             )}
             <div className="font-mono-tech grid grid-cols-1 gap-2 text-[12px] sm:grid-cols-3">
               {featureData.schema_columns?.map(({ name, type }) => (
-                <div key={name} className="rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2">
-                  <span className="font-semibold text-[#F5F5F6]">{name}</span>
-                  <p className="text-[11px] text-[#A5A8B1]">{type}</p>
+                <div key={name} className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 py-2">
+                  <span className="font-semibold text-[var(--text-primary)]">{name}</span>
+                  <p className="text-[11px] text-[var(--text-secondary)]">{type}</p>
                 </div>
               ))}
             </div>
@@ -919,10 +919,10 @@ export function DatasetsLabelsScreen(props: {
       </p>
 
       {importOpen && (
-        <section aria-label="Import external labels" className="rounded-xl border border-[#30333C] bg-[#17191E] p-4 space-y-3 text-[12px]">
+        <section aria-label="Import external labels" className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3 text-[12px]">
           <div className="flex flex-wrap items-end gap-2">
             <div className="min-w-[240px] flex-1">
-              <label htmlFor="label-file-path" className="block font-medium text-[#A5A8B1]">
+              <label htmlFor="label-file-path" className="block font-medium text-[var(--text-secondary)]">
                 Label spreadsheet path (.csv or .xlsx)
               </label>
               <input
@@ -931,7 +931,7 @@ export function DatasetsLabelsScreen(props: {
                 value={labelFilePath}
                 onChange={(e) => setLabelFilePath(e.target.value)}
                 placeholder="D:\Study\participant_labels.xlsx"
-                className="mt-1 h-9 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                className="mt-1 h-9 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 text-[var(--text-primary)]"
               />
             </div>
             <ActionButton variant="secondary" size="sm" loading={inspectingLabels} onClick={() => { void handleInspectLabels(); }}>
@@ -942,12 +942,12 @@ export function DatasetsLabelsScreen(props: {
           {labelInspect && (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-4 items-end">
               <div>
-                <label htmlFor="label-part-col" className="block text-[#A5A8B1]">Participant ID column</label>
+                <label htmlFor="label-part-col" className="block text-[var(--text-secondary)]">Participant ID column</label>
                 <select
                   id="label-part-col"
                   value={participantCol}
                   onChange={(e) => setParticipantCol(e.target.value)}
-                  className="mt-1 h-9 w-full rounded border border-[#30333C] bg-[#202229] px-2 text-[#F5F5F6]"
+                  className="mt-1 h-9 w-full rounded border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2 text-[var(--text-primary)]"
                 >
                   {labelInspect.columns.map((c) => (
                     <option key={c} value={c}>{c}</option>
@@ -955,12 +955,12 @@ export function DatasetsLabelsScreen(props: {
                 </select>
               </div>
               <div>
-                <label htmlFor="label-target-col" className="block text-[#A5A8B1]">Target column</label>
+                <label htmlFor="label-target-col" className="block text-[var(--text-secondary)]">Target column</label>
                 <select
                   id="label-target-col"
                   value={targetCol}
                   onChange={(e) => setTargetCol(e.target.value)}
-                  className="mt-1 h-9 w-full rounded border border-[#30333C] bg-[#202229] px-2 text-[#F5F5F6]"
+                  className="mt-1 h-9 w-full rounded border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2 text-[var(--text-primary)]"
                 >
                   {labelInspect.columns.map((c) => (
                     <option key={c} value={c}>{c}</option>
@@ -968,12 +968,12 @@ export function DatasetsLabelsScreen(props: {
                 </select>
               </div>
               <div>
-                <label htmlFor="label-task-type" className="block text-[#A5A8B1]">Task type</label>
+                <label htmlFor="label-task-type" className="block text-[var(--text-secondary)]">Task type</label>
                 <select
                   id="label-task-type"
                   value={importTaskType}
                   onChange={(e) => setImportTaskType(e.target.value as 'binary' | 'multiclass' | 'regression')}
-                  className="mt-1 h-9 w-full rounded border border-[#30333C] bg-[#202229] px-2 text-[#F5F5F6]"
+                  className="mt-1 h-9 w-full rounded border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2 text-[var(--text-primary)]"
                 >
                   <option value="binary">Binary classification</option>
                   <option value="multiclass">Multiclass condition</option>
@@ -983,7 +983,7 @@ export function DatasetsLabelsScreen(props: {
               <div className="flex items-end gap-2">
                 {importTaskType === 'binary' && (
                   <div>
-                    <label htmlFor="label-cutoff" className="block text-[#A5A8B1]">Cutoff (optional)</label>
+                    <label htmlFor="label-cutoff" className="block text-[var(--text-secondary)]">Cutoff (optional)</label>
                     <input
                       id="label-cutoff"
                       type="number"
@@ -991,7 +991,7 @@ export function DatasetsLabelsScreen(props: {
                       value={importCutoff}
                       onChange={(e) => setImportCutoff(e.target.value)}
                       placeholder="Auto"
-                      className="mt-1 h-9 w-24 rounded border border-[#30333C] bg-[#202229] px-2 text-[#F5F5F6]"
+                      className="mt-1 h-9 w-24 rounded border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2 text-[var(--text-primary)]"
                     />
                   </div>
                 )}
@@ -1003,13 +1003,13 @@ export function DatasetsLabelsScreen(props: {
           )}
 
           {importAudit && (
-            <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3 text-[12px] space-y-1">
-              <p className="font-semibold text-[#F5F5F6]">
+            <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 text-[12px] space-y-1">
+              <p className="font-semibold text-[var(--text-primary)]">
                 Audit: {importAudit.audit.matched_count} matched · {importAudit.audit.unmatched_recording_count} unmatched recordings ·{' '}
                 {importAudit.audit.unmatched_label_count} unmatched rows · {importAudit.audit.duplicate_count} duplicate ·{' '}
                 {importAudit.audit.missing_value_count} missing
               </p>
-              <p className="font-mono-tech text-[11px] text-[#A5A8B1]">Audit CSV: {importAudit.audit_csv_path}</p>
+              <p className="font-mono-tech text-[11px] text-[var(--text-secondary)]">Audit CSV: {importAudit.audit_csv_path}</p>
             </div>
           )}
         </section>
@@ -1049,18 +1049,18 @@ export function DatasetsLabelsScreen(props: {
             }
           >
             {!hasCohort && (
-              <p className="mb-3 text-[12px] text-[#A5A8B1]">
+              <p className="mb-3 text-[12px] text-[var(--text-secondary)]">
                 Supervised training requires at least two distinct participants per class with a saved label, cleaned epochs, and extracted features. Unlabeled recordings remain usable for QEEG and EDA.
               </p>
             )}
             {subjects.length === 0 ? (
-              <p className="text-[12px] text-[#8E939E]">No imported recordings available yet.</p>
+              <p className="text-[12px] text-[var(--text-muted)]">No imported recordings available yet.</p>
             ) : (
               <div className="space-y-4">
-                <div className="max-h-96 overflow-auto rounded-lg border border-[#30333C]">
+                <div className="max-h-96 overflow-auto rounded-lg border border-[var(--border-default)]">
                   <table className="w-full border-collapse text-left text-[12px]">
-                    <thead className="sticky top-0 bg-[#202229] text-[#A5A8B1]">
-                      <tr className="border-b border-[#30333C]">
+                    <thead className="sticky top-0 bg-[var(--bg-surface-raised)] text-[var(--text-secondary)]">
+                      <tr className="border-b border-[var(--border-default)]">
                         <th className="px-3 py-2">Subject</th>
                         <th className="px-3 py-2">Epochs</th>
                         <th className="px-3 py-2">Stage</th>
@@ -1069,15 +1069,15 @@ export function DatasetsLabelsScreen(props: {
                         <th className="px-3 py-2">Action</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#30333C]">
+                    <tbody className="divide-y divide-[var(--border-default)]">
                       {subjects.map((s) => {
                         const customRow = targetName ? customByRec.get(s.recording_id) : undefined;
                         return (
-                          <tr key={s.recording_id} className="hover:bg-[#202229]/60">
-                            <td className="font-mono-tech px-3 py-2 font-medium text-[#F5F5F6]">{s.participant_id}</td>
-                            <td className="tnum px-3 py-2 text-[#A5A8B1]">{s.n_epochs}</td>
-                            <td className="px-3 py-2 text-[#A5A8B1]">{s.protocol_stage}</td>
-                            <td className="tnum px-3 py-2 text-[#F5F5F6]">
+                          <tr key={s.recording_id} className="hover:bg-[var(--bg-surface-raised)]/60">
+                            <td className="font-mono-tech px-3 py-2 font-medium text-[var(--text-primary)]">{s.participant_id}</td>
+                            <td className="tnum px-3 py-2 text-[var(--text-secondary)]">{s.n_epochs}</td>
+                            <td className="px-3 py-2 text-[var(--text-secondary)]">{s.protocol_stage}</td>
+                            <td className="tnum px-3 py-2 text-[var(--text-primary)]">
                               {targetName
                                 ? (customRow?.raw_value ?? (customRow?.numeric_value != null ? String(customRow.numeric_value) : '--'))
                                 : (s.pss_score ?? '--')}
@@ -1085,20 +1085,20 @@ export function DatasetsLabelsScreen(props: {
                             <td className="px-3 py-2">
                               {targetName ? (
                                 !customRow ? (
-                                  <span className="rounded-full bg-[#202229] px-2 py-0.5 text-[11px] text-[#8E939E]">Unlabeled</span>
+                                  <span className="rounded-full bg-[var(--bg-surface-raised)] px-2 py-0.5 text-[11px] text-[var(--text-muted)]">Unlabeled</span>
                                 ) : (
-                                  <span className="rounded-full bg-[#182B26] px-2 py-0.5 text-[11px] font-medium text-[#45B692]">
+                                  <span className="rounded-full bg-[var(--status-success-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--status-success)]">
                                     {customRow.task_type === 'regression'
                                       ? `Value ${customRow.numeric_value ?? customRow.raw_value}`
                                       : (customRow.class_label ?? customRow.raw_value)}
                                   </span>
                                 )
                               ) : s.label_value === null ? (
-                                <span className="rounded-full bg-[#202229] px-2 py-0.5 text-[11px] text-[#8E939E]">Unlabeled</span>
+                                <span className="rounded-full bg-[var(--bg-surface-raised)] px-2 py-0.5 text-[11px] text-[var(--text-muted)]">Unlabeled</span>
                               ) : (
                                 <span
                                   className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                                    s.label_value === 1 ? 'bg-[#2E2618] text-[#E0AF5A]' : 'bg-[#182B26] text-[#45B692]'
+                                    s.label_value === 1 ? 'bg-[var(--status-warning-bg)] text-[var(--status-warning)]' : 'bg-[var(--status-success-bg)] text-[var(--status-success)]'
                                   }`}
                                 >
                                   {s.label_value === 1 ? `High PSS (>=${s.threshold_cutoff})` : `Low PSS (<${s.threshold_cutoff})`}
@@ -1114,7 +1114,7 @@ export function DatasetsLabelsScreen(props: {
                                     setStageInput(s.protocol_stage === 'Unlabeled' ? '' : s.protocol_stage);
                                     setPssInput(s.pss_score == null ? '' : String(s.pss_score));
                                   }}
-                                  className="ws-btn min-h-9 rounded border border-[#434754] bg-[#202229] px-2.5 py-1 text-[11px] text-[#F5F5F6] hover:border-[#E5484D] hover:bg-[#272A34]"
+                                  className="ws-btn min-h-9 rounded border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-2.5 py-1 text-[11px] text-[var(--text-primary)] hover:border-[var(--accent-primary)] hover:bg-[var(--bg-hover)]"
                                 >
                                   Edit Label
                                 </button>
@@ -1123,7 +1123,7 @@ export function DatasetsLabelsScreen(props: {
                                     type="button"
                                     onClick={() => void handleClearCustomTarget(s.recording_id)}
                                     aria-label={`Clear ${targetName} target for ${s.participant_id}`}
-                                    className="ws-btn min-h-9 rounded border border-[#30333C] bg-[#17191E] px-2 py-1 text-[11px] text-[#A5A8B1] hover:border-[#E5484D] hover:text-[#F5F5F6]"
+                                    className="ws-btn min-h-9 rounded border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:border-[var(--accent-primary)] hover:text-[var(--text-primary)]"
                                   >
                                     Clear
                                   </button>
@@ -1138,14 +1138,14 @@ export function DatasetsLabelsScreen(props: {
                 </div>
 
                 {selectedRecId && (
-                  <div className="flex flex-wrap items-end gap-2 rounded-lg border border-[#434754] bg-[#202229] p-3 text-[12px]">
+                  <div className="flex flex-wrap items-end gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] p-3 text-[12px]">
                     <div>
-                      <label htmlFor="participant-stage" className="block text-[#A5A8B1]">Stage</label>
+                      <label htmlFor="participant-stage" className="block text-[var(--text-secondary)]">Stage</label>
                       <select
                         id="participant-stage"
                         value={stageInput}
                         onChange={(e) => setStageInput(e.target.value)}
-                        className="mt-1 h-9 rounded border border-[#30333C] bg-[#17191E] px-2 text-[#F5F5F6]"
+                        className="mt-1 h-9 rounded border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 text-[var(--text-primary)]"
                       >
                         <option value="">Select stage</option>
                         <option value="Baseline">Baseline</option>
@@ -1154,7 +1154,7 @@ export function DatasetsLabelsScreen(props: {
                       </select>
                     </div>
                     <div>
-                      <label htmlFor="participant-pss" className="block text-[#A5A8B1]">PSS Score (0–40)</label>
+                      <label htmlFor="participant-pss" className="block text-[var(--text-secondary)]">PSS Score (0–40)</label>
                       <input
                         id="participant-pss"
                         type="number"
@@ -1163,8 +1163,8 @@ export function DatasetsLabelsScreen(props: {
                         value={pssInput}
                         aria-invalid={pssInvalid}
                         onChange={(e) => setPssInput(e.target.value)}
-                        className={`tnum mt-1 h-9 w-24 rounded border px-2 text-[#F5F5F6] ${
-                          pssInvalid ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#17191E]'
+                        className={`tnum mt-1 h-9 w-24 rounded border px-2 text-[var(--text-primary)] ${
+                          pssInvalid ? 'border-[var(--status-error)] bg-[var(--status-error-bg)]' : 'border-[var(--border-default)] bg-[var(--bg-surface)]'
                         }`}
                       />
                     </div>

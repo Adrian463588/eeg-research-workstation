@@ -70,13 +70,13 @@ export function BatchResultsExplorer({
   return (
     <section
       aria-label="Batch QEEG Results Explorer"
-      className="rounded-xl border border-[#30333C] bg-[#17191E] p-4 text-[#F5F5F6]"
+      className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 text-[var(--text-primary)]"
     >
       {/* Header and Summary Counters */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#30333C] pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-default)] pb-3">
         <div>
           <h2 className="text-base font-semibold">Batch QEEG Results Explorer</h2>
-          <p className="text-xs text-[#A5A8B1]">
+          <p className="text-xs text-[var(--text-secondary)]">
             Multi-participant spectral power maps, regional metrics, and research deliverables.
           </p>
         </div>
@@ -110,7 +110,7 @@ export function BatchResultsExplorer({
               onClick={onInterpretBatch}
               className={ACTION_CLS + ' !min-h-8 !py-1 text-xs flex items-center gap-1.5'}
             >
-              <Sparkles className="h-3.5 w-3.5 text-[#E5484D]" aria-hidden="true" />
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
               <span>Interpret Batch Results</span>
             </button>
           )}
@@ -119,21 +119,21 @@ export function BatchResultsExplorer({
 
       {/* Metric Counters Strip */}
       <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <div className="rounded-lg border border-[#30333C] bg-[#111216] p-2.5 text-center">
-          <dt className="text-[11px] font-medium text-[#A5A8B1]">Total Processed</dt>
-          <dd className="text-lg font-bold text-[#F5F5F6]">{totalCount}</dd>
+        <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2.5 text-center">
+          <dt className="text-[11px] font-medium text-[var(--text-secondary)]">Total Processed</dt>
+          <dd className="text-lg font-bold text-[var(--text-primary)]">{totalCount}</dd>
         </div>
-        <div className="rounded-lg border border-[#45B692]/30 bg-[#45B692]/10 p-2.5 text-center">
-          <dt className="text-[11px] font-medium text-[#45B692]">Maps Generated</dt>
-          <dd className="text-lg font-bold text-[#45B692]">{mappedCount}</dd>
+        <div className="rounded-lg border border-[var(--status-success)]/30 bg-[var(--status-success)]/10 p-2.5 text-center">
+          <dt className="text-[11px] font-medium text-[var(--status-success)]">Maps Generated</dt>
+          <dd className="text-lg font-bold text-[var(--status-success)]">{mappedCount}</dd>
         </div>
-        <div className="rounded-lg border border-[#E0AF5A]/30 bg-[#E0AF5A]/10 p-2.5 text-center">
-          <dt className="text-[11px] font-medium text-[#E0AF5A]">Needs Review</dt>
-          <dd className="text-lg font-bold text-[#E0AF5A]">{otherCount}</dd>
+        <div className="rounded-lg border border-[var(--status-warning)]/30 bg-[var(--status-warning)]/10 p-2.5 text-center">
+          <dt className="text-[11px] font-medium text-[var(--status-warning)]">Needs Review</dt>
+          <dd className="text-lg font-bold text-[var(--status-warning)]">{otherCount}</dd>
         </div>
-        <div className="rounded-lg border border-[#E5484D]/30 bg-[#E5484D]/10 p-2.5 text-center">
-          <dt className="text-[11px] font-medium text-[#E5484D]">Failed / Skipped</dt>
-          <dd className="text-lg font-bold text-[#E5484D]">{failedCount}</dd>
+        <div className="rounded-lg border border-[var(--accent-primary)]/30 bg-[var(--accent-cta)]/10 p-2.5 text-center">
+          <dt className="text-[11px] font-medium text-[var(--accent-primary)]">Failed / Skipped</dt>
+          <dd className="text-lg font-bold text-[var(--accent-primary)]">{failedCount}</dd>
         </div>
       </dl>
 
@@ -141,23 +141,23 @@ export function BatchResultsExplorer({
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-1 items-center gap-2 min-w-[200px]">
           <div className="relative flex-1">
-            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#717684]" />
+            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
             <input
               type="search"
               aria-label="Search batch results"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search participant, session, recording..."
-              className="min-h-9 w-full rounded-lg border border-[#434754] bg-[#111216] pl-8 pr-3 text-xs text-[#F5F5F6] focus-visible:outline-[#F25F63]"
+              className="min-h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] pl-8 pr-3 text-xs text-[var(--text-primary)] focus-visible:outline-[var(--focus-ring)]"
             />
           </div>
           <div className="flex items-center gap-1.5 text-xs">
-            <Filter className="h-3.5 w-3.5 text-[#A5A8B1]" />
+            <Filter className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
             <select
               aria-label="Filter participants by status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as any)}
-              className="min-h-9 rounded-lg border border-[#434754] bg-[#111216] px-2.5 text-xs text-[#F5F5F6]"
+              className="min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2.5 text-xs text-[var(--text-primary)]"
             >
               <option value="all">All Statuses ({totalCount})</option>
               <option value="MAPPED">Mapped Only ({mappedCount})</option>
@@ -171,16 +171,16 @@ export function BatchResultsExplorer({
         <button
           type="button"
           onClick={onToggleSelectAll}
-          className="text-xs text-[#A5A8B1] hover:text-[#F5F5F6] underline"
+          className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline"
         >
           {allFilteredSelected ? 'Deselect All' : 'Select All Filtered'}
         </button>
       </div>
 
       {/* Participants Table */}
-      <div className="mt-3 max-h-[360px] overflow-y-auto rounded-lg border border-[#30333C] bg-[#111216]">
+      <div className="mt-3 max-h-[360px] overflow-y-auto rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)]">
         <table className="w-full text-left text-xs border-collapse">
-          <thead className="sticky top-0 bg-[#202229] text-[#A5A8B1] border-b border-[#30333C]">
+          <thead className="sticky top-0 bg-[var(--bg-surface-raised)] text-[var(--text-secondary)] border-b border-[var(--border-default)]">
             <tr>
               <th className="py-2.5 pl-3 pr-1 w-8">
                 <input
@@ -188,7 +188,7 @@ export function BatchResultsExplorer({
                   checked={allFilteredSelected}
                   onChange={onToggleSelectAll}
                   aria-label="Select all visible participants"
-                  className="accent-[#E5484D]"
+                  className="accent-[var(--accent-primary)]"
                 />
               </th>
               <th className="py-2.5 px-3">Participant & Session</th>
@@ -197,10 +197,10 @@ export function BatchResultsExplorer({
               <th className="py-2.5 pr-3 text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#30333C]">
+          <tbody className="divide-y divide-[var(--border-default)]">
             {filteredItems.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-8 text-center text-[#717684]">
+                <td colSpan={5} className="py-8 text-center text-[var(--text-muted)]">
                   No participants matched current filter criteria.
                 </td>
               </tr>
@@ -212,8 +212,8 @@ export function BatchResultsExplorer({
                 return (
                   <tr
                     key={item.item}
-                    className={`hover:bg-[#1E2027] transition-colors ${
-                      isActive ? 'bg-[#2A2325] border-l-2 border-l-[#E5484D]' : ''
+                    className={`hover:bg-[var(--bg-surface)] transition-colors ${
+                      isActive ? 'bg-[var(--accent-subtle)] border-l-2 border-l-[var(--accent-primary)]' : ''
                     }`}
                   >
                     <td className="py-2 pl-3 pr-1">
@@ -222,7 +222,7 @@ export function BatchResultsExplorer({
                         checked={isSelected}
                         onChange={() => onToggleSelectItem(item.item)}
                         aria-label={`Select ${item.label}`}
-                        className="accent-[#E5484D]"
+                        className="accent-[var(--accent-primary)]"
                       />
                     </td>
                     <td className="py-2 px-3 font-medium">
@@ -230,22 +230,22 @@ export function BatchResultsExplorer({
                     </td>
                     <td className="py-2 px-3">
                       {item.status === 'MAPPED' ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#45B692]/15 px-2 py-0.5 text-[11px] font-medium text-[#45B692]">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--status-success)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--status-success)]">
                           <CheckCircle2 className="h-3 w-3" />
                           <span>MAPPED</span>
                         </span>
                       ) : item.status === 'FAILED' ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#E5484D]/15 px-2 py-0.5 text-[11px] font-medium text-[#E5484D]">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-cta)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--accent-primary)]">
                           <XCircle className="h-3 w-3" />
                           <span>FAILED</span>
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#E0AF5A]/15 px-2 py-0.5 text-[11px] font-medium text-[#E0AF5A]">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--status-warning)]/15 px-2 py-0.5 text-[11px] font-medium text-[var(--status-warning)]">
                           <span>{item.status}</span>
                         </span>
                       )}
                     </td>
-                    <td className="py-2 px-3 text-[#A5A8B1] max-w-xs truncate" title={item.issue || undefined}>
+                    <td className="py-2 px-3 text-[var(--text-secondary)] max-w-xs truncate" title={item.issue || undefined}>
                       {item.status === 'MAPPED' ? 'Topomaps & power tables ready' : item.issue || '—'}
                     </td>
                     <td className="py-2 pr-3 text-right">
@@ -256,8 +256,8 @@ export function BatchResultsExplorer({
                           onClick={() => onSelectPreview(item.item)}
                           className={`min-h-7 rounded px-2.5 py-1 text-xs font-medium ${
                             isActive
-                              ? 'bg-[#E5484D] text-white'
-                              : 'border border-[#434754] bg-[#202229] text-[#F5F5F6] hover:bg-[#272A34]'
+                              ? 'bg-[var(--accent-cta)] text-white'
+                              : 'border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                           }`}
                         >
                           <span className="flex items-center gap-1">
@@ -270,7 +270,7 @@ export function BatchResultsExplorer({
                           type="button"
                           disabled={busy}
                           onClick={() => onRetryItem(item.item)}
-                          className="min-h-7 rounded border border-[#434754] bg-[#202229] px-2.5 py-1 text-xs text-[#F5F5F6] hover:bg-[#272A34]"
+                          className="min-h-7 rounded border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-2.5 py-1 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                         >
                           <span className="flex items-center gap-1">
                             <RefreshCw className="h-3 w-3" />

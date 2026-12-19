@@ -53,7 +53,7 @@ function fmtNum(val: number | null | undefined, digits = 3): string {
 }
 
 function corrHeatColor(coeff: number | null): string {
-  if (coeff === null || !Number.isFinite(coeff)) return '#111216';
+  if (coeff === null || !Number.isFinite(coeff)) return 'var(--bg-canvas)';
   const clamped = Math.max(-1, Math.min(1, coeff));
   const alpha = Math.min(0.95, 0.14 + Math.abs(clamped) * 0.81);
   if (clamped >= 0) return `rgba(229, 72, 77, ${alpha.toFixed(2)})`;
@@ -81,7 +81,7 @@ const CorrelationHeatmapGrid = memo(function CorrelationHeatmapGrid({
       <div className="overflow-auto">
         <div
           ref={gridRef}
-          className="inline-grid gap-[1px] rounded-lg border border-[#30333C] bg-[#0B0C0F] p-2"
+          className="inline-grid gap-[1px] rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2"
           style={{
             gridTemplateColumns: `80px repeat(${n}, minmax(16px, 22px))`,
           }}
@@ -109,7 +109,7 @@ const CorrelationHeatmapGrid = memo(function CorrelationHeatmapGrid({
             <div
               key={`hdr-${ch}`}
               title={ch}
-              className="truncate text-center font-mono-tech text-[9px] text-[#8E939E]"
+              className="truncate text-center font-mono-tech text-[9px] text-[var(--text-muted)]"
             >
               {ch.replace('-A1', '').replace('-A2', '').slice(0, 4)}
             </div>
@@ -118,7 +118,7 @@ const CorrelationHeatmapGrid = memo(function CorrelationHeatmapGrid({
             <div key={`row-${rowCh}`} className="contents">
               <div
                 title={rowCh}
-                className="truncate pr-1.5 text-right font-mono-tech text-[10px] text-[#A5A8B1]"
+                className="truncate pr-1.5 text-right font-mono-tech text-[10px] text-[var(--text-secondary)]"
               >
                 {rowCh}
               </div>
@@ -156,7 +156,7 @@ const CorrelationHeatmapGrid = memo(function CorrelationHeatmapGrid({
                       );
                     }}
                     style={{
-                      backgroundColor: muted ? '#17191E' : corrHeatColor(val),
+                      backgroundColor: muted ? 'var(--bg-surface)' : corrHeatColor(val),
                     }}
                     className={`h-4 w-full rounded-[2px] border hover:border-white ${
                       isSelected ? 'border-white ring-1 ring-white' : 'border-transparent'
@@ -168,7 +168,7 @@ const CorrelationHeatmapGrid = memo(function CorrelationHeatmapGrid({
           ))}
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8E939E]">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
         <span>Color scale: Blue = −1.0 · Neutral = 0 · Crimson = +1.0 · Arrow keys navigate cells</span>
         <span>Min |r| threshold dims weaker pairs</span>
       </div>
@@ -286,7 +286,7 @@ export function StatisticsEdaScreen(props: {
     if (!isTauriRuntime()) return;
     try {
       const list = await listStatisticsRuns();
-      setSavedRuns(list);
+      setSavedRuns(Array.isArray(list) ? list : []);
     } catch {
       // Ignore empty DB during standalone test setup
     }
@@ -603,20 +603,20 @@ export function StatisticsEdaScreen(props: {
       label: 'Coefficient',
       sortable: true,
       sortValue: (p) => Math.abs(p.coefficient ?? 0),
-      render: (p) => <span className="font-mono-tech font-semibold text-[#F36C70]">{fmtNum(p.coefficient, 4)}</span>,
+      render: (p) => <span className="font-mono-tech font-semibold text-[var(--status-error)]">{fmtNum(p.coefficient, 4)}</span>,
     },
     {
       key: 'n_valid',
       label: 'Valid Samples',
       sortable: true,
-      sortValue: (p) => p.n_valid,
-      render: (p) => <span className="font-mono-tech text-[#A5A8B1]">{p.n_valid}</span>,
+      sortValue: (p) => p.n_valid ?? -1,
+      render: (p) => <span className="tnum font-mono-tech text-[var(--text-secondary)]">{p.n_valid ?? '—'}</span>,
     },
     {
       key: 'status',
       label: 'Status',
       sortable: true,
-      render: (p) => <span className="text-[#45B692]">{p.status}</span>,
+      render: (p) => <span className="text-[var(--status-success)]">{p.status || '—'}</span>,
     },
   ];
 
@@ -632,35 +632,35 @@ export function StatisticsEdaScreen(props: {
       label: 'Mean',
       sortable: true,
       sortValue: (r) => r.mean ?? 0,
-      render: (r) => <span className="font-mono-tech text-[#A5A8B1]">{fmtNum(r.mean, 2)}</span>,
+      render: (r) => <span className="font-mono-tech text-[var(--text-secondary)]">{fmtNum(r.mean, 2)}</span>,
     },
     {
       key: 'sd',
       label: 'SD',
       sortable: true,
       sortValue: (r) => r.sd ?? 0,
-      render: (r) => <span className="font-mono-tech text-[#A5A8B1]">{fmtNum(r.sd, 2)}</span>,
+      render: (r) => <span className="font-mono-tech text-[var(--text-secondary)]">{fmtNum(r.sd, 2)}</span>,
     },
     {
       key: 'median',
       label: 'Median',
       sortable: true,
       sortValue: (r) => r.median ?? 0,
-      render: (r) => <span className="font-mono-tech text-[#A5A8B1]">{fmtNum(r.median, 2)}</span>,
+      render: (r) => <span className="font-mono-tech text-[var(--text-secondary)]">{fmtNum(r.median, 2)}</span>,
     },
     {
       key: 'iqr',
       label: 'IQR',
       sortable: true,
       sortValue: (r) => r.iqr ?? 0,
-      render: (r) => <span className="font-mono-tech text-[#A5A8B1]">{fmtNum(r.iqr, 2)}</span>,
+      render: (r) => <span className="font-mono-tech text-[var(--text-secondary)]">{fmtNum(r.iqr, 2)}</span>,
     },
     {
       key: 'minmax',
       label: 'Min / Max',
       sortable: false,
       render: (r) => (
-        <span className="font-mono-tech text-[#A5A8B1]">
+        <span className="font-mono-tech text-[var(--text-secondary)]">
           {fmtNum(r.min, 1)} / {fmtNum(r.max, 1)}
         </span>
       ),
@@ -671,7 +671,7 @@ export function StatisticsEdaScreen(props: {
       sortable: true,
       sortValue: (r) => r.missing_count,
       render: (r) => (
-        <span className="font-mono-tech text-[#45B692]">
+        <span className="font-mono-tech text-[var(--status-success)]">
           {r.missing_count} ({fmtNum(r.missing_pct, 1)}%)
         </span>
       ),
@@ -787,7 +787,7 @@ export function StatisticsEdaScreen(props: {
         <MetricCard
           label="Unique Pairs"
           value={correlation ? `${correlation.n_pairs} pairs` : '—'}
-          sublabel={correlation ? `${correlation.method} · sample p-values suppressed` : 'Run correlation'}
+          sublabel={correlation ? `${correlation.method === 'spearman' ? 'Spearman' : 'Pearson'} · descriptive only` : 'Run correlation'}
         />
         <MetricCard
           label="Effective N (Subjects)"
@@ -796,7 +796,7 @@ export function StatisticsEdaScreen(props: {
           sublabel={
             testResult
               ? `Raw rows: ${testResult.raw_observation_count} · Zero pseudoreplication`
-              : 'Unit of inference: participant_id'
+              : 'Unit: grouped by participant'
           }
           tooltip="Inferential tests aggregate epochs to participant_id so within-subject samples never inflate effective sample size."
         />
@@ -813,7 +813,7 @@ export function StatisticsEdaScreen(props: {
       </div>
 
       {/* Controls & Subtab Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#30333C] bg-[#17191E] p-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3">
         <div
           role="group"
           aria-label="Statistics views"
@@ -833,10 +833,10 @@ export function StatisticsEdaScreen(props: {
                 type="button"
                 aria-pressed={active}
                 onClick={() => setActiveTab(tab.id)}
-                className={`ws-btn min-h-9 rounded-lg px-3 text-[12px] font-medium ${
+                className={`ws-btn min-h-9 rounded-lg border px-3 text-[12px] font-medium ${
                   active
-                    ? 'bg-[#C63338] text-white'
-                    : 'border border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:border-[#434754] hover:text-[#F5F5F6]'
+                    ? 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                    : 'border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {tab.label}
@@ -850,37 +850,43 @@ export function StatisticsEdaScreen(props: {
             aria-label="Correlation method"
             value={corrMethod}
             onChange={(e) => setCorrMethod(e.target.value as 'pearson' | 'spearman')}
-            className="h-9 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 text-[#F5F5F6]"
+            className="h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2.5 text-[var(--text-primary)]"
           >
             <option value="pearson">Pearson r</option>
             <option value="spearman">Spearman rho</option>
           </select>
-          <input
-            aria-label="Window start seconds"
-            aria-invalid={windowInvalid}
-            value={windowStartS}
-            onChange={(e) => setWindowStartS(e.target.value)}
-            placeholder="Start s"
-            className={`font-mono-tech h-9 w-20 rounded-lg border px-2 text-[#F5F5F6] ${
-              windowInvalid ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#202229]'
-            }`}
-          />
-          <input
-            aria-label="Window end seconds"
-            aria-invalid={windowInvalid}
-            value={windowEndS}
-            onChange={(e) => setWindowEndS(e.target.value)}
-            placeholder="End s"
-            className={`font-mono-tech h-9 w-20 rounded-lg border px-2 text-[#F5F5F6] ${
-              windowInvalid ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#202229]'
-            }`}
-          />
-          <label className="flex cursor-pointer items-center gap-1.5 text-[#A5A8B1]">
+          <label className="flex items-center gap-1.5 text-[var(--text-secondary)]">
+            <span>Start (s)</span>
+            <input
+              aria-label="Window start seconds"
+              aria-invalid={windowInvalid}
+              value={windowStartS}
+              onChange={(e) => setWindowStartS(e.target.value)}
+              placeholder="0"
+              className={`tnum font-mono-tech h-9 w-16 rounded-lg border px-2 text-[var(--text-primary)] ${
+                windowInvalid ? 'border-[var(--status-error)] bg-[var(--status-error-bg)]' : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)]'
+              }`}
+            />
+          </label>
+          <label className="flex items-center gap-1.5 text-[var(--text-secondary)]">
+            <span>End (s)</span>
+            <input
+              aria-label="Window end seconds"
+              aria-invalid={windowInvalid}
+              value={windowEndS}
+              onChange={(e) => setWindowEndS(e.target.value)}
+              placeholder="Full"
+              className={`tnum font-mono-tech h-9 w-16 rounded-lg border px-2 text-[var(--text-primary)] ${
+                windowInvalid ? 'border-[var(--status-error)] bg-[var(--status-error-bg)]' : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)]'
+              }`}
+            />
+          </label>
+          <label className="flex cursor-pointer items-center gap-1.5 text-[var(--text-secondary)]">
             <input
               type="checkbox"
               checked={excludeBads}
               onChange={(e) => setExcludeBads(e.target.checked)}
-              className="accent-[#E5484D]"
+              className="accent-[var(--accent-primary)]"
             />
             Exclude marked channels from correlation
           </label>
@@ -926,22 +932,22 @@ export function StatisticsEdaScreen(props: {
                       type="button"
                       disabled={loadingRun || jobBusy}
                       onClick={() => { void handleLoadSavedRun(r.id); }}
-                      className="ws-btn flex w-full items-center justify-between rounded-lg border border-[#30333C] bg-[#202229] px-3 py-2 text-left text-[12px] hover:border-[#E5484D] hover:bg-[#272A34] disabled:opacity-50"
+                      className="ws-btn flex w-full items-center justify-between rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 py-2 text-left text-[12px] hover:border-[var(--accent-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
                     >
                       <div className="min-w-0">
-                        <p className="font-mono-tech truncate text-[#F5F5F6]">{r.id}</p>
-                        <p className="text-[11px] text-[#8E939E]">
+                        <p className="font-mono-tech truncate text-[var(--text-primary)]">{r.id}</p>
+                        <p className="text-[11px] text-[var(--text-muted)]">
                           {r.method} · {r.feature_name}
                         </p>
                       </div>
-                      <span className="rounded bg-[#17191E] px-2 py-0.5 text-[10px] text-[#45B692]">
+                      <span className="rounded bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] text-[var(--status-success)]">
                         {r.result_status}
                       </span>
                     </button>
                   ))}
                 </div>
               ) : (
-                <p className="text-[12px] text-[#8E939E]">No persisted statistics runs yet.</p>
+                <p className="text-[12px] text-[var(--text-muted)]">No persisted statistics runs yet.</p>
               )}
             </PanelCard>
           </div>
@@ -983,7 +989,7 @@ export function StatisticsEdaScreen(props: {
                     viewBox="0 0 360 150"
                     role="img"
                     aria-label={`Amplitude histogram for channel ${activeChannelStat.channel} in microvolts`}
-                    className="h-40 w-full rounded-lg border border-[#30333C] bg-[#0B0C0F] p-2"
+                    className="h-40 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-2"
                   >
                     {(() => {
                       const counts = activeChannelStat.histogram_counts ?? [];
@@ -999,7 +1005,7 @@ export function StatisticsEdaScreen(props: {
                             width={Math.max(2, bw - 2)}
                             height={h}
                             rx={2}
-                            fill="#E5484D"
+                            fill="var(--accent-primary)"
                             fillOpacity={0.85}
                           />
                         );
@@ -1007,29 +1013,29 @@ export function StatisticsEdaScreen(props: {
                     })()}
                   </svg>
 
-                  <div className="grid grid-cols-3 gap-2 rounded-lg border border-[#30333C] bg-[#202229] p-3 text-[11px]">
+                  <div className="grid grid-cols-3 gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3 text-[11px]">
                     <div>
-                      <span className="text-[#8E939E]">Q1 (25%)</span>
-                      <p className="font-mono-tech text-[#F5F5F6]">{fmtNum(activeChannelStat.q1, 3)} µV</p>
+                      <span className="text-[var(--text-muted)]">Q1 (25%)</span>
+                      <p className="font-mono-tech text-[var(--text-primary)]">{fmtNum(activeChannelStat.q1, 3)} µV</p>
                     </div>
                     <div>
-                      <span className="text-[#8E939E]">Median</span>
-                      <p className="font-mono-tech text-[#45B692]">{fmtNum(activeChannelStat.median, 3)} µV</p>
+                      <span className="text-[var(--text-muted)]">Median</span>
+                      <p className="font-mono-tech text-[var(--status-success)]">{fmtNum(activeChannelStat.median, 3)} µV</p>
                     </div>
                     <div>
-                      <span className="text-[#8E939E]">Q3 (75%)</span>
-                      <p className="font-mono-tech text-[#F5F5F6]">{fmtNum(activeChannelStat.q3, 3)} µV</p>
+                      <span className="text-[var(--text-muted)]">Q3 (75%)</span>
+                      <p className="font-mono-tech text-[var(--text-primary)]">{fmtNum(activeChannelStat.q3, 3)} µV</p>
                     </div>
                   </div>
 
                   {eda?.feature_summary && (
-                    <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3 text-[11px]">
-                      <p className="mb-2 font-semibold text-[#F5F5F6]">Extracted Feature EDA Summary</p>
+                    <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3 text-[11px]">
+                      <p className="mb-2 font-semibold text-[var(--text-primary)]">Extracted Feature EDA Summary</p>
                       <div className="max-h-36 space-y-1 overflow-y-auto">
                         {Object.entries(eda.feature_summary).map(([col, vals]) => (
                           <div key={col} className="flex justify-between font-mono-tech">
-                            <span className="text-[#A5A8B1]">{col}</span>
-                            <span className="text-[#F5F5F6]">
+                            <span className="text-[var(--text-secondary)]">{col}</span>
+                            <span className="text-[var(--text-primary)]">
                               mean={fmtNum(vals.mean, 3)} · sd={fmtNum(vals.sd, 3)}
                             </span>
                           </div>
@@ -1039,7 +1045,7 @@ export function StatisticsEdaScreen(props: {
                   )}
                 </div>
               ) : (
-                <p className="text-[12px] text-[#8E939E]">Select a channel row to inspect its distribution.</p>
+                <p className="text-[12px] text-[var(--text-muted)]">Select a channel row to inspect its distribution.</p>
               )}
             </PanelCard>
           </div>
@@ -1057,7 +1063,7 @@ export function StatisticsEdaScreen(props: {
                   : 'Run EDA & correlation to compute heatmap'
               }
               rightSlot={
-                <label className="flex items-center gap-2 text-[11px] text-[#A5A8B1]">
+                <label className="flex items-center gap-2 text-[11px] text-[var(--text-secondary)]">
                   <span>Min |r|:</span>
                   <input
                     type="number"
@@ -1066,7 +1072,7 @@ export function StatisticsEdaScreen(props: {
                     max="1"
                     value={corrThreshold}
                     onChange={(e) => setCorrThreshold(Number(e.target.value) || 0)}
-                    className="font-mono-tech h-8 w-16 rounded border border-[#30333C] bg-[#202229] px-2 text-[#F5F5F6]"
+                    className="font-mono-tech h-8 w-16 rounded border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2 text-[var(--text-primary)]"
                   />
                 </label>
               }
@@ -1082,7 +1088,7 @@ export function StatisticsEdaScreen(props: {
                   onSelectPair={setSelectedPair}
                 />
               ) : (
-                <p className="text-[12px] text-[#8E939E]">Correlation matrix unavailable.</p>
+                <p className="text-[12px] text-[var(--text-muted)]">Correlation matrix unavailable.</p>
               )}
             </PanelCard>
           </div>
@@ -1091,34 +1097,34 @@ export function StatisticsEdaScreen(props: {
             <PanelCard title="Pair Inspector & Method Guard" subtitle="Descriptive sensor-space coupling">
               {selectedPair ? (
                 <div className="space-y-3 text-[12px]">
-                  <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
-                    <span className="text-[#8E939E]">Selected Channel Pair</span>
-                    <p className="font-mono-tech mt-1 text-[14px] font-semibold text-[#F5F5F6]">
+                  <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3">
+                    <span className="text-[var(--text-muted)]">Selected Channel Pair</span>
+                    <p className="font-mono-tech mt-1 text-[14px] font-semibold text-[var(--text-primary)]">
                       {selectedPair.channel_a} ↔ {selectedPair.channel_b}
                     </p>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
-                      <span className="text-[#8E939E]">Coefficient ({selectedPair.method})</span>
-                      <p className="font-mono-tech mt-1 text-[16px] font-semibold text-[#F36C70]">
+                    <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3">
+                      <span className="text-[var(--text-muted)]">Coefficient ({selectedPair.method})</span>
+                      <p className="font-mono-tech mt-1 text-[16px] font-semibold text-[var(--status-error)]">
                         {fmtNum(selectedPair.coefficient, 4)}
                       </p>
                     </div>
-                    <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
-                      <span className="text-[#8E939E]">Valid Samples</span>
-                      <p className="font-mono-tech mt-1 text-[16px] font-semibold text-[#F5F5F6]">
+                    <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3">
+                      <span className="text-[var(--text-muted)]">Valid Samples</span>
+                      <p className="font-mono-tech mt-1 text-[16px] font-semibold text-[var(--text-primary)]">
                         {selectedPair.n_valid}
                       </p>
                     </div>
                   </div>
-                  <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3 text-[11px] text-[#A5A8B1]">
-                    <p className="font-semibold text-[#F5F5F6]">Status: {selectedPair.status}</p>
+                  <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3 text-[11px] text-[var(--text-secondary)]">
+                    <p className="font-semibold text-[var(--text-primary)]">Status: {selectedPair.status}</p>
                     <p className="mt-1">{correlation?.p_value_policy}</p>
-                    <p className="mt-1 text-[#E0AF5A]">{correlation?.caveat}</p>
+                    <p className="mt-1 text-[var(--status-warning)]">{correlation?.caveat}</p>
                   </div>
                 </div>
               ) : (
-                <p className="text-[12px] text-[#8E939E]">Select any heatmap cell to inspect pair metrics.</p>
+                <p className="text-[12px] text-[var(--text-muted)]">Select any heatmap cell to inspect pair metrics.</p>
               )}
             </PanelCard>
           </div>
@@ -1140,14 +1146,14 @@ export function StatisticsEdaScreen(props: {
             >
               <div className="space-y-3 text-[12px]">
                 <div>
-                  <label htmlFor="stat-design" className="block font-medium text-[#A5A8B1]">
+                  <label htmlFor="stat-design" className="block font-medium text-[var(--text-secondary)]">
                     Statistical Test / ANOVA Design
                   </label>
                   <select
                     id="stat-design"
                     value={testDesign}
                     onChange={(e) => setTestDesign(e.target.value)}
-                    className="mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                    className="mt-1 h-10 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 text-[var(--text-primary)]"
                   >
                     <option value="welch_t">Welch Two-Sample t-test</option>
                     <option value="paired_t">Paired-Samples t-test</option>
@@ -1162,14 +1168,14 @@ export function StatisticsEdaScreen(props: {
                 </div>
 
                 <div>
-                  <label htmlFor="stat-feature" className="block font-medium text-[#A5A8B1]">
+                  <label htmlFor="stat-feature" className="block font-medium text-[var(--text-secondary)]">
                     Target Feature Column (Parquet)
                   </label>
                   <select
                     id="stat-feature"
                     value={featureName}
                     onChange={(e) => setFeatureName(e.target.value)}
-                    className="mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-3 text-[#F5F5F6]"
+                    className="mt-1 h-10 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 text-[var(--text-primary)]"
                   >
                     <option value="rms_uv">rms_uv (RMS Amplitude)</option>
                     <option value="alpha_abs_uv2">alpha_abs_uv2 (Alpha Band Power)</option>
@@ -1183,14 +1189,14 @@ export function StatisticsEdaScreen(props: {
 
                 <div className="grid grid-cols-3 gap-2">
                   <div>
-                    <label htmlFor="stat-corr" className="block font-medium text-[#A5A8B1]">
+                    <label htmlFor="stat-corr" className="block font-medium text-[var(--text-secondary)]">
                       Multiplicity
                     </label>
                     <select
                       id="stat-corr"
                       value={correctionMethod}
                       onChange={(e) => setCorrectionMethod(e.target.value)}
-                      className="mt-1 h-10 w-full rounded-lg border border-[#30333C] bg-[#202229] px-2 text-[#F5F5F6]"
+                      className="mt-1 h-10 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2 text-[var(--text-primary)]"
                     >
                       <option value="fdr_bh">FDR (BH)</option>
                       <option value="holm">Holm</option>
@@ -1198,7 +1204,7 @@ export function StatisticsEdaScreen(props: {
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="stat-alpha" className="block font-medium text-[#A5A8B1]">
+                    <label htmlFor="stat-alpha" className="block font-medium text-[var(--text-secondary)]">
                       Alpha
                     </label>
                     <input
@@ -1207,13 +1213,13 @@ export function StatisticsEdaScreen(props: {
                       aria-invalid={alphaInvalid}
                       aria-describedby={alphaInvalid ? 'stat-alpha-err' : undefined}
                       onChange={(e) => setAlphaVal(e.target.value)}
-                      className={`font-mono-tech mt-1 h-10 w-full rounded-lg border px-2 text-[#F5F5F6] ${
-                        alphaInvalid ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#202229]'
+                      className={`font-mono-tech mt-1 h-10 w-full rounded-lg border px-2 text-[var(--text-primary)] ${
+                        alphaInvalid ? 'border-[var(--status-error)] bg-[var(--status-error-bg)]' : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)]'
                       }`}
                     />
                   </div>
                   <div>
-                    <label htmlFor="stat-ref" className="block font-medium text-[#A5A8B1]">
+                    <label htmlFor="stat-ref" className="block font-medium text-[var(--text-secondary)]">
                       Ref Mean
                     </label>
                     <input
@@ -1221,14 +1227,14 @@ export function StatisticsEdaScreen(props: {
                       value={refMeanVal}
                       aria-invalid={refMeanInvalid}
                       onChange={(e) => setRefMeanVal(e.target.value)}
-                      className={`font-mono-tech mt-1 h-10 w-full rounded-lg border px-2 text-[#F5F5F6] ${
-                        refMeanInvalid ? 'border-[#F36C70] bg-[#351B1E]' : 'border-[#30333C] bg-[#202229]'
+                      className={`font-mono-tech mt-1 h-10 w-full rounded-lg border px-2 text-[var(--text-primary)] ${
+                        refMeanInvalid ? 'border-[var(--status-error)] bg-[var(--status-error-bg)]' : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)]'
                       }`}
                     />
                   </div>
                 </div>
                 {alphaInvalid && (
-                  <p id="stat-alpha-err" className="text-[11px] text-[#F36C70]">
+                  <p id="stat-alpha-err" className="text-[11px] text-[var(--status-error)]">
                     Alpha must be strictly between 0 and 1 (e.g. 0.05).
                   </p>
                 )}
@@ -1253,18 +1259,18 @@ export function StatisticsEdaScreen(props: {
                 <TableSkeleton rows={4} />
               ) : testResult ? (
                 <div className="space-y-3 text-[12px]">
-                  <div className="flex items-center justify-between rounded-lg border border-[#30333C] bg-[#202229] p-3">
+                  <div className="flex items-center justify-between rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3">
                     <div>
-                      <p className="font-semibold text-[#F5F5F6]">{testResult.test_name}</p>
-                      <p className="text-[11px] text-[#A5A8B1]">
+                      <p className="font-semibold text-[var(--text-primary)]">{testResult.test_name}</p>
+                      <p className="text-[11px] text-[var(--text-secondary)]">
                         {testResult.hypothesis ?? testResult.reason ?? ''}
                       </p>
                     </div>
                     <span
                       className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
                         testResult.status === 'ESTIMATED'
-                          ? 'bg-[#182B26] text-[#45B692]'
-                          : 'bg-[#2E2618] text-[#E0AF5A]'
+                          ? 'bg-[var(--status-success-bg)] text-[var(--status-success)]'
+                          : 'bg-[var(--status-warning-bg)] text-[var(--status-warning)]'
                       }`}
                     >
                       {testResult.status}
@@ -1274,35 +1280,35 @@ export function StatisticsEdaScreen(props: {
                   {testResult.status === 'ESTIMATED' ? (
                     <>
                       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                        <div className="rounded-lg border border-[#30333C] bg-[#202229] p-2.5">
-                          <span className="text-[11px] text-[#8E939E]">Statistic</span>
-                          <p className="font-mono-tech text-[#F5F5F6]">{fmtNum(testResult.statistic, 4)}</p>
+                        <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-2.5">
+                          <span className="text-[11px] text-[var(--text-muted)]">Statistic</span>
+                          <p className="font-mono-tech text-[var(--text-primary)]">{fmtNum(testResult.statistic, 4)}</p>
                         </div>
-                        <div className="rounded-lg border border-[#30333C] bg-[#202229] p-2.5">
-                          <span className="text-[11px] text-[#8E939E]">p (raw / adj)</span>
-                          <p className="font-mono-tech text-[#45B692]">
+                        <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-2.5">
+                          <span className="text-[11px] text-[var(--text-muted)]">p (raw / adj)</span>
+                          <p className="font-mono-tech text-[var(--status-success)]">
                             {fmtNum(testResult.p_raw, 4)} / {fmtNum(testResult.p_adjusted, 4)}
                           </p>
                         </div>
-                        <div className="rounded-lg border border-[#30333C] bg-[#202229] p-2.5">
-                          <span className="text-[11px] text-[#8E939E]">{testResult.effect_size?.name ?? 'Effect'}</span>
-                          <p className="font-mono-tech text-[#F36C70]">
+                        <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-2.5">
+                          <span className="text-[11px] text-[var(--text-muted)]">{testResult.effect_size?.name ?? 'Effect'}</span>
+                          <p className="font-mono-tech text-[var(--status-error)]">
                             {fmtNum(testResult.effect_size?.value, 4)}
                           </p>
                         </div>
-                        <div className="rounded-lg border border-[#30333C] bg-[#202229] p-2.5">
-                          <span className="text-[11px] text-[#8E939E]">95% CI</span>
-                          <p className="font-mono-tech text-[#F5F5F6]">
+                        <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-2.5">
+                          <span className="text-[11px] text-[var(--text-muted)]">95% CI</span>
+                          <p className="font-mono-tech text-[var(--text-primary)]">
                             [{fmtNum(testResult.ci_low, 3)}, {fmtNum(testResult.ci_high, 3)}]
                           </p>
                         </div>
                       </div>
 
                       {testResult.posthoc.length > 0 && (
-                        <div className="rounded-lg border border-[#30333C] bg-[#202229] p-3">
-                          <p className="mb-2 font-semibold text-[#F5F5F6]">Post-Hoc Pairwise Comparisons</p>
+                        <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-3">
+                          <p className="mb-2 font-semibold text-[var(--text-primary)]">Post-Hoc Pairwise Comparisons</p>
                           <table className="w-full text-left text-[11px]">
-                            <thead className="border-b border-[#30333C] text-[#8E939E]">
+                            <thead className="border-b border-[var(--border-default)] text-[var(--text-muted)]">
                               <tr>
                                 <th className="py-1">Comparison</th>
                                 <th className="py-1">p_adjusted</th>
@@ -1311,12 +1317,12 @@ export function StatisticsEdaScreen(props: {
                             </thead>
                             <tbody>
                               {testResult.posthoc.map((ph, i) => (
-                                <tr key={i} className="border-b border-[#30333C]/40">
-                                  <td className="font-mono-tech py-1 text-[#F5F5F6]">
+                                <tr key={i} className="border-b border-[var(--border-default)]/40">
+                                  <td className="font-mono-tech py-1 text-[var(--text-primary)]">
                                     {ph.group_a} vs {ph.group_b}
                                   </td>
-                                  <td className="font-mono-tech py-1 text-[#A5A8B1]">{fmtNum(ph.p_adjusted, 4)}</td>
-                                  <td className="py-1 text-[#45B692]">{ph.reject ? 'Yes' : 'No'}</td>
+                                  <td className="font-mono-tech py-1 text-[var(--text-secondary)]">{fmtNum(ph.p_adjusted, 4)}</td>
+                                  <td className="py-1 text-[var(--status-success)]">{ph.reject ? 'Yes' : 'No'}</td>
                                 </tr>
                               ))}
                             </tbody>
@@ -1338,7 +1344,7 @@ export function StatisticsEdaScreen(props: {
                   )}
                 </div>
               ) : (
-                <p className="text-[12px] text-[#8E939E]">
+                <p className="text-[12px] text-[var(--text-muted)]">
                   Select a statistical design and click Run Statistical Test. Single unlabeled files are guarded against pseudoreplication.
                 </p>
               )}
@@ -1376,7 +1382,7 @@ export function StatisticsEdaScreen(props: {
               ]}
             />
           ) : (
-            <p className="text-[12px] text-[#8E939E]">
+            <p className="text-[12px] text-[var(--text-muted)]">
               Click Export Report to write verified statistical bundles under reports/ with SHA-256 provenance checksums.
             </p>
           )}

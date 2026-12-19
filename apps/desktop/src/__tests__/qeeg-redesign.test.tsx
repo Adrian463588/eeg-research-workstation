@@ -224,7 +224,8 @@ describe('QEEG Brain Mapping 4-Section Interactive Redesign', () => {
     expect(await screen.findByText(/configuration changed since this figure was generated/i)).toBeInTheDocument();
 
     // Export triggers verified Rust export_qeeg_artifact IPC
-    await user.click(screen.getByRole('button', { name: /^PNG$/ }));
+    await user.click(screen.getByRole('button', { name: /^Export/i }));
+    await user.click(screen.getByRole('menuitem', { name: /^PNG$/ }));
     expect(exportsCalled).toContain('scalp.png');
     expect(await screen.findByText(/exported scalp\.png/i)).toBeInTheDocument();
 

@@ -41,13 +41,13 @@ import {
 import type { LinkedWorkspaceLookupResult } from '../../types/eeg';
 
 const field =
-  'min-h-11 w-full rounded-lg border border-[#434754] bg-[#202229] px-3 text-sm text-[#F5F5F6] placeholder:text-[#8E939E]';
+  'min-h-11 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]';
 const compactInput =
-  'min-h-9 w-full rounded-md border border-[#434754] bg-[#202229] px-2 text-xs text-[#F5F5F6] placeholder:text-[#8E939E] disabled:opacity-50';
+  'min-h-9 w-full rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] disabled:opacity-50';
 const button =
-  'ws-btn min-h-11 rounded-lg border border-[#434754] bg-[#202229] px-3 text-sm font-medium text-[#F5F5F6] hover:border-[#62687A] hover:bg-[#272A34] active:bg-[#191B21] disabled:cursor-not-allowed disabled:opacity-50';
+  'ws-btn min-h-11 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-3 text-sm font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] active:bg-[var(--bg-surface)] disabled:cursor-not-allowed disabled:opacity-50';
 const smallBtn =
-  'ws-btn min-h-9 rounded-lg border border-[#434754] bg-[#202229] px-2.5 text-xs font-medium text-[#F5F5F6] hover:border-[#62687A] hover:bg-[#272A34] active:bg-[#191B21] disabled:cursor-not-allowed disabled:opacity-50';
+  'ws-btn min-h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-2.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] active:bg-[var(--bg-surface)] disabled:cursor-not-allowed disabled:opacity-50';
 
 export function BatchSourceStep({
   source,
@@ -100,14 +100,14 @@ export function BatchSourceStep({
         onDragLeave={() => onDragState(false)}
         onDrop={onDropFiles}
         className={`ws-btn rounded-xl border border-dashed p-3 transition-colors ${
-          dragActive ? 'border-[#E5484D] bg-[#302024]/40' : 'border-[#30333C] bg-[#111216]/70'
+          dragActive ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)]/40' : 'border-[var(--border-default)] bg-[var(--bg-canvas)]/70'
         }`}
       >
         <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-0 basis-full text-sm lg:flex-1">
             <div className="mb-1 flex items-center gap-1">
-              <UploadCloud className="h-3.5 w-3.5 text-[#E5484D]" aria-hidden="true" />
-              <label htmlFor="batch-source-path" className="text-[#A5A8B1]">
+              <UploadCloud className="h-3.5 w-3.5 text-[var(--accent-primary)]" aria-hidden="true" />
+              <label htmlFor="batch-source-path" className="text-[var(--text-secondary)]">
                 Local source path
                 <FieldRequirementBadge kind="required" />
               </label>
@@ -157,7 +157,7 @@ export function BatchSourceStep({
 
         {picked.length > 1 && (
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-            <p className="text-[#A5A8B1]">{picked.length} local sources selected.</p>
+            <p className="text-[var(--text-secondary)]">{picked.length} local sources selected.</p>
             <button
               type="button"
               className={smallBtn}
@@ -171,21 +171,21 @@ export function BatchSourceStep({
 
         {scanning && (
           <div className="mt-4 space-y-2" role="status" aria-label="Scanning EEG sources">
-            <p className="text-sm text-[#A5A8B1]">Reading source inventory and discovering EDF/BDF groups…</p>
+            <p className="text-sm text-[var(--text-secondary)]">Reading source inventory and discovering EDF/BDF groups…</p>
             <TableSkeleton rows={3} />
           </div>
         )}
 
         {!scanning && review && review.groups.length === 0 && (
-          <p role="status" className="mt-3 rounded-lg border border-[#E0AF5A]/45 bg-[#2E2618]/50 px-3 py-2 text-sm text-[#E0AF5A]">
+          <p role="status" className="mt-3 rounded-lg border border-[var(--status-warning)]/45 bg-[var(--status-warning-bg)]/50 px-3 py-2 text-sm text-[var(--status-warning)]">
             No supported recordings found. Select a folder or archive containing EDF, BDF, or FIF recordings.
           </p>
         )}
 
         {!scanning && review && review.groups.length > 0 && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#45B692]/35 bg-[#182B26]/65 px-3 py-2 text-xs text-[#F5F5F6]">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--status-success)]/35 bg-[var(--status-success-bg)]/65 px-3 py-2 text-xs text-[var(--text-primary)]">
             <span>
-              Last scan found <strong className="tnum text-[#45B692]">{review.groups.length}</strong> logical recording(s).
+              Last scan found <strong className="tnum text-[var(--status-success)]">{review.groups.length}</strong> logical recording(s).
             </span>
             <ActionButton variant="secondary" size="sm" onClick={onGoStep2}>
               View Research Overview
@@ -246,61 +246,61 @@ export function BatchOverviewStep({
       ) : (
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3.5">
-              <p className="text-[11px] font-semibold tracking-wider text-[#8E939E] uppercase">
+            <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3.5">
+              <p className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
                 Logical Recordings
               </p>
-              <p className="tnum mt-1 text-lg font-semibold text-[#45B692]">
+              <p className="tnum mt-1 text-lg font-semibold text-[var(--status-success)]">
                 {study
                   ? `${study.validated_recordings} / ${study.recordings.length} valid`
                   : `${review.groups.length} discovered`}
               </p>
-              <p className="mt-0.5 text-xs text-[#A5A8B1]">
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                 {study ? 'Headers verified read-only' : 'Run Measure to inspect headers'}
               </p>
             </div>
 
-            <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3.5">
-              <p className="text-[11px] font-semibold tracking-wider text-[#8E939E] uppercase">
+            <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3.5">
+              <p className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
                 EDF / BDF Source Pairs
               </p>
-              <p className={`tnum mt-1 text-lg font-semibold ${unresolvedCount > 0 ? 'text-[#E0AF5A]' : 'text-[#45B692]'}`}>
+              <p className={`tnum mt-1 text-lg font-semibold ${unresolvedCount > 0 ? 'text-[var(--status-warning)]' : 'text-[var(--status-success)]'}`}>
                 {unresolvedCount > 0 ? `${unresolvedCount} require review` : 'All resolved'}
               </p>
-              <p className="mt-0.5 text-xs text-[#A5A8B1]">
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                 {review.groups.filter((g) => g.alternatives.length > 1).length} paired acquisition(s) total
               </p>
             </div>
 
-            <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3.5">
-              <p className="text-[11px] font-semibold tracking-wider text-[#8E939E] uppercase">
+            <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3.5">
+              <p className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
                 Channels &amp; Duration
               </p>
-              <p className="tnum mt-1 text-lg font-semibold text-[#F5F5F6]">
+              <p className="tnum mt-1 text-lg font-semibold text-[var(--text-primary)]">
                 {study ? `${study.channels.length} ch · ${(study.duration_s / 60).toFixed(1)} min` : 'Pending measure'}
               </p>
-              <p className="mt-0.5 text-xs text-[#A5A8B1]">
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                 {study ? 'Measured from validated recording headers' : `${review.member_count} files scanned`}
               </p>
             </div>
 
-            <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3.5">
-              <p className="text-[11px] font-semibold tracking-wider text-[#8E939E] uppercase">
+            <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3.5">
+              <p className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
                 Skipped &amp; Workbooks
               </p>
-              <p className="tnum mt-1 text-lg font-semibold text-[#F5F5F6]">
+              <p className="tnum mt-1 text-lg font-semibold text-[var(--text-primary)]">
                 {skippedEntries} skipped · {study?.workbooks.length ?? 0} workbooks
               </p>
-              <p className="mt-0.5 text-xs text-[#A5A8B1]">
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                 {(review.expanded_bytes / 1024 ** 2).toFixed(1)} MiB declared across {review.member_count} files
               </p>
             </div>
           </div>
 
           {Object.keys(review.ignored).length > 0 && (
-            <div className="flex flex-wrap gap-2 text-xs text-[#A5A8B1]">
+            <div className="flex flex-wrap gap-2 text-xs text-[var(--text-secondary)]">
               {Object.entries(review.ignored).map(([type, count]) => (
-                <span key={type} className="rounded-md border border-[#30333C] bg-[#111216] px-2.5 py-1">
+                <span key={type} className="rounded-md border border-[var(--border-default)] bg-[var(--bg-canvas)] px-2.5 py-1">
                   {count} {type.replaceAll('_', ' ')} entries skipped
                 </span>
               ))}
@@ -308,11 +308,11 @@ export function BatchOverviewStep({
           )}
 
           {invalidRecordings.length > 0 && (
-            <div className="rounded-lg border border-[#F36C70]/45 bg-[#351B1E]/60 p-3 text-xs text-[#F36C70]">
+            <div className="rounded-lg border border-[var(--status-error)]/45 bg-[var(--status-error-bg)]/60 p-3 text-xs text-[var(--status-error)]">
               <p className="font-semibold">
                 {invalidRecordings.length} recording header(s) reported issues and can be excluded in Step 3:
               </p>
-              <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[#F5F5F6]">
+              <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[var(--text-primary)]">
                 {invalidRecordings.slice(0, 5).map((rec) => (
                   <li key={rec.recording_id}>
                     <span className="font-mono-tech">{rec.recording_id}</span>: {rec.reason || 'Unreadable header'}
@@ -323,9 +323,9 @@ export function BatchOverviewStep({
           )}
 
           {study && study.workbooks.length > 0 && (
-            <div className="overflow-x-auto rounded-lg border border-[#30333C] bg-[#111216]">
+            <div className="overflow-x-auto rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)]">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-[#30333C] bg-[#17191E] text-[#A5A8B1]">
+                <thead className="border-b border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)]">
                   <tr>
                     <th className="px-3 py-2 font-semibold">Excel Workbook Discovered</th>
                     <th className="px-3 py-2 font-semibold">Sheets</th>
@@ -334,14 +334,14 @@ export function BatchOverviewStep({
                     <th className="px-3 py-2 font-semibold">Notes</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#30333C] text-[#F5F5F6]">
+                <tbody className="divide-y divide-[var(--border-default)] text-[var(--text-primary)]">
                   {study.workbooks.map((book) => (
                     <tr key={book.name}>
                       <td className="px-3 py-2 font-mono-tech break-all">{book.name}</td>
                       <td className="tnum px-3 py-2">{book.worksheets}</td>
                       <td className="tnum px-3 py-2">{book.interval_rows}</td>
                       <td className="tnum px-3 py-2">{book.unique_candidates}</td>
-                      <td className="px-3 py-2 text-[#A5A8B1]">
+                      <td className="px-3 py-2 text-[var(--text-secondary)]">
                         {book.ambiguous} ambiguous · {book.unmatched} unmatched
                         {book.reason ? ` (${book.reason})` : ''}
                       </td>
@@ -353,27 +353,27 @@ export function BatchOverviewStep({
           )}
 
           {folderEntries.length > 0 && (
-            <details className="rounded-lg border border-[#30333C] bg-[#111216] p-3 text-xs text-[#A5A8B1]">
-              <summary className="cursor-pointer font-semibold text-[#F5F5F6]">
+            <details className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 text-xs text-[var(--text-secondary)]">
+              <summary className="cursor-pointer font-semibold text-[var(--text-primary)]">
                 Folder inventory ({folderEntries.length} source folders)
               </summary>
               <div className="mt-2.5 grid max-h-44 grid-cols-2 gap-1.5 overflow-y-auto sm:grid-cols-3 md:grid-cols-4">
                 {folderEntries.map(([name, count]) => (
                   <div
                     key={name}
-                    className="flex items-center justify-between gap-2 rounded border border-[#30333C] bg-[#17191E] px-2.5 py-1.5"
+                    className="flex items-center justify-between gap-2 rounded border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1.5"
                     title={name}
                   >
-                    <span className="truncate text-[#F5F5F6]">{name}</span>
-                    <span className="tnum shrink-0 font-semibold text-[#8E939E]">{count}</span>
+                    <span className="truncate text-[var(--text-primary)]">{name}</span>
+                    <span className="tnum shrink-0 font-semibold text-[var(--text-muted)]">{count}</span>
                   </div>
                 ))}
               </div>
             </details>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#30333C] bg-[#111216] px-3.5 py-3">
-            <p className="text-sm text-[#F5F5F6]">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-3">
+            <p className="text-sm text-[var(--text-primary)]">
               {review.groups.length} recordings found.{' '}
               {unresolvedCount > 0
                 ? `Review ${unresolvedCount} EDF/BDF source pair(s) before processing.`
@@ -536,7 +536,7 @@ export function BatchMappingTableStep({
         {unresolvedCount > 0 && !tipDismissed && (
           <div
             role="status"
-            className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-[#E0AF5A]/45 bg-[#2E2618]/45 px-3.5 py-2.5 text-xs text-[#E0AF5A]"
+            className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-[var(--status-warning)]/45 bg-[var(--status-warning-bg)]/45 px-3.5 py-2.5 text-xs text-[var(--status-warning)]"
           >
             <span>
               <strong>EDF/BDF ambiguity:</strong> Both formats were found for {unresolvedCount} recording(s). Review their metadata and select the appropriate source before processing.
@@ -545,7 +545,7 @@ export function BatchMappingTableStep({
               type="button"
               aria-label="Dismiss EDF/BDF guidance"
               onClick={() => setTipDismissed(true)}
-              className="rounded p-0.5 text-[#E0AF5A] hover:bg-[#202229]"
+              className="rounded p-0.5 text-[var(--status-warning)] hover:bg-[var(--bg-surface-raised)]"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
@@ -553,7 +553,7 @@ export function BatchMappingTableStep({
         )}
 
         {hasPairedFiles && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#30333C] bg-[#111216] p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3">
             <div className="flex flex-wrap items-center gap-2">
               {(['BDF', 'EDF'] as const).map((ext) => (
                 <button
@@ -572,7 +572,7 @@ export function BatchMappingTableStep({
                 content="BDF preserves 24-bit ADC precision while EDF stores 16-bit. Manual per-row choices are preserved automatically."
               />
             </div>
-            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[#A5A8B1]">
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[var(--text-secondary)]">
               <input
                 type="checkbox"
                 checked={overwriteCustomSources}
@@ -584,9 +584,9 @@ export function BatchMappingTableStep({
           </div>
         )}
 
-        <div className="space-y-2 rounded-lg border border-[#30333C] bg-[#111216] p-3">
+        <div className="space-y-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="flex flex-wrap items-center gap-1.5 text-xs text-[#A5A8B1]">
+            <p className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-secondary)]">
               <span>
                 Multi-group / pre-post study assignment (leave blank when processing a single cohort):
               </span>
@@ -596,7 +596,7 @@ export function BatchMappingTableStep({
                 content="Assign a study group only when supported by the research protocol. Labels are never guessed from folder names."
               />
             </p>
-            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[#A5A8B1]">
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[var(--text-secondary)]">
               <input
                 type="checkbox"
                 checked={overwriteCustomMeta}
@@ -607,7 +607,7 @@ export function BatchMappingTableStep({
             </label>
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            <label className="grid gap-1 text-xs text-[#A5A8B1]">
+            <label className="grid gap-1 text-xs text-[var(--text-secondary)]">
               <span>{selectedIds.size > 0 ? `Target (${selectedIds.size} selected rows)` : 'Source folder'}</span>
               <select
                 className={compactInput}
@@ -623,7 +623,7 @@ export function BatchMappingTableStep({
                 ))}
               </select>
             </label>
-            <label className="grid gap-1 text-xs text-[#A5A8B1]">
+            <label className="grid gap-1 text-xs text-[var(--text-secondary)]">
               <span>Folder study group</span>
               <input
                 className={compactInput}
@@ -634,7 +634,7 @@ export function BatchMappingTableStep({
               />
             </label>
             <div>
-              <div className="mb-1 flex items-center gap-1 text-xs text-[#A5A8B1]">
+              <div className="mb-1 flex items-center gap-1 text-xs text-[var(--text-secondary)]">
                 <label htmlFor="batch-scope-visit">Folder visit</label>
                 <InfoTooltip
                   label="About measurement visit"
@@ -667,7 +667,7 @@ export function BatchMappingTableStep({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-y border-[#30333C] py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-y border-[var(--border-default)] py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
             {(
               [
@@ -685,8 +685,8 @@ export function BatchMappingTableStep({
                 onClick={() => onChangeFilter(tab.id)}
                 className={`ws-btn min-h-8 rounded-md border px-2.5 font-medium ${
                   groupFilter === tab.id
-                    ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
-                    : 'border-[#30333C] bg-[#202229] text-[#A5A8B1] hover:text-[#F5F5F6]'
+                    ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)] text-[var(--text-primary)]'
+                    : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {tab.label}
@@ -714,14 +714,14 @@ export function BatchMappingTableStep({
               value={groupSearch}
               onChange={(e) => onChangeSearch(e.target.value)}
               placeholder="Search participant, folder, stem..."
-              className="h-9 w-56 rounded-lg border border-[#30333C] bg-[#202229] px-3 text-xs text-[#F5F5F6] placeholder:text-[#8E939E]"
+              className="h-9 w-56 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
             />
           </div>
         </div>
 
         {filteredGroups.length === 0 ? (
-          <div className="flex items-center justify-between rounded-lg border border-[#30333C] bg-[#111216] p-3 text-sm">
-            <span className="text-[#A5A8B1]">No acquisitions match the current filter.</span>
+          <div className="flex items-center justify-between rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 text-sm">
+            <span className="text-[var(--text-secondary)]">No acquisitions match the current filter.</span>
             <ActionButton
               variant="secondary"
               size="sm"
@@ -734,9 +734,9 @@ export function BatchMappingTableStep({
             </ActionButton>
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-[#30333C] bg-[#17191E]">
+          <div className="overflow-x-auto rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)]">
             <table aria-label="Batch participant and recording mapping table" className="w-full min-w-[820px] text-left text-xs">
-              <thead className="border-b border-[#30333C] bg-[#111216] text-[#A5A8B1]">
+              <thead className="border-b border-[var(--border-default)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]">
                 <tr>
                   <th className="w-9 px-2.5 py-2.5">
                     <span className="sr-only">Select</span>
@@ -751,7 +751,7 @@ export function BatchMappingTableStep({
                   <th className="w-20 px-2.5 py-2.5 text-center font-semibold">Exclude</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#30333C]">
+              <tbody className="divide-y divide-[var(--border-default)]">
                 {displayedGroups.map((row) => {
                   const sRec = studyMap.get(row.id);
                   const status = getRowStatus(row, sRec);
@@ -763,18 +763,18 @@ export function BatchMappingTableStep({
                   const badgeCls =
                     status.kind === 'ready'
                       ? isPartialRow
-                        ? 'border-[#E0AF5A]/45 bg-[#2E2618] text-[#E0AF5A]'
-                        : 'border-[#45B692]/40 bg-[#182B26] text-[#45B692]'
+                        ? 'border-[var(--status-warning)]/45 bg-[var(--status-warning-bg)] text-[var(--status-warning)]'
+                        : 'border-[var(--status-success)]/40 bg-[var(--status-success-bg)] text-[var(--status-success)]'
                       : status.kind === 'unresolved'
-                        ? 'border-[#E0AF5A]/45 bg-[#2E2618] text-[#E0AF5A]'
+                        ? 'border-[var(--status-warning)]/45 bg-[var(--status-warning-bg)] text-[var(--status-warning)]'
                         : status.kind === 'invalid'
-                          ? 'border-[#F36C70]/50 bg-[#351B1E] text-[#F36C70]'
-                          : 'border-[#30333C] bg-[#202229] text-[#8E939E]';
+                          ? 'border-[var(--status-error)]/50 bg-[var(--status-error-bg)] text-[var(--status-error)]'
+                          : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-muted)]';
 
                   return (
                     <tr
                       key={row.id}
-                      className={`transition-colors hover:bg-[#1E2129] ${
+                      className={`transition-colors hover:bg-[var(--bg-surface)] ${
                         row.excluded ? 'opacity-60' : ''
                       }`}
                     >
@@ -790,18 +790,18 @@ export function BatchMappingTableStep({
                       <td className="px-2.5 py-2">
                         <input
                           aria-label={`Participant for ${row.id}`}
-                          className={`${compactInput} ${badId ? 'border-[#F36C70]' : ''}`}
+                          className={`${compactInput} ${badId ? 'border-[var(--status-error)]' : ''}`}
                           disabled={busy}
                           value={row.participant}
                           onChange={(e) => onAmendRow(row.id, { participant: e.target.value })}
                         />
                       </td>
-                      <td className="max-w-44 truncate px-2.5 py-2 text-[#A5A8B1]" title={row.folder}>
+                      <td className="max-w-44 truncate px-2.5 py-2 text-[var(--text-secondary)]" title={row.folder}>
                         {row.folder}
                       </td>
                       <td className="px-2.5 py-2">
-                        <div className="font-mono-tech text-[#F5F5F6]">{row.stem}</div>
-                        <div className="tnum text-[10px] text-[#8E939E]">
+                        <div className="font-mono-tech text-[var(--text-primary)]">{row.stem}</div>
+                        <div className="tnum text-[10px] text-[var(--text-muted)]">
                           {sRec
                             ? sRec.reason ??
                               `${sRec.channels?.length ?? 0} ch · ${sRec.sfreq_hz ?? 0} Hz · ${(sRec.duration_s ?? 0).toFixed(1)}s`
@@ -812,7 +812,7 @@ export function BatchMappingTableStep({
                         <div className="flex items-center gap-1">
                           <select
                             aria-label={`Source format for ${row.id}`}
-                            className={`${compactInput} ${!row.excluded && !row.selected ? 'border-[#E0AF5A]' : ''}`}
+                            className={`${compactInput} ${!row.excluded && !row.selected ? 'border-[var(--status-warning)]' : ''}`}
                             disabled={busy || row.excluded}
                             value={row.selected ?? ''}
                             onChange={(e) =>
@@ -832,7 +832,7 @@ export function BatchMappingTableStep({
                           {row.customSource && (
                             <span
                               title="Manually selected source is preserved from bulk overwrites"
-                              className="shrink-0 rounded border border-[#45B692]/40 bg-[#182B26] px-1 py-0.5 text-[9px] font-semibold text-[#45B692]"
+                              className="shrink-0 rounded border border-[var(--status-success)]/40 bg-[var(--status-success-bg)] px-1 py-0.5 text-[9px] font-semibold text-[var(--status-success)]"
                             >
                               Custom
                             </span>
@@ -842,7 +842,7 @@ export function BatchMappingTableStep({
                       <td className="px-2.5 py-2">
                         <input
                           aria-label={`Study group for ${row.id}`}
-                          className={`${compactInput} ${badPair ? 'border-[#F36C70]' : ''}`}
+                          className={`${compactInput} ${badPair ? 'border-[var(--status-error)]' : ''}`}
                           disabled={busy || row.excluded}
                           placeholder="—"
                           value={row.study_group ?? ''}
@@ -854,7 +854,7 @@ export function BatchMappingTableStep({
                       <td className="px-2.5 py-2">
                         <select
                           aria-label={`Measurement visit for ${row.id}`}
-                          className={`${compactInput} ${badPair ? 'border-[#F36C70]' : ''}`}
+                          className={`${compactInput} ${badPair ? 'border-[var(--status-error)]' : ''}`}
                           disabled={busy || row.excluded}
                           value={row.visit ?? ''}
                           onChange={(e) =>
@@ -895,7 +895,7 @@ export function BatchMappingTableStep({
         )}
 
         {filteredGroups.length > PAGE_SIZE && (
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#A5A8B1]">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
             <span className="tnum">
               {showAllGroups
                 ? `Showing all ${filteredGroups.length} acquisitions`
@@ -929,7 +929,7 @@ export function BatchMappingTableStep({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#30333C] pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-default)] pt-3">
           <ActionButton variant="secondary" icon={<ArrowLeft className="h-4 w-4" aria-hidden="true" />} onClick={onBack}>
             Back to Overview
           </ActionButton>
@@ -1022,7 +1022,7 @@ export function BatchConfigStep({
         <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-0 basis-full text-sm lg:flex-1">
             <div className="mb-1 flex items-center gap-1">
-              <label htmlFor="batch-output-folder" className="text-[#F5F5F6]">
+              <label htmlFor="batch-output-folder" className="text-[var(--text-primary)]">
                 Output folder
                 <FieldRequirementBadge kind="required" />
               </label>
@@ -1049,9 +1049,9 @@ export function BatchConfigStep({
                     setCopiedOut(true);
                     window.setTimeout(() => setCopiedOut(false), 1500);
                   }}
-                  className="ws-btn flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[#434754] bg-[#202229] text-[#A5A8B1] hover:text-[#F5F5F6]"
+                  className="ws-btn flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 >
-                  {copiedOut ? <Check className="h-4 w-4 text-[#45B692]" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+                  {copiedOut ? <Check className="h-4 w-4 text-[var(--status-success)]" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
                 </button>
               )}
             </div>
@@ -1082,27 +1082,27 @@ export function BatchConfigStep({
               <option value="research">Research default</option>
               <option value="strict">Strict amplitude QC</option>
             </select>
-            <p className="mt-1.5 text-xs text-[#A5A8B1]">
+            <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
               {preset === 'strict'
                 ? 'Active limits: 250 µV ceiling · 0.5 µV flatline · 1–40 Hz bandpass · CAR reference.'
                 : 'Active limits: 500 µV ceiling · 0.1 µV flatline · 1–40 Hz bandpass · CAR reference.'}
             </p>
           </div>
 
-          <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3 text-xs">
-            <p className="font-semibold text-[#F5F5F6]">Processing Readiness</p>
+          <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 text-xs">
+            <p className="font-semibold text-[var(--text-primary)]">Processing Readiness</p>
             {preApprovalBlockers.length === 0 ? (
-              <p className="mt-1 flex items-center gap-1.5 text-[#45B692]">
+              <p className="mt-1 flex items-center gap-1.5 text-[var(--status-success)]">
                 <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 All participant sources and output paths are valid. Ready for Step 5 approval.
               </p>
             ) : (
-              <div className="mt-1 space-y-1 text-[#E0AF5A]">
+              <div className="mt-1 space-y-1 text-[var(--status-warning)]">
                 <p>Remaining before batch start: {preApprovalBlockers.map((b) => b.label).join(' · ')}</p>
                 {preApprovalBlockers[0].step !== 4 && (
                   <button
                     type="button"
-                    className="underline hover:text-[#F5F5F6]"
+                    className="underline hover:text-[var(--text-primary)]"
                     onClick={() => onResolveBlocker(preApprovalBlockers[0])}
                   >
                     {preApprovalBlockers[0].actionLabel}
@@ -1113,28 +1113,28 @@ export function BatchConfigStep({
           </div>
         </div>
 
-        <div className="rounded-lg border border-[#30333C] bg-[#111216]">
+        <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)]">
           <button
             type="button"
             aria-expanded={advancedOpen}
             onClick={onToggleAdvanced}
-            className="ws-btn flex min-h-11 w-full items-center justify-between px-4 py-2 text-left text-sm font-semibold text-[#F5F5F6] hover:bg-[#17191E]"
+            className="ws-btn flex min-h-11 w-full items-center justify-between px-4 py-2 text-left text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
           >
             <span className="flex items-center gap-2">
               <span>Advanced Settings</span>
-              <span className="text-xs font-normal text-[#8E939E]">
+              <span className="text-xs font-normal text-[var(--text-muted)]">
                 Epoch {seconds}s · {overlap}% overlap · Optional flat mapping &amp; study test
               </span>
             </span>
             {advancedOpen ? (
-              <ChevronUp className="h-4 w-4 text-[#A5A8B1]" aria-hidden="true" />
+              <ChevronUp className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
             ) : (
-              <ChevronDown className="h-4 w-4 text-[#A5A8B1]" aria-hidden="true" />
+              <ChevronDown className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
             )}
           </button>
 
           {advancedOpen && (
-            <div className="space-y-4 border-t border-[#30333C] p-4">
+            <div className="space-y-4 border-t border-[var(--border-default)] p-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="text-sm">
                   <span className="mb-1 block">Epoch duration (seconds)</span>
@@ -1241,29 +1241,29 @@ export function BatchConfigStep({
           )}
         </div>
 
-        <div className="rounded-lg border border-[#30333C] bg-[#111216] p-4 text-xs space-y-3">
+        <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-4 text-xs space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-[#E5484D]" aria-hidden="true" />
-              <span className="font-semibold text-[#F5F5F6]">QEEG Brain Mapping Integration</span>
+              <Sparkles className="h-4 w-4 text-[var(--accent-primary)]" aria-hidden="true" />
+              <span className="font-semibold text-[var(--text-primary)]">QEEG Brain Mapping Integration</span>
             </div>
-            <label className="flex items-center gap-2 cursor-pointer font-medium text-[#F5F5F6]">
+            <label className="flex items-center gap-2 cursor-pointer font-medium text-[var(--text-primary)]">
               <input
                 type="checkbox"
                 checked={enableQeeg}
                 onChange={(e) => onChangeEnableQeeg?.(e.target.checked)}
-                className="accent-[#E5484D] h-4 w-4 rounded"
+                className="accent-[var(--accent-primary)] h-4 w-4 rounded"
               />
               <span>Generate QEEG Brain Maps for all participants</span>
             </label>
           </div>
-          <p className="text-[#A5A8B1]">
+          <p className="text-[var(--text-secondary)]">
             Automatically configure MNE spectral topographies (Delta, Theta, Alpha, Beta, Gamma) and channel band powers for all eligible participants in this cohort.
           </p>
           {enableQeeg && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <label className="grid gap-1">
-                <span className="text-[#A5A8B1]">Band Preset</span>
+                <span className="text-[var(--text-secondary)]">Band Preset</span>
                 <select
                   className={field + ' !min-h-9 !py-1 text-xs'}
                   value={qeegPreset}
@@ -1276,7 +1276,7 @@ export function BatchConfigStep({
                 </select>
               </label>
               <label className="grid gap-1">
-                <span className="text-[#A5A8B1]">Power Metric</span>
+                <span className="text-[var(--text-secondary)]">Power Metric</span>
                 <select
                   className={field + ' !min-h-9 !py-1 text-xs'}
                   value={qeegMetric}
@@ -1291,7 +1291,7 @@ export function BatchConfigStep({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#30333C] pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-default)] pt-3">
           <ActionButton variant="secondary" icon={<ArrowLeft className="h-4 w-4" aria-hidden="true" />} onClick={onBack}>
             Back to Participants
           </ActionButton>
@@ -1380,48 +1380,48 @@ export function BatchReviewStartStep({
     >
       <div className="space-y-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3 text-xs">
-            <p className="text-[#8E939E] uppercase">Participants Selected</p>
-            <p className="tnum mt-1 text-sm font-semibold text-[#F5F5F6]">
+          <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 text-xs">
+            <p className="text-[var(--text-muted)] uppercase">Participants Selected</p>
+            <p className="tnum mt-1 text-sm font-semibold text-[var(--text-primary)]">
               {includedCount} included · {excludedCount} excluded
             </p>
           </div>
-          <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3 text-xs">
-            <p className="text-[#8E939E] uppercase">Source Pairs Resolved</p>
-            <p className={`tnum mt-1 text-sm font-semibold ${unresolvedCount > 0 ? 'text-[#E0AF5A]' : 'text-[#45B692]'}`}>
+          <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 text-xs">
+            <p className="text-[var(--text-muted)] uppercase">Source Pairs Resolved</p>
+            <p className={`tnum mt-1 text-sm font-semibold ${unresolvedCount > 0 ? 'text-[var(--status-warning)]' : 'text-[var(--status-success)]'}`}>
               {pairedResolved} / {includedCount} resolved
             </p>
           </div>
-          <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3 text-xs">
-            <p className="text-[#8E939E] uppercase">Group / Visit Assigned</p>
-            <p className="tnum mt-1 text-sm font-semibold text-[#F5F5F6]">
+          <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 text-xs">
+            <p className="text-[var(--text-muted)] uppercase">Group / Visit Assigned</p>
+            <p className="tnum mt-1 text-sm font-semibold text-[var(--text-primary)]">
               {assignedMeta > 0 ? `${assignedMeta} labeled row(s)` : 'Single cohort (none assigned)'}
             </p>
           </div>
-          <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3 text-xs sm:col-span-2">
-            <p className="text-[#8E939E] uppercase">Output Destination</p>
-            <p className="font-mono-tech mt-1 truncate text-sm font-semibold text-[#F5F5F6]" title={output || undefined}>
+          <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 text-xs sm:col-span-2">
+            <p className="text-[var(--text-muted)] uppercase">Output Destination</p>
+            <p className="font-mono-tech mt-1 truncate text-sm font-semibold text-[var(--text-primary)]" title={output || undefined}>
               {output.trim() ? output : 'Not selected yet'}
             </p>
           </div>
-          <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3 text-xs">
-            <p className="text-[#8E939E] uppercase">Preset &amp; Epochs</p>
-            <p className="mt-1 text-sm font-semibold text-[#F5F5F6]">
+          <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 text-xs">
+            <p className="text-[var(--text-muted)] uppercase">Preset &amp; Epochs</p>
+            <p className="mt-1 text-sm font-semibold text-[var(--text-primary)]">
               {preset === 'strict' ? 'Strict QC' : 'Research default'} · {seconds}s ({overlap}%)
               {labels.trim() ? ' · Mapping attached' : ''}
             </p>
           </div>
-          <div className="rounded-lg border border-[#30333C] bg-[#111216] p-3 text-xs">
-            <p className="text-[#8E939E] uppercase">QEEG Brain Mapping</p>
-            <p className="mt-1 text-sm font-semibold text-[#F5F5F6]">
+          <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 text-xs">
+            <p className="text-[var(--text-muted)] uppercase">QEEG Brain Mapping</p>
+            <p className="mt-1 text-sm font-semibold text-[var(--text-primary)]">
               {enableQeeg ? `${qeegPreset} · ${qeegMetric}` : 'Disabled'}
             </p>
           </div>
         </div>
 
         {preApprovalBlockers.length > 0 && (
-          <div className="space-y-2 rounded-lg border border-[#E0AF5A]/50 bg-[#2E2618]/45 p-3.5 text-xs">
-            <p className="flex items-center gap-1.5 font-semibold text-[#E0AF5A]">
+          <div className="space-y-2 rounded-lg border border-[var(--status-warning)]/50 bg-[var(--status-warning-bg)]/45 p-3.5 text-xs">
+            <p className="flex items-center gap-1.5 font-semibold text-[var(--status-warning)]">
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>Action required before batch processing can start ({preApprovalBlockers.length}):</span>
             </p>
@@ -1429,7 +1429,7 @@ export function BatchReviewStartStep({
               {preApprovalBlockers.map((b) => (
                 <li
                   key={b.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#E0AF5A]/30 bg-[#17191E] px-3 py-2 text-[#F5F5F6]"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--status-warning)]/30 bg-[var(--bg-surface)] px-3 py-2 text-[var(--text-primary)]"
                 >
                   <span>{b.label}</span>
                   <ActionButton variant="secondary" size="sm" onClick={() => onResolveBlocker(b)}>
@@ -1442,31 +1442,31 @@ export function BatchReviewStartStep({
         )}
 
         {headerMismatchCount > 0 && (
-          <div className="rounded-lg border border-[#E0AF5A]/40 bg-[#2E2618]/35 p-3.5 text-xs">
-            <p className="font-semibold text-[#E0AF5A]">
+          <div className="rounded-lg border border-[var(--status-warning)]/40 bg-[var(--status-warning-bg)]/35 p-3.5 text-xs">
+            <p className="font-semibold text-[var(--status-warning)]">
               EDF/BDF Header Count Notice ({headerMismatchCount} selected recording(s))
             </p>
-            <p className="mt-1 text-[#F5F5F6]">
+            <p className="mt-1 text-[var(--text-primary)]">
               Headers declare more records than the binary payload, with 0 trailing bytes. Verified complete whole records will process directly without altering original files and outputs will retain incomplete-source provenance.
             </p>
           </div>
         )}
 
         {(partialCount > 0 || isArchiveSource) && (
-          <div className="space-y-2.5 rounded-lg border border-[#E0AF5A]/50 bg-[#2E2618]/45 p-3.5 text-xs">
-            <p className="font-semibold text-[#E0AF5A]">
+          <div className="space-y-2.5 rounded-lg border border-[var(--status-warning)]/50 bg-[var(--status-warning-bg)]/45 p-3.5 text-xs">
+            <p className="font-semibold text-[var(--status-warning)]">
               {partialCount > 0
                 ? `Partial EDF/BDF Source Review Required (${partialCount} truncated recording(s))`
                 : 'Optional Mid-Record Partial Review (Archive)'}
             </p>
-            <p className="text-[#F5F5F6]">
+            <p className="text-[var(--text-primary)]">
               {partialCount > 0
                 ? 'Selected files have mid-record truncation (trailing bytes > 0). Approving processes only verified complete records, leaves original files unmodified, and marks outputs as incomplete sources.'
                 : 'Whole-record header mismatches inside ZIP/RAR archives import directly. Enable this option only if the archive also contains mid-record truncated EDF/BDF files with trailing bytes.'}
             </p>
             <label
               htmlFor="batch-partial-approval-checkbox"
-              className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-[#30333C] bg-[#111216] px-3 py-2 text-sm text-[#F5F5F6]"
+              className="flex min-h-11 cursor-pointer items-center gap-2 rounded border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-sm text-[var(--text-primary)]"
             >
               <input
                 id="batch-partial-approval-checkbox"
@@ -1478,7 +1478,7 @@ export function BatchReviewStartStep({
               <span>Approve verified partial prefixes for incomplete EDF/BDF sources</span>
             </label>
             {(partialCount > 0 || partialApproved) && (
-              <label className="grid max-w-sm gap-1 text-sm text-[#F5F5F6]">
+              <label className="grid max-w-sm gap-1 text-sm text-[var(--text-primary)]">
                 <span>Partial review researcher name</span>
                 <input
                   id="batch-partial-reviewer"
@@ -1496,7 +1496,7 @@ export function BatchReviewStartStep({
 
         <label
           htmlFor="batch-approval-checkbox"
-          className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-[#30333C] bg-[#111216] px-3 py-2 text-sm text-[#F5F5F6]"
+          className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3 py-2 text-sm text-[var(--text-primary)]"
         >
           <input
             id="batch-approval-checkbox"
@@ -1509,7 +1509,7 @@ export function BatchReviewStartStep({
           <FieldRequirementBadge kind="review" />
         </label>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#30333C] pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-default)] pt-3">
           <ActionButton variant="secondary" icon={<ArrowLeft className="h-4 w-4" aria-hidden="true" />} onClick={onBack}>
             Back to Configuration
           </ActionButton>
@@ -1581,7 +1581,7 @@ export function BatchCompletedPanel({
         paths={[{ label: 'Batch Output Root', path: result.path }]}
       />
 
-      <div className="my-3 rounded-lg border border-[#E0AF5A]/40 bg-[#2E2618]/45 px-3.5 py-2.5 text-xs leading-relaxed text-[#E0AF5A]">
+      <div className="my-3 rounded-lg border border-[var(--status-warning)]/40 bg-[var(--status-warning-bg)]/45 px-3.5 py-2.5 text-xs leading-relaxed text-[var(--status-warning)]">
         <strong>Next scientific gate:</strong>{' '}
         {result.succeeded > 0
           ? `Batch processing completed for ${result.succeeded} recording(s). COMPLETED indicates worker execution finished — human QC approval in Research Workbench is still required before statistics/exports, and verified condition labels are required before supervised ML.`
@@ -1591,29 +1591,29 @@ export function BatchCompletedPanel({
       {linkedLookup && (
         <div
           role="status"
-          className="mb-3 rounded-lg border border-[#30333C] bg-[#111216] px-3.5 py-2.5 text-xs text-[#A5A8B1]"
+          className="mb-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)]"
         >
           {linkedLookup.valid_matches.length === 1 && (
             <span>
-              <strong className="text-[#45B692]">Linked Research Workspace found:</strong>{' '}
-              <span className="font-mono-tech text-[#F5F5F6]">{linkedLookup.valid_matches[0].workspace_id}</span> — Continue Research will reopen it directly.
+              <strong className="text-[var(--status-success)]">Linked Research Workspace found:</strong>{' '}
+              <span className="font-mono-tech text-[var(--text-primary)]">{linkedLookup.valid_matches[0].workspace_id}</span> — Continue Research will reopen it directly.
             </span>
           )}
           {linkedLookup.valid_matches.length > 1 && (
             <span>
-              <strong className="text-[#45B692]">{linkedLookup.valid_matches.length} linked Research Workspaces found:</strong>{' '}
+              <strong className="text-[var(--status-success)]">{linkedLookup.valid_matches.length} linked Research Workspaces found:</strong>{' '}
               Continue Research will let you choose which workspace to reopen.
             </span>
           )}
           {linkedLookup.valid_matches.length === 0 && linkedLookup.recovery_matches.length > 0 && (
-            <span className="text-[#E0AF5A]">
+            <span className="text-[var(--status-warning)]">
               <strong>Workspace recovery needed ({linkedLookup.recovery_matches[0].status}):</strong>{' '}
               {linkedLookup.recovery_matches[0].reason} Click Continue Research to locate or recreate.
             </span>
           )}
           {linkedLookup.valid_matches.length === 0 && linkedLookup.recovery_matches.length === 0 && (
             <span>
-              <strong className="text-[#F5F5F6]">Ready for Research Workbench:</strong>{' '}
+              <strong className="text-[var(--text-primary)]">Ready for Research Workbench:</strong>{' '}
               Continue Research carries this batch folder automatically and suggests{' '}
               <span className="font-mono-tech">{linkedLookup.default_destination}</span>.
             </span>
@@ -1626,7 +1626,7 @@ export function BatchCompletedPanel({
           <div className="inline-block" data-onboarding-target="batch-open-qeeg">
             <ActionButton
               variant="secondary"
-              icon={<Sparkles className="h-4 w-4 text-[#E5484D]" aria-hidden="true" />}
+              icon={<Sparkles className="h-4 w-4 text-[var(--accent-primary)]" aria-hidden="true" />}
               onClick={() => openQeeg(result.path)}
               className="min-h-11"
             >
@@ -1637,7 +1637,7 @@ export function BatchCompletedPanel({
         {onInterpretBatch && result.succeeded > 0 && (
           <ActionButton
             variant="secondary"
-            icon={<Sparkles className="h-4 w-4 text-[#E5484D]" aria-hidden="true" />}
+            icon={<Sparkles className="h-4 w-4 text-[var(--accent-primary)]" aria-hidden="true" />}
             onClick={() => onInterpretBatch(result.path)}
             className="min-h-11"
           >
@@ -1716,7 +1716,7 @@ export function BatchCompletedPanel({
       )}
 
       {result.records.length > 0 && (
-        <div ref={recordsSectionRef} className="mt-4 space-y-2 border-t border-[#30333C] pt-3">
+        <div ref={recordsSectionRef} className="mt-4 space-y-2 border-t border-[var(--border-default)] pt-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap gap-1.5">
               {(['all', 'SUCCEEDED', 'FAILED', 'SKIPPED', 'REUSED'] as const).map((st) => (
@@ -1727,8 +1727,8 @@ export function BatchCompletedPanel({
                   onClick={() => onChangeRecordFilter(st)}
                   className={`ws-btn min-h-8 rounded-md border px-2.5 font-medium ${
                     recordFilter === st
-                      ? 'border-[#E5484D] bg-[#302024] text-[#F5F5F6]'
-                      : 'border-[#30333C] bg-[#202229] text-[#A5A8B1]'
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)] text-[var(--text-primary)]'
+                      : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)]'
                   }`}
                 >
                   {st === 'all' ? `All (${result.records.length})` : st}
@@ -1740,13 +1740,13 @@ export function BatchCompletedPanel({
               value={recordSearch}
               onChange={(e) => onChangeRecordSearch(e.target.value)}
               placeholder="Filter participant or status..."
-              className="h-8 rounded-lg border border-[#30333C] bg-[#202229] px-2.5 text-xs text-[#F5F5F6]"
+              className="h-8 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2.5 text-xs text-[var(--text-primary)]"
             />
           </div>
           {filteredRecords.length === 0 ? (
-            <p className="text-xs text-[#8E939E]">No batch records match this filter.</p>
+            <p className="text-xs text-[var(--text-muted)]">No batch records match this filter.</p>
           ) : (
-            <ul className="max-h-72 divide-y divide-[#30333C] overflow-y-auto text-sm">
+            <ul className="max-h-72 divide-y divide-[var(--border-default)] overflow-y-auto text-sm">
               {filteredRecords.map((row) => (
                 <li className="break-words py-2" key={row.recording_id}>
                   {row.participant_id} · {row.session_id} · {row.status}

@@ -226,11 +226,11 @@ export const SAVED_QEEG_RUN_KEY = 'eeg:last-qeeg-run';
 export const PERSISTED_MONTAGE_PREFIX = 'eeg:qeeg-montage:';
 
 export const ACTION_CLS =
-  'ws-btn min-h-11 rounded-lg border border-[#434754] bg-[#202229] px-3 py-2 text-sm text-[#F5F5F6] hover:bg-[#272A34] active:bg-[#30333C] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F25F63] disabled:opacity-50 disabled:cursor-not-allowed';
-export const PRIMARY_CLS = `${ACTION_CLS} !border-[#C63338] !bg-[#C63338] font-semibold text-white hover:!bg-[#D63E43] active:!bg-[#A8292E]`;
+  'ws-btn min-h-11 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface-raised)] px-3 py-2 text-sm text-[var(--text-primary)] hover:bg-[var(--bg-hover)] active:bg-[var(--border-default)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] disabled:opacity-50 disabled:cursor-not-allowed';
+export const PRIMARY_CLS = `${ACTION_CLS} !border-[var(--accent-cta)] !bg-[var(--accent-cta)] font-semibold text-white hover:!bg-[var(--accent-cta-hover)] active:!bg-[var(--accent-cta-active)]`;
 export const CONTROL_CLS =
-  'min-h-11 w-full rounded-lg border border-[#434754] bg-[#111216] px-3 py-2 text-sm text-[#F5F5F6] focus-visible:outline-2 focus-visible:outline-[#F25F63]';
-export const SURFACE_CLS = 'min-w-0 rounded-xl border border-[#30333C] bg-[#17191E] p-4';
+  'min-h-11 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 text-sm text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]';
+export const SURFACE_CLS = 'min-w-0 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4';
 
 export const formatMetricValue = (value: number | null | undefined) =>
   value === null || value === undefined ? 'Unavailable' : value.toPrecision(5);
