@@ -728,8 +728,8 @@ export function PreprocessingScreen(props: {
             }}
             className={`ws-btn min-h-9 rounded-lg border px-3 font-medium ${
               preset === p
-                ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)] text-[var(--text-primary)]'
-                : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                ? 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                : 'border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             } disabled:cursor-not-allowed disabled:opacity-50`}
           >
             {p}
@@ -752,8 +752,8 @@ export function PreprocessingScreen(props: {
             onClick={() => setFilterPreset(f.id as 'standard_40' | 'gamma_45' | 'broadband_50')}
             className={`ws-btn min-h-8 rounded-md border px-2.5 font-medium ${
               filterPreset === f.id
-                ? 'border-[var(--accent-primary)] bg-[var(--accent-subtle)] text-[var(--text-primary)]'
-                : 'border-[var(--border-default)] bg-[var(--bg-surface-raised)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                ? 'border-[var(--border-strong)] bg-[var(--bg-surface-raised)] text-[var(--text-primary)]'
+                : 'border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
             } disabled:cursor-not-allowed disabled:opacity-50`}
           >
             {f.label}

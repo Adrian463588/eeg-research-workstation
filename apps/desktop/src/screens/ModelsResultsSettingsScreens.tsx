@@ -1333,7 +1333,7 @@ export function SettingsScreen(props: {
           <PanelCard title="User Manual & Guided Assistance" subtitle="Offline research documentation and onboarding controls">
             <div className="space-y-3 text-[13px]">
               <p className="text-[var(--text-secondary)]">
-                EEG Research Workstation Manual (v{manualInfo?.version ?? '0.9.2'})
+                EEG Research Workstation Manual (v{manualInfo?.version ?? '0.9.3'})
                 {manualInfo?.exists ? ` · ${(manualInfo.size_bytes / 1024).toFixed(0)} KiB ready offline` : ''}
               </p>
               <div className="flex flex-wrap gap-2">

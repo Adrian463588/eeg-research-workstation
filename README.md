@@ -18,23 +18,23 @@
 
 ## Download & installation
 
-[![Download Windows Setup (.exe)](https://img.shields.io/badge/Download_Setup_(.exe)-v0.9.2-E5484D?style=for-the-badge&logo=windows)](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.2/EEG-Research-Workstation-v0.9.2-win64-setup.exe) [![Download Windows MSI (.msi)](https://img.shields.io/badge/Download_MSI_(.msi)-v0.9.2-0078D4?style=for-the-badge&logo=windows)](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.2/EEG-Research-Workstation-v0.9.2-win64.msi) [![Download Portable Bundle (.zip)](https://img.shields.io/badge/Portable_Bundle_(.zip)-v0.9.2-2B3137?style=for-the-badge&logo=files)](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.2/EEG-Research-Workstation-v0.9.2-win64-offline-portable.zip) [![Browse v0.9.2 Release Files](https://img.shields.io/badge/GitHub_Release-v0.9.2-1F2328?style=for-the-badge&logo=github)](https://github.com/Adrian463588/eeg-research-workstation/releases/tag/v0.9.2)
+[![Download Windows Setup (.exe)](https://img.shields.io/badge/Download_Setup_(.exe)-v0.9.3-E5484D?style=for-the-badge&logo=windows)](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.3/EEG-Research-Workstation-v0.9.3-win64-setup.exe) [![Download Windows MSI (.msi)](https://img.shields.io/badge/Download_MSI_(.msi)-v0.9.3-0078D4?style=for-the-badge&logo=windows)](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.3/EEG-Research-Workstation-v0.9.3-win64.msi) [![Download Portable Bundle (.zip)](https://img.shields.io/badge/Portable_Bundle_(.zip)-v0.9.3-2B3137?style=for-the-badge&logo=files)](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.3/EEG-Research-Workstation-v0.9.3-win64-offline-portable.zip) [![Browse v0.9.3 Release Files](https://img.shields.io/badge/GitHub_Release-v0.9.3-1F2328?style=for-the-badge&logo=github)](https://github.com/Adrian463588/eeg-research-workstation/releases/tag/v0.9.3)
 
-| Download Option | Best For | Direct Download (`v0.9.2`) |
+| Download Option | Best For | Direct Download (`v0.9.3`) |
 | --- | --- | --- |
-| **Windows Setup (`.exe`)** | Personal Windows laptops — installs per user without an admin password, adds shortcuts, and bundles Python `3.12` + the PDF manual | [**`EEG-Research-Workstation-v0.9.2-win64-setup.exe`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.2/EEG-Research-Workstation-v0.9.2-win64-setup.exe) |
-| **Windows MSI (`.msi`)** | University labs & IT deployment — installs machine-wide in `C:\Program Files\EEG Research Workstation` with per-user workspaces in `%LOCALAPPDATA%` | [**`EEG-Research-Workstation-v0.9.2-win64.msi`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.2/EEG-Research-Workstation-v0.9.2-win64.msi) |
-| **Portable Bundle (`.zip` + `.exe`)** | USB drives or PCs without installer access — unzip and double-click `Run-EEG-Workstation.bat` or `eeg-research-workstation.exe` | [**`EEG-Research-Workstation-v0.9.2-win64-offline-portable.zip`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.2/EEG-Research-Workstation-v0.9.2-win64-offline-portable.zip) |
-| **Checksum File** | Verify any downloaded installer or portable bundle with `Get-FileHash` | [**`SHA256SUMS.txt`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.2/SHA256SUMS.txt) |
+| **Windows Setup (`.exe`)** | Personal Windows laptops — installs per user without an admin password, adds shortcuts, and bundles Python `3.12` + the PDF manual | [**`EEG-Research-Workstation-v0.9.3-win64-setup.exe`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.3/EEG-Research-Workstation-v0.9.3-win64-setup.exe) |
+| **Windows MSI (`.msi`)** | University labs & IT deployment — installs machine-wide in `C:\Program Files\EEG Research Workstation` with per-user workspaces in `%LOCALAPPDATA%` | [**`EEG-Research-Workstation-v0.9.3-win64.msi`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.3/EEG-Research-Workstation-v0.9.3-win64.msi) |
+| **Portable Bundle (`.zip` + `.exe`)** | USB drives or PCs without installer access — unzip and double-click `Run-EEG-Workstation.bat` or `eeg-research-workstation.exe` | [**`EEG-Research-Workstation-v0.9.3-win64-offline-portable.zip`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.3/EEG-Research-Workstation-v0.9.3-win64-offline-portable.zip) |
+| **Checksum File** | Verify any downloaded installer or portable bundle with `Get-FileHash` | [**`SHA256SUMS.txt`**](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.3/SHA256SUMS.txt) |
 
 ### 3-Step Quick Start (No Terminal Needed)
 
-1. **Download & install (or extract):** Run [`EEG-Research-Workstation-v0.9.2-win64-setup.exe`](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.2/EEG-Research-Workstation-v0.9.2-win64-setup.exe) (personal PC), [`EEG-Research-Workstation-v0.9.2-win64.msi`](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.2/EEG-Research-Workstation-v0.9.2-win64.msi) (lab/IT), or extract [`EEG-Research-Workstation-v0.9.2-win64-offline-portable.zip`](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.2/EEG-Research-Workstation-v0.9.2-win64-offline-portable.zip) and run `Run-EEG-Workstation.bat` (`eeg-research-workstation.exe`). Python `3.12` and all libraries are packed inside—no separate Python or Node.js setup needed.
+1. **Download & install (or extract):** Run [`EEG-Research-Workstation-v0.9.3-win64-setup.exe`](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.3/EEG-Research-Workstation-v0.9.3-win64-setup.exe) (personal PC), [`EEG-Research-Workstation-v0.9.3-win64.msi`](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.3/EEG-Research-Workstation-v0.9.3-win64.msi) (lab/IT), or extract [`EEG-Research-Workstation-v0.9.3-win64-offline-portable.zip`](https://github.com/Adrian463588/eeg-research-workstation/releases/download/v0.9.3/EEG-Research-Workstation-v0.9.3-win64-offline-portable.zip) and run `Run-EEG-Workstation.bat` (`eeg-research-workstation.exe`). Python `3.12` and all libraries are packed inside—no separate Python or Node.js setup needed.
 2. **Open your EEG data:** Start **EEG Research Workstation**, then pick **Import EEG** for one recording or **Batch EEG** for a participant folder, `.zip`, or `.rar` study archive.
 3. **Explore & analyze:** Work through signal cleaning, QEEG scalp maps, statistics, and ML, or click **Interpret results** to open **AI Research Assistant** (optional local [Ollama](https://ollama.com/) at `127.0.0.1:11434` with `gemma4:e2b`/`gemma4:e4b`; core DSP, QEEG, statistics, and ML run offline without Ollama).
 
 - **Requirements:** Windows 11 x64 or Windows 10 x64 (`2009+`). Standard CPU laptops are supported; NVIDIA GPUs are optional.
-- **What's new in `v0.9.2`:** Fixed `.msi` CI verification so GitHub Releases publishes `.msi`, `.exe`, `-offline-portable.zip`, and `SHA256SUMS.txt` together, hardened public-repo DevSecOps guards, and kept all `v0.9.1` NSIS/MSI/Program Files workspace fixes — see [`CHANGELOG.md`](CHANGELOG.md) or [GitHub Releases (`v0.9.2`)](https://github.com/Adrian463588/eeg-research-workstation/releases/tag/v0.9.2).
+- **What's new in `v0.9.3`:** Full Light/Dark theme token parity across all screens, WCAG 2.2 AA contrast fixes, single-CTA hierarchy polish, consolidated QEEG `Export` menu, non-truncated Help Center, refreshed `15`-screen documentation captures, and all `v0.9.1`/`v0.9.2` NSIS/MSI/Program Files workspace fixes — see [`CHANGELOG.md`](CHANGELOG.md) or [GitHub Releases (`v0.9.3`)](https://github.com/Adrian463588/eeg-research-workstation/releases/tag/v0.9.3).
 - **Quick troubleshooting:**
   - *Windows SmartScreen prompt:* Unsigned open-source binaries may trigger "Windows protected your PC". Choose **More info -> Run anyway**, or check the file hash against `SHA256SUMS.txt`.
   - *WebView2 missing on offline Windows 10:* Both `.exe` and `.msi` install WebView2 automatically when online; for air-gapped Portable `.zip` setups, install Microsoft's Evergreen WebView2 x64 Runtime first.
@@ -110,7 +110,7 @@ flowchart TD
 
 ## Menu Tour
 
-All captures below show `v0.9.2` menus using safe workspace fixtures and the public EEGMAT sample recording (`Subject00_1_baseline.edf`, ODC-By v1.0) with no private participant records.
+All captures below show `v0.9.3` menus using safe workspace fixtures and the public EEGMAT sample recording (`Subject00_1_baseline.edf`, ODC-By v1.0) with no private participant records.
 
 ### 1. Import, Signal Inspection & Exploratory Analysis
 
@@ -441,7 +441,7 @@ Released under **GNU General Public License v3.0 (`GPL-3.0-only`)** — see [`LI
   author       = {Abidin, Adrian Syah},
   title        = {{EEG Research Workstation}: Offline Post-Acquisition EEG Signal Processing, Quantitative EEG, and Statistical Analysis Desktop Application},
   year         = {2026},
-  version      = {0.9.2},
+  version      = {0.9.3},
   url          = {https://github.com/Adrian463588/eeg-research-workstation},
   note         = {Windows 11 x64 offline research software designed to support EEG research at HGI Studio, Faculty of Psychology, Universitas Gadjah Mada}
 }

@@ -2,6 +2,21 @@
 
 All notable changes to the offline **EEG Research Workstation** Windows desktop application are documented here.
 
+## [0.9.3] - 2026-12-19
+
+### Light/Dark Design Token Parity, WCAG 2.2 AA Polish & Refreshed Documentation
+
+- **Semantic Theme Token Migration & Light/Dark Parity (`apps/desktop/src/`, `design/tokens.json`, `apps/desktop/src/index.css`)**:
+  - Replaced `1,894` hardcoded dark-mode hex colors across `24` TS/TSX files with CSS theme variables (`--bg-*`, `--text-*`, `--border-*`, `--status-*`, `--accent-*`) so Dark and Light laboratory modes render cleanly without dark surface leaks while preserving scientific colormaps and channel trace hues.
+  - Darkened Light Mode `--status-warning` (`#9A6700` -> `#855800`) to clear WCAG 2.2 AA contrast (`>= 4.5:1`) across every notice, reaching `0` critical/serious `axe-core` violations across `14/14` tested Dark/Light views.
+  - Pinned QEEG white-background topomap electrode overlay ink to `#15181E` with a `#FFFFFF` halo for legibility in both themes.
+- **Hierarchy, Control Restraint & Copy Polish**:
+  - Consolidated the 6-button QEEG export strip into one accessible **`Export`** dropdown menu (`PNG`, `SVG`, `PDF`, `CSV`, `Parquet`, `Open export folder`).
+  - Reserved `--accent-cta` strictly for each screen's single primary action button and neutralized competing red active tabs/filters (`Preprocessing`, `Feature Explorer`, `Statistics & EDA`, `QEEG Brain Mapping`, `Model Training`, `Model Results`, `Settings`).
+  - Renamed `Automated Cleaning & Time-Series Pipeline` to `Preprocessing`, removed stale `Auto-Cleaning` text, widened the Help Center rail to `260px` to prevent title truncation, replaced `ONNX Parity` in the Model Results hero row with `Evaluation Scope` (keeping ONNX verification under `Advanced`), added labeled axes and legend to the training curve, added `Start (s)` / `End (s)` labels in `Statistics & EDA`, guarded `listStatisticsRuns()` against `null` responses, hid `Sessions (0)` when empty, unified `µV²` / `µV` units in AI quick-pills, and aligned `Batch EEG` (5 steps) and `Import EEG` (7 formats) labels.
+- **Documentation & Screenshots (`README.md`, `docs/screenshots/`, `docs/manual/`)**:
+  - Synchronized version `0.9.3` across all manifests, regenerated the offline PDF User Manual, refreshed all `15` per-menu screenshots in `docs/screenshots/`, and updated direct GitHub Releases download links for `.exe`, `.msi`, `-offline-portable.zip`, and `SHA256SUMS.txt`.
+
 ## [0.9.2] - 2026-12-15
 
 ### MSI Release Publishing, Public Repo Readiness & DevSecOps Hardening
